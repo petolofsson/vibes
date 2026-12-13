@@ -1,0 +1,24 @@
+# Vibes Absinthe
+background = #151F19
+foreground = #CBD6CD
+cursor-color = #7CB08C
+cursor-text = #151F19
+selection-background = #2F473A
+selection-foreground = #DAE3DC
+
+palette = 0=#1D2922
+palette = 1=#BF736E
+palette = 2=#7CB08C
+palette = 3=#C4B374
+palette = 4=#7D99AD
+palette = 5=#AD849C
+palette = 6=#73A8A0
+palette = 7=#BDC9BF
+palette = 8=#586B5E
+palette = 9=#D18A85
+palette = 10=#93C4A2
+palette = 11=#D6C68B
+palette = 12=#93AEC2
+palette = 13=#C29BB2
+palette = 14=#8ABDB5
+palette = 15=#DAE3DC

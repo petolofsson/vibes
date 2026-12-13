@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+  <title>vibes · Layout comparison</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #090c12; color: #e8edf7; font: 1rem/1.5 system-ui, sans-serif }
+    main { width: min(94%, 1380px); margin: clamp(16px, 4vh, 60px) auto }
+    header, nav, .choices, figcaption, footer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem }
+    header, nav, footer { justify-content: space-between }
+    header { margin-bottom: 1.25rem }
+    h1 { margin: 0; font-size: clamp(1.3rem, 3vw, 1.9rem); letter-spacing: -.035em }
+    h1 span { color: #79dbfa }
+    small, footer { font-size: .9rem; color: #a8b7cc }
+    .choices { gap: .2rem; background: #151b26; border: 1px solid #293546; padding: 4px; border-radius: 9px }
+    label { cursor: pointer; color: #c4d2e6; border-radius: 5px; padding: .48rem .85rem; font-size: .94rem; font-weight: 600 }
+    label:hover { background: #253146 }
+    input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+    input:checked + label { background: #79dbfa; color: #10141d }
+    input:focus-visible + label, a:focus-visible { outline: 3px solid #ffda89; outline-offset: 3px }
+    .gallery { margin-block: 1.25rem; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr) }
+    figure { min-width: 0; margin: 0 }
+    figure a { display: block }
+    img { width: 100%; height: auto; display: block; border: 1px solid #364153; border-radius: 6px }
+    figcaption { margin-top: .8rem; color: #c4d2e6; align-items: baseline }
+    strong { color: #fff }
+    a { color: #79dbfa; text-underline-offset: .2rem }
+    footer { border-top: 1px solid #293546; padding-top: 1rem }
+    .playing { color: #74e6b1 }
+    .selected { color: #ffda89 }
+    .marked { color: #e4adfc }
+    main:has(#a:checked) figure:not(.a), main:has(#b:checked) figure:not(.b),
+    main:has(#c:checked) figure:not(.c), main:has(#wide:checked) .small,
+    main:has(#compact:checked) .large { display: none }
+    main:has(#compact:checked):not(:has(#all:checked)) .gallery { max-width: 940px; margin-inline: auto }
+    main:has(#all:checked) { width: 96%; max-width: 3000px }
+    main:has(#all:checked) .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem }
+    main:has(#all:checked) strong { flex-basis: 100% }
+    @media (min-width: 901px) {
+      main:not(:has(#all:checked)) { max-width: clamp(940px, calc(182svh - 410px), 1380px) }
+    }
+    @media (max-width: 900px) {
+      main:has(#all:checked) .gallery { grid-template-columns: minmax(0, 1fr); gap: 2rem }
+      label { padding: .45rem .55rem; font-size: .87rem }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1><span>vibes</span> &nbsp;Layout comparison</h1>
+      <small>Phase 0 &nbsp; / &nbsp; Static design mockups</small>
+    </header>
+    <nav aria-label="Compare terminal mockups">
+      <div class="choices" role="group" aria-label="Layout">
+        <input type="radio" name="view" id="a" checked><label for="a">A · Columns</label>
+        <input type="radio" name="view" id="b"><label for="b">B · Stack</label>
+        <input type="radio" name="view" id="c"><label for="c">C · Focus</label>
+        <input type="radio" name="view" id="all"><label for="all">Compare all</label>
+      </div>
+      <div class="choices" role="group" aria-label="Terminal size">
+        <input type="radio" name="size" id="wide" checked><label for="wide">120 × 35</label>
+        <input type="radio" name="size" id="compact"><label for="compact">80 × 24</label>
+      </div>
+    </nav>
+    <div class="gallery">
+      <figure class="a">
+        <a class="large" href="columns-120.png"><img src="columns-120.png" width="2440" height="1337" alt="Columns, wide. Navigation on the left, all 24 tracks in the center and lyrics on the right."></a>
+        <a class="small" href="columns-80.png"><img src="columns-80.png" width="1640" height="930" alt="Columns, compact. Sixteen tracks with artist names and durations."></a>
+        <figcaption><strong>A · Columns</strong>
+          <span class="large">Keep navigation and lyrics in view alongside all 24 tracks. Long titles have less space.</span>
+          <span class="small">Both sides fold away. You can still see the artist beside each of the 16 visible tracks.</span>
+        </figcaption>
+      </figure>
+      <figure class="b">
+        <a class="large" href="stack-120.png"><img src="stack-120.png" width="2440" height="1337" alt="Stack, wide. Navigation above a full-width table with 16 songs. Lyrics run below the list."></a>
+        <a class="small" href="stack-80.png"><img src="stack-80.png" width="1640" height="930" alt="Stack, compact. Top navigation, 13 songs and shortcuts for lyrics and queue below."></a>
+        <figcaption><strong>B · Stack</strong>
+          <span class="large">Give long titles the full width of the table. The lyrics panel leaves room for 16 tracks.</span>
+          <span class="small">Top navigation and shortcuts stay visible. The table shows 13 tracks.</span>
+        </figcaption>
+      </figure>
+      <figure class="c">
+        <a class="large" href="focus-120.png"><img src="focus-120.png" width="2440" height="1337" alt="Focus, wide. An expanded selection in the 24-track list with a queue preview above the lyrics."></a>
+        <a class="small" href="focus-80.png"><img src="focus-80.png" width="1640" height="930" alt="Focus, compact. Twelve tracks, expanded selection details and a one-line queue preview."></a>
+        <figcaption><strong>C · Focus</strong>
+          <span class="large">See the queue and lyrics together. Expanding one track shifts the rows around it.</span>
+          <span class="small">Keep the next two songs and selection details visible. The table shows 12 tracks.</span>
+        </figcaption>
+      </figure>
+    </div>
+    <footer>
+      <span><span class="playing">▶ Window Seat</span> is playing. <span class="selected">Signal Lights</span> is selected. <span class="marked">×</span> marks tracks 6 and 7.</span>
+      <a href="lyrics-80.png">Shared lyrics view at 80 × 24 ↗</a>
+    </footer>
+  </main>
+</body>
+</html>

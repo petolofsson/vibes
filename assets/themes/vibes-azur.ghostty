@@ -1,0 +1,24 @@
+# Vibes Azur
+background = #171C24
+foreground = #CBD2DC
+cursor-color = #7A9EC4
+cursor-text = #171C24
+selection-background = #324259
+selection-foreground = #DAE0E8
+
+palette = 0=#1F2630
+palette = 1=#C4787A
+palette = 2=#85AD8C
+palette = 3=#D1A775
+palette = 4=#7A9EC4
+palette = 5=#A68CB8
+palette = 6=#78AEB0
+palette = 7=#BCC4CF
+palette = 8=#596475
+palette = 9=#D68F91
+palette = 10=#9BC2A2
+palette = 11=#E0BA8B
+palette = 12=#92B4D6
+palette = 13=#BBA3CC
+palette = 14=#8FC2C4
+palette = 15=#DAE0E8

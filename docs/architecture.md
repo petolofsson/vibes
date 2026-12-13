@@ -1,0 +1,191 @@
+# Architecture
+
+**Approved foreground design** — One foreground Rust application owns the session. A pure state update handles typed actions. Ratatui draws a projection of that state. Tokio runs bounded effects. In Phase 2 a single supervised mpv child owns decoding for authorized media. No resident daemon. Phase 1 uses in-memory fixtures, a virtual clock and fake transport.
+
+## Phase 1 implementation
+
+The [Cargo package](../Cargo.toml) has one executable and a library. [main.rs](../src/main.rs) delegates to [cli.rs](../src/cli.rs), which validates options and creates the current-thread Tokio runtime for local playback and the demo. [terminal.rs](../src/terminal.rs) owns the raw-mode guard, Crossterm event stream, signal handling and the visible playback and prefix deadlines. `actions.rs` supplies shortcuts, `config.rs` validates settings and [input resolution](../src/app/input.rs) handles prefixes, editor aliases and routing to the focused pane or top layer. [Modal input](../src/app/dialogs.rs) and [navigation](../src/app/navigation.rs) share the same state. The [renderer](../src/ui.rs) and its list, context, controls and dialog modules read state without changing it. Each draw replaces the active hit areas and reuses their storage. [Pointer handling](../src/app/mouse.rs) resolves the frontmost target and uses the same focus, navigation and confirmation paths as keys. Opening a dialog discards targets underneath. The terminal requests button and wheel reports with SGR coordinates only when mouse input is enabled. It turns reporting off on exit and on a successful reload that disables the mouse.
+
+Demo, local playback and signed-in playback share [frame presentation](../src/terminal/frame.rs). Resize runs first. The signed-in reader targets and renderer use the same [pane visibility](../src/app/visibility.rs). Rendering replaces the hit map and supplies panel rectangles. The [terminal writer](../src/terminal/edges.rs) clips graphics against the dialog and commits placements only after a successful flush. The caller holds the terminal lock across the synchronous frame. Network waits stay outside it.
+
+[Settings file access](../src/config/files.rs) chooses one source and generates the starter template from the action registry. The [watcher](../src/settings.rs) subscribes to the parent directory without recursion so an editor can replace the selected file. A single-slot channel coalesces changes with a 100 ms delay. One blocking worker reads and validates a candidate at a time. If a newer change is queued, its read takes precedence. Manual reload uses the same path. On success the terminal loop applies the complete settings, resets pending keyboard and pointer sequences and redraws with the current view and editor contents. On failure it shows an error and keeps the previous settings. No periodic file scan runs.
+
+`navigation.rs` retains up to 64 history entries. It stores session playlist additions by track ID and merges them when opening or revisiting a playlist. Each view retains the immutable catalog result for its route. Filter and sort operate on the loaded rows, including additions. Paging updates the active view in place. `provider.rs` returns finite fixture data in pages of 50. Requests have a generation and ID. Fixture results are processed inline, with delayed and failed responses injected by tests. `playback.rs` models up to 10,000 queue entries with unique occurrence IDs. The demo clock runs only when no audio session exists. All session state is volatile.
+
+Queue Filter maps empty queries directly to queue order. For a typed query the [editor](../src/app/dialogs.rs) stores matching positions keyed by normalized query and queue revision. Rendering borrows the visible labels. An order change invalidates the positions, including when a duplicate song is added.
+
+The diagrams and target tree below include later components. [ADR 0001](decisions/0001-session.md) covers the approved session model. [ADR 0002](decisions/0002-audio.md) covers the approved local playback boundary.
+
+## Phase 3 sign-in preview
+
+**Phase 6.1 startup** — With `login --remember`, [session startup](../src/youtube/session.rs) checks the [system keyring](../src/youtube/vault.rs) before presenting consent. A matching agreement and unexpired grant permit an exchange with Google. Renewal can rotate the refresh token while preserving the original seven-day deadline. A missing, expired or rejected grant leads to consent. A transient exchange failure preserves the grant. Normal login skips storage. Both paths require fresh channel verification before restoring metadata.
+
+[Browse state](../src/app/browse.rs) receives group and section labels from the host. The [catalog adapter](../src/youtube/catalog/browse.rs) resolves public Home, Explore and Charts sections. The playlist snapshot can retain those results for up to 24 hours. An explicit group refresh bypasses reuse.
+
+The current [provider decision](decisions/0003-providers.md#phase-6--catalog-queries-and-comments--2026-12-13) requests the comments grant by default. The read-only option keeps notes private. The [comments reader](../src/youtube/session/comments.rs) uses the authorized account. The separate [lyric reader](../src/youtube/session/lyrics.rs) uses the anonymous music catalog helper with consent. Only the visible tab can start a lookup. Each reader waits 350 ms for a stable song, cancels obsolete work and checks the target before displaying a result. Validate lyric sheets up to 64 KiB and 512 lines. Keep at most eight lookup results in memory until sign-out.
+
+The explicit [login command](../src/youtube.rs) reads the private Desktop app file separately from configuration. The [terminal prompt](../src/youtube/session.rs) shares the guard, palette and configured key registry at launch. Consent precedes the [one-time local listener](../src/youtube/callback.rs). The session runs the desktop launch and listener concurrently. An accepted desktop request gets four seconds for a browser visit before the UI offers a manual link. A redirect retires the link even if the desktop request is still pending. Only after the listener closes can the [Google adapter](../src/youtube/api.rs) exchange a code. The [signed-in session](../src/youtube/session/player.rs) runs the same App, renderer and hit map as the demo and local player. The [UI model](../src/app/music.rs) works with sanitized labels, availability flags and session-local indices. It emits explicit requests. The [account library](../src/youtube/library.rs) maps indices to provider identifiers. The loader keeps continuation tokens outside the UI. After consent and successful sign-in, the session loads the channel's owned playlists directly into the main list. The initial loading prompt can be cancelled. The unloaded view is available for retry, search or revocation and stays out of normal Back history. The loader requests up to 50 rows per batch and follows up to 256 distinct continuation tokens. The initial collection and persistent snapshots require complete lists. The [player loader](../src/youtube/session/loading.rs) publishes opened song lists progressively up to 10,000 rows. It reuses the first preload, cancels stale navigation and drives one continuation for the visible or playing list. A queue revision guards against extending a user-edited queue. A playback generation guards delayed resumption after natural completion. Cache up to 256 lists, 30,000 song entries and 16 MiB of retained text per session. A repeated token or a limit violation leaves the previous view intact. Closing or expiring the session drops the mapping. Back restores the previous view, selection, filter and order locally.
+
+The [preloader](../src/youtube/session/preload.rs) waits 450 ms on a stable, visible playlist selection in the main view or picker. At most one first batch is in flight. Moving away drops that future. Opening the same playlist takes over the request or consumes its completed batch, then follows continuations normally. Keep at most four unopened batches separately and start at most 16 speculative reads per sign-in. These reads have no retries. An error stops speculation and expired credentials end the session. Speculative rows never enter the queue or receive track IDs.
+
+The [private cache](../src/youtube/cache.rs) requires a freshly verified channel and matching app registration. Open one owner-only, atomic snapshot with a seven-day lifetime. Retain the directory lock for the session. Share immutable rows between the cache, navigation and background writer. Serialize and sync files away from the terminal thread. The [refresh scheduler](../src/youtube/session/sync.rs) checks the restored collection once after a five-minute cooldown. It schedules changed lists and an ID audit of an opened list after a day. The [adapter](../src/youtube/api/refresh.rs) compares ordered entry IDs, fetches snippets for additions, and publishes completed lists. Reuse session IDs for surviving occurrences and keep removed rows addressable by the queue. An interrupted update leaves the last snapshot usable.
+
+Reuse exact song searches for five minutes. For Top Picks, Radio and Discovery, look up the latest successful manual result by section in the bounded session library before building a request. Automatic radio continuations have a separate origin. Refresh bypasses the lookup and uses the selected song in the source playlist or search, falling back to the original seed. Only a successful nonempty result replaces the current view. Prior page and row IDs remain valid for history and playback. The sign-in agreement covers manual catalog lookups. The player polls an opening catalog or playlist request alongside input and playback. Esc cancels the request. Neither the preloader nor cache hits launch the music helper or resolve media.
+
+Foreground library reads run one batch at a time and drop the active future on cancellation. Reuse a connection within the same validated DNS set for at most 60 seconds. Limit the response to 16 KiB for OAuth, 64 KiB for playlist names and 512 KiB for entry batches that include descriptions. A transport failure on a foreground collection read can trigger one automatic retry. A failed connection or unreadable page allows a manual retry. Stop on quota or permission errors. The access token stays in the foreground session. Cancelling a library read keeps the previous view. Quit closes the private session. A deadline or HTTP 401 during browsing clears the session and screen before another consent prompt. Restart with a fresh link and recheck identity before showing saved data. A confirmed revocation that times out ends the session with an uncertain result and no retry. Metadata sync ends with the foreground session. No background service or browser automation runs. See [the review](threat-model.md#phase-3--youtube-sign-in-boundary).
+
+The [filter editor](../src/app/dialogs.rs) matches the focused list locally. The read adapter accepts only owned playlists and entries for a selected playlist. It receives no query text. Details reads the selected title, uploader channel and up to 160 graphemes of the description from the current list. The [sanitizer](../src/lib.rs) removes terminal sequences before splitting the excerpt into display lines.
+
+### External playback
+
+On Linux, the default `linux-dbus` feature compiles the portal, external player controls and local MPRIS service together. The [minimal build](phase-6.md#linux-images) uses the manual link path and reports desktop controls unavailable. Both builds share the terminal media key handler, mpv supervisor and account boundaries.
+
+The [player interface](../src/youtube/external.rs) receives a validated track ID and one command. It has no access to the Google session. The account loop suspends navigation while the external player view is open. Back restores the main list. The view always labels the requested track as selected. Only the browser knows whether it is audible.
+
+The [Linux adapter](../src/youtube/external/linux.rs) uses one blocking worker at a time. A local desktop [OpenURI request](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html) waits for the portal's [Response signal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Request.html). Missing service, SSH or other platforms fall back to a visible link. Each explicit media key scans up to 16 [MPRIS players](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html). Require a single [xesam:url](https://wiki.freedesktop.org/Specifications/mpris-spec/metadata/) for the requested Music track, check the operation's capability, then recheck the URL on the unique bus owner. Changing songs can disable controls. No title matching, polling or global media events.
+
+Opening has a 15-second UI deadline and a media command has four seconds. Dismissal or expiry drops the receiver. The worker checks cancellation before sending and finishes any outstanding call. It cannot retract a request the desktop already received. The OS may keep the browser alive. No child is owned by vibes. See the [security boundary](threat-model.md#phase-3--external-music-player).
+
+### In-app playback in a signed-in session
+
+In the [private audio preview](authentication.md#private-audio-preview), choosing a song fills the initial queue from playable rows in the selected list. A different list can replace it only while the queue revision still matches. User edits preserve order and duplicate occurrences. The session maps the selected row to a validated track ID, stops the previous worker and forwards playback intent to the [audio adapter](../src/youtube/direct.rs). A generation change invalidates late updates. [Playback](../src/playback.rs) distinguishes natural completion from the end of a superseded seek. A late end restarts the same occurrence at the requested position. A late failure preserves that position for a manual retry. While a [permission prompt](../src/youtube/session/prompts.rs) owns input, the stream retains one completion for the player loop to handle on return. The [radio scheduler](../src/youtube/session/radio.rs) can prepare up to 25 new songs when the queue has three or fewer tracks remaining after the current one. It checks the queue revision, repeat setting and consent. Only natural completion can resume from a pending final mix. After private playback consent the [stream scheduler](../src/youtube/direct/streams.rs) can resolve one song ahead while playing. It hands an unfinished lookup to the playback worker on advance. The per-login link cache rejects stale links and the decoder starts only for committed playback, overlapping startup with resolution. The external player remains under browser control.
+
+The [audio transfer](../src/youtube/direct/transfer.rs) requests up to 10 MiB at a time through one credential-free client per opened stream. It forwards each chunk as it arrives. A short read, stalled transfer or temporary server failure during playback can trigger one continuation on the same pipe. The reader counts only bytes completely written. Waiting for the decoder to accept data during pause does not consume the eight-second read deadline.
+
+On a stale link or a failed continuation, the worker can discard the current link and resolve the same song once. It closes the old decoder first, then reads into a new pipe and positions it before playback. The last confirmed progress applies only if the playback generation and seek revision still match. Cancellation drops network work. The two automatic attempts are shared across manual seeks. A terminal error stops playback. Google account expiry closes the session separately.
+
+## Phase 5 local desktop
+
+Each queue has one owner, with either a terminal or a [headless event loop](../src/terminal.rs). Both apply the same playback updates. [Media keys](../src/desktop/mod.rs) and opt-in [Linux MPRIS](../src/desktop/linux.rs) update the player on the same thread. Registration runs off the terminal thread. While MPRIS is connected, one blocking worker waits in Mio for socket readiness and coalesces notifications through a Tokio watch channel. Libdbus owns the socket. Dropping the connection wakes the worker so it can exit even on an idle bus.
+
+The event loop waits for bus readiness, decoder updates and termination signals. The shell owns the background job. There is no persistent controller socket or desktop registration during login. See [ADR 0001](decisions/0001-session.md) and [control boundaries](threat-model.md#phase-5--local-control).
+
+## Ownership and message flow
+
+```mermaid
+flowchart LR
+    Keys[Keys and mouse] --> Registry[Action registry]
+    CLI[CLI or future local control] --> Gate[Validate scope and intent]
+    Registry --> Gate
+    AI[Optional model proposal] --> Gate
+    Gate --> Core[Update domain state]
+    Core --> View[Project visible rows]
+    View --> TUI[Ratatui diff]
+    Core --> Effects[Bounded effect queues]
+    Effects --> Catalog[Provider]
+    Effects --> Audio[Playback supervisor]
+    Effects --> DB[SQLite worker]
+    Effects --> OS[Platform services]
+    Catalog --> Inbox[Typed events]
+    Audio --> Inbox
+    DB --> Inbox
+    OS --> Inbox
+    Inbox --> Core
+    Audio <-->|Private socket pair| MPV[mpv]
+```
+
+- **State owner** — One writer holds navigation stacks, pane focus, queue, transport state and capabilities. An update takes an action or event and returns changed state, dirty regions and typed effects. Inject time and IDs. Rendering cannot trigger network, disk, child or model work.
+- **Dispatch** — Registry entries expose command metadata and validation. Input carries origin, scope, active account, target IDs and revision. Enforce capabilities and confirmations in the core even for a shortcut, CLI, media key or AI request. A model cannot create the user's approval event.
+- **Navigation** — Each route stores its own selection and pagination anchors. A reply includes session generation, view ID, request ID and page token. Drop a mismatch before cache mutation. Cancel obsolete searches, coalesce resizes and deduplicate equivalent in-flight reads. Navigation never owns the audio task.
+- **Async execution** — Start with a current-thread runtime and async terminal event stream. No blocking reads, process waits or database calls in the render loop. Compare with two worker threads. Keep SQLite on a dedicated bounded blocking worker once needed. Wake on input, completion, deadlines and visible progress only.
+- **Storage** — One transaction per queue edit with monotonically increasing revision. Index account and entry IDs and playback order. Batch page reads and writes. Debounce position changes to at most one save per 5 seconds and checkpoint on pause or clean exit. Store only permitted opaque IDs, order, position and preferences. Exclude signed URLs, raw provider payloads, private titles and model text. Keep restricted sources in memory until retention is resolved.
+- **Diagnostics** — Only typed redacted events leave each adapter. Report reason and remedy. Raw third-party errors never flow into logs or terminal output.
+
+## Initial limits to test
+
+| Resource | Proposed bound and pressure behavior |
+|---|---|
+| Input and completions | 128 intents and 128 completions. Backpressure producers, coalesce cursor bursts and progress by key. Dedicated cancellation signal. Never drop accepted writes or shutdown |
+| Network | 4 active reads total, 2 per host, 1 write per account. Queue up to 16 reads, reject superseded work first. 3 s connect and 10 s total per read, at most 2 retries within 25 s with jitter and Retry-After. If the delay exceeds the deadline, expose retry time |
+| Payloads | 2 MiB decoded per metadata page, 256 KiB lyrics, 4 MiB compressed artwork and 4 megapixels before scaling, one decode job. Reject overflow during streaming |
+| Lists | 50 rows per page, 8 resident pages overall plus compact anchors, 64 route records, 1,000 marks, 100 undo deltas within 1 MiB. Window larger libraries from disk or a synthetic generator. Show explicit limits |
+| Queue | 10,000 live entries stored by ID, paged details, one playing session and at most one speculative next resolution. Benchmark 100,000 library rows without constructing 100,000 queue entries |
+| Control | At most 4 future IPC clients, 16 KiB per request, 64 KiB per reply, paginate. Limit child messages to 64 KiB. Drain noisy diagnostics into discard counters |
+| Optional services | One interactive AI request, one replaceable artwork job, no queues for stale now-playing updates. See [AI limits](assistant.md) |
+
+## Phase 2 implementation
+
+The [local session](../src/local.rs) constructs the app and forwards confirmed transitions. The [supervisor](../src/audio.rs) owns a single mpv process per `play` session. Two Tokio watch channels carry the latest transport request and confirmed status. One separate shutdown signal cancels pending IPC. Session and child lifetimes are scoped to one worker and socket. Entry IDs, increasing load generations, seek revisions, reply IDs and mpv playlist IDs distinguish events. Only integer-second progress changes trigger regular redraws. The demo clock stays off.
+
+- The [resolver](../src/audio/source.rs) opens one requested file at load time on a bounded blocking worker. It traverses directories without symlinks, checks file type and header, and pins the file through load. Only `/proc/<pid>/fd/<fd>` reaches the child. No prefetch, network resolution or persistent files.
+- Executable validation and child creation use a blocking worker with a four-second startup deadline. One permit covers the whole job, including work still running after cancellation. The terminal task awaits events. mpv owns the audio device and callback.
+- The [IPC adapter](../src/audio/ipc.rs) uses an unnamed socket pair with one outstanding command, 64 KiB input frames, 4 s deadlines, disabled terminal and script features and discarded standard output and error. The child receives a fixed demuxer format and stays paused through loading. One automatic restart uses the last confirmed position. A new user selection supersedes pending work. Shutdown requests quit and reaps, forcing termination after a 2 s grace period.
+- The [queue](../src/playback.rs) caps entries at 10,000. One revision-checked snapshot retains active and canonical order for undo, at most 20,000 saved entries. This keeps undo bounded and restores duplicate occurrences exactly. Multiple undo deltas, disk checkpoints, suspended device recovery and remote entitlement renewal remain future work.
+
+The state machine and target semantics below include those later capabilities.
+
+## Playback and queue
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Paused: restore saved position
+    Idle --> Resolving: play
+    Paused --> Resolving: resume without backend
+    Resolving --> Loading: authorized source
+    Loading --> Playing: backend confirms
+    Playing --> Paused: pause
+    Paused --> Playing: resume loaded item
+    Playing --> Resolving: next item
+    Playing --> Recovering: stream expires or backend exits
+    Loading --> Recovering: load fails
+    Resolving --> Failed: unavailable
+    Recovering --> Resolving: retry budget available
+    Recovering --> Failed: exhausted
+    Failed --> Resolving: explicit retry or skip
+    Playing --> Idle: queue ends
+    Idle --> [*]: quit
+```
+
+The diagram shows main transitions. Stop or shutdown invalidates the playback generation from every state. Suspend checkpoints and pauses, resume revalidates the device and entitlement. A user pause during recovery always wins.
+
+- Separate `TrackId` from `EntryId`. Keep canonical order and a shuffled permutation of entry IDs. Append adds at tail, Play next inserts after current in both orders. Shuffle preserves current and played prefix. Move changes the active order only while shuffled. Removing an ID removes it from both. Disabling shuffle restores canonical order with committed additions and deletions. Undo uses neighbor IDs and a revision check. A stale undo explains the conflict.
+- Removing the current entry selects the next valid entry paused. Repeat-one applies to natural end only, repeat-all wraps. An explicit skip overrides repeat-one. Jump to current matches the exact occurrence. Never spin through an unavailable playlist. Offer skip, retry or stop.
+- Resolve just in time for approved sources. Carry session, backend generation, entry and attempt IDs on commands and events. Observe pause, position, duration, volume, load and end events. Only a confirmed backend transition changes audible status. Ignore late end events for replaced files. Cancel a discarded prefetch on reorder or capability loss. Low-bandwidth mode disables it.
+- On expiry discard the URL, refresh once and seek to the last confirmed position when supported. On child loss reap before one restart. Cap combined automatic recovery at two attempts per item and stop on revoked rights. Preserve the queue, expose retry and never carry retries into a new account.
+- On shutdown stop intake, invalidate work, checkpoint, request mpv quit and close IPC. After a 2 s grace period terminate remaining owned children, reap and restore the terminal even on error. Use independent terminal guards for unwinding and signal-triggered teardown. Test abnormal parent exit separately.
+
+## Proposed repository tree
+
+Phase 0 contains the documentation, design previews and portable brief snapshots. Start with one Cargo package and modules. Split crates only for a demonstrated need.
+
+```text
+AGENTS.md  BRIEF.md  vibes.html  ROADMAP.md  README.md
+SECURITY.md  CONTRIBUTING.md  CHANGELOG.md
+docs/
+  decisions/  previews/  architecture.md  acceptance.md  performance.md  ...
+Cargo.toml  Cargo.lock  rust-toolchain.toml
+src/
+  main.rs  lib.rs  cli.rs  config.rs
+  core/          actions, update, effects, capabilities
+  navigation/    routes, anchors, input scopes
+  ui/            layout, widgets, themes, terminal guard
+  queue/         order, history, invariants
+  provider/      fixtures, permitted catalog adapters
+  playback/      fake, resolver, mpv supervisor
+  storage/       migrations, accounts, caches
+  platform/      directories, secrets, audio, media keys
+  ai/            policy, schemas, candidate validation
+  diagnostics/   redaction, doctor, metrics
+tests/
+  fixtures/  snapshots/  workflows/  faults/
+benches/
+packaging/
+  brew/  macos/  deb/  arch/
+.github/workflows/
+```
+
+## Script contract
+
+`vibes` opens the TUI. `vibes --demo` is offline. Both use the same fixtures. `vibes play [--silent] FILE…` opens local playback. `vibes play --fixture [--silent] FILE` deliberately maps every demo track to one local recording to test navigation under real playback. Phase 1 supports `doctor`, `config init`, `config check`, `version` and `search QUERY` with a 50-row first page. `now-playing` exits with 5 because there is no control service. Phase 3 adds [offline setup](../src/setup.rs). It uses the same validated key map as the TUI and the same executable path check as `play`. `setup` and `doctor` share a list of YouTube Music limitations. The report never probes an account. CLI search labels its source as `demo`. The table shows the broader design targets.
+
+| Availability | Commands and behavior |
+|---|---|
+| Local | `setup`, `config`, `cache`, `doctor`, `version`. Validate and preview before mutations |
+| Provider | `login`, `logout`, `search`, `lyrics`. Require appropriate consent and capabilities. Offer private stdin for sensitive queries |
+| Session | `play`, `pause`, `toggle`, `next`, `previous`, `seek +10`, `volume`, `queue`, `now-playing`. Resolve a stable entry, reject stale revisions. Cross-terminal control starts in Phase 5 |
+| AI | `ask`, `generate playlist`. Opt-in only. A preview never implies remote save |
+
+With `--json` emit a version 1 object with `ok`, `data` or stable `error.code` and optional pagination. Commands distinguish accepted from confirmed playback. Errors use the same schema with sanitized text. No color or interactive prompt in JSON mode. Exit 0 success, 1 internal error, 2 invalid input, 3 dependency or capability missing, 4 authorization or confirmation required, 5 no session, 6 transient failure, 7 stale revision, 130 interrupted. Never silently launch a background player.
+
+A future detachable session must release UI buffers, view caches, artwork and UI timers. Keep only active playback, bounded queue and private control. Exit when no playback or clients remain after a bounded grace period. No launch agent.

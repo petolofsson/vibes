@@ -1,0 +1,12 @@
+/target/
+*.snap.new
+youtube-client.json
+client_secret_*.json
+/output/
+/tmp/
+__pycache__/
+.venv/
+.DS_Store
+.env
+.env.*
+!.env.example

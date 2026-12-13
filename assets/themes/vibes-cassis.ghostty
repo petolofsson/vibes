@@ -1,0 +1,24 @@
+# Vibes Cassis
+background = #1E1822
+foreground = #D7CFD9
+cursor-color = #A986BF
+cursor-text = #1E1822
+selection-background = #483754
+selection-foreground = #E3DCE6
+
+palette = 0=#271F2C
+palette = 1=#C77880
+palette = 2=#8DA885
+palette = 3=#CCA876
+palette = 4=#8694BD
+palette = 5=#A986BF
+palette = 6=#7FA3A6
+palette = 7=#C9C0CC
+palette = 8=#675C6E
+palette = 9=#D98F97
+palette = 10=#A3BD9B
+palette = 11=#DEBD8E
+palette = 12=#9CAAD1
+palette = 13=#BE9CD4
+palette = 14=#95B8BB
+palette = 15=#E3DCE6

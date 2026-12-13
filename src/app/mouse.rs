@@ -1,0 +1,391 @@
+//! Pointer input for controls, the progress bar and menu/list rows.
+use super::{App, Layer, Prefix};
+use crate::{
+    actions::Action::{self, *},
+    navigation::Pane,
+};
+use crossterm::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Rect;
+
+/// Pointer feedback is visual only, independent of keyboard focus and selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Feedback<T> {
+    #[default]
+    Idle,
+    Hover(T),
+    Pressed(T),
+}
+
+impl<T: Copy + Eq> Feedback<T> {
+    pub fn update(&mut self, kind: MouseEventKind, hit: Option<T>) -> bool {
+        use MouseButton::Left;
+        use MouseEventKind::*;
+        let next = match (kind, hit) {
+            (Moved, Some(t)) => Self::Hover(t),
+            (Down(Left), Some(t)) => Self::Pressed(t),
+            (Drag(Left), Some(t)) if *self == Self::Pressed(t) => *self,
+            (Up(Left), Some(t)) if *self == Self::Pressed(t) => Self::Hover(t),
+            _ => Self::Idle,
+        };
+        let changed = next != *self;
+        *self = next;
+        changed
+    }
+
+    pub(crate) fn active(self) -> Option<(T, bool)> {
+        match self {
+            Self::Idle => None,
+            Self::Hover(t) => Some((t, false)),
+            Self::Pressed(t) => Some((t, true)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum MouseEffect {
+    None,
+    Paint,
+    Action,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Target {
+    Row(Pane, usize),
+    Button(Action),
+    Info(Pane, Action),
+    Reply,
+    Submit,
+    Thread,
+    Parent(usize),
+    Scroll,
+    Scrollbar(Option<Pane>, usize),
+    Volume,
+    Progress,
+    OnlineLyrics,
+    LyricFile,
+    Close,
+    Choice(usize),
+}
+
+#[derive(Default)]
+pub struct HitMap {
+    targets: Vec<(Rect, Target)>,
+}
+
+impl HitMap {
+    pub(crate) fn clear(&mut self) {
+        self.targets.clear();
+    }
+    pub(crate) fn add(&mut self, area: Rect, target: Target) {
+        if area.is_empty() {
+            return;
+        }
+        // One wrapped row is one hover target, even across several lines.
+        if matches!(target, Target::Row(..))
+            && let Some((last, previous)) = self.targets.last_mut()
+            && *previous == target
+            && last.x == area.x
+            && last.width == area.width
+            && last.bottom() == area.y
+        {
+            *last = last.union(area);
+            return;
+        }
+        self.targets.push((area, target));
+    }
+    fn at(&self, event: MouseEvent) -> Option<(Rect, Target)> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|(area, _)| area.contains((event.column, event.row).into()))
+            .copied()
+    }
+}
+
+#[derive(Default, Debug)]
+pub(super) struct Pointer {
+    feedback: Feedback<(Rect, Target)>,
+    click: Option<(Pane, usize, u64)>,
+    scrub: Option<Scrub>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Scrub {
+    bar: Rect,
+    generation: u64,
+    offset: u16,
+}
+
+// Use the centers of the first and last cells as the two ends of the bar.
+fn scale(value: u32, from: u32, to: u32) -> u32 {
+    let span = u64::from(from.max(1));
+    ((u64::from(value.min(from)) * u64::from(to) + span / 2) / span) as u32
+}
+
+impl App {
+    pub(crate) fn can_scrub(&self) -> bool {
+        use crate::playback::Status;
+        !self.external_music()
+            && self.layer.is_none()
+            && self.player.duration() > 0
+            && !self.player.intent().stopped
+            && matches!(
+                self.player.status,
+                Status::Demo | Status::Playing | Status::Paused
+            )
+    }
+
+    pub(crate) fn playhead(&self, width: u16) -> (u16, u32) {
+        let duration = self.player.duration();
+        let span = u32::from(width.saturating_sub(1));
+        let current = self.player.seconds;
+        let offset = scale(current, duration, span) as u16;
+        if let Some(scrub) = self.pointer.scrub
+            && scrub.bar.width == width
+            && scrub.generation == self.player.intent().generation
+            && self.can_scrub()
+            && scrub.offset != offset
+        {
+            let seconds = scale(u32::from(scrub.offset), span, duration);
+            return (scrub.offset, seconds.min(duration.saturating_sub(1)));
+        }
+        (offset, current)
+    }
+
+    fn point_at(&mut self, pane: Pane) {
+        if self.focus != pane {
+            match pane {
+                Pane::Lyrics => self.action(Lyrics),
+                Pane::Related => self.action(Related),
+                Pane::Comments => self.action(Comments),
+                Pane::Queue => self.action(Queue),
+                Pane::Browse | Pane::List => {
+                    self.owner = None;
+                    self.focus = pane;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn feedback(&self, map: &HitMap) -> Option<(Rect, bool)> {
+        let (hit, pressed) = self.pointer.feedback.active()?;
+        map.targets.contains(&hit).then_some((hit.0, pressed))
+    }
+
+    pub fn mouse(&mut self, map: &HitMap, event: MouseEvent, ms: u64) -> MouseEffect {
+        if !self.config.ui.mouse || self.small() {
+            self.pointer = Pointer::default();
+            return MouseEffect::None;
+        }
+        let hit = map.at(event);
+        let visual = hit.filter(|(_, t)| match t {
+            Target::Scroll | Target::Thread => false,
+            Target::Volume => event.kind == MouseEventKind::Moved,
+            _ => true,
+        });
+        let changed = self.pointer.feedback.update(event.kind, visual);
+        if event.kind != MouseEventKind::Moved && self.dispatch_mouse(hit, event, ms) {
+            MouseEffect::Action
+        } else if changed {
+            MouseEffect::Paint
+        } else {
+            MouseEffect::None
+        }
+    }
+
+    fn dispatch_mouse(&mut self, hit: Option<(Rect, Target)>, event: MouseEvent, ms: u64) -> bool {
+        use MouseEventKind::{ScrollDown, ScrollUp};
+        // Capture only a drag that began on the bar. Preview freely, then send
+        // a single seek on release, even if the pointer strays off the row.
+        if let Some(mut scrub) = self.pointer.scrub.take()
+            && matches!(
+                event.kind,
+                MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
+            )
+        {
+            if !self.can_scrub() || scrub.generation != self.player.intent().generation {
+                return false;
+            }
+            scrub.offset = event
+                .column
+                .saturating_sub(scrub.bar.x)
+                .min(scrub.bar.width - 1);
+            self.pointer.scrub = Some(scrub);
+            if event.kind == MouseEventKind::Up(MouseButton::Left) {
+                let (_, seconds) = self.playhead(scrub.bar.width);
+                self.pointer.scrub = None;
+                if seconds != self.player.seconds {
+                    self.seek(seconds);
+                }
+            }
+            return true;
+        }
+        if event.column >= self.width || event.row >= self.height {
+            return false;
+        }
+        let last = if matches!(event.kind, MouseEventKind::Down(_)) {
+            self.pointer.click.take()
+        } else {
+            None
+        };
+        let Some((area, target)) = hit else {
+            return false;
+        };
+        match event.kind {
+            ScrollUp | ScrollDown => {
+                let up = event.kind == ScrollUp;
+                match target {
+                    Target::Volume => self.action(if up { Louder } else { Quieter }),
+                    Target::Thread | Target::Parent(_) | Target::Reply => {
+                        self.point_at(Pane::Comments);
+                        self.action(if up { Up } else { Down });
+                    }
+                    Target::Info(pane, _)
+                    | Target::Row(pane, _)
+                    | Target::Scrollbar(Some(pane), _) => {
+                        self.point_at(pane);
+                        self.prefix = Prefix::default();
+                        self.notice.clear();
+                        if pane == Pane::List && self.music.is_some() {
+                            let height = self.page();
+                            let view = &mut self.nav.view;
+                            view.top = view
+                                .top
+                                .saturating_add_signed(if up { -1 } else { 1 })
+                                .min(view.rows.len().saturating_sub(height));
+                        }
+                        self.action(if up { Up } else { Down });
+                    }
+                    Target::Choice(_) | Target::Scroll | Target::Scrollbar(None, _) => {
+                        let (key, action) = if up {
+                            (KeyCode::Up, Up)
+                        } else {
+                            (KeyCode::Down, Down)
+                        };
+                        self.modal(key.into(), Some(action));
+                    }
+                    _ => return false,
+                }
+                self.pointer.click = None;
+                return true;
+            }
+            MouseEventKind::Down(MouseButton::Left)
+                if !matches!(target, Target::Scroll | Target::Thread | Target::Volume) => {}
+            _ => return false,
+        }
+        self.prefix = Prefix::default();
+        self.notice.clear();
+        self.pending = None;
+        self.retry = None;
+        match target {
+            Target::Button(action) => self.action(action),
+            Target::Thread => return false,
+            Target::Parent(index) => {
+                self.point_at(Pane::Comments);
+                if self.conversation.open && index < self.remote_notes().len() {
+                    self.side_cursor = index;
+                    self.open_thread();
+                }
+            }
+            Target::Reply => {
+                self.point_at(Pane::Comments);
+                self.compose(true);
+            }
+            Target::Submit => {
+                if let Some(Layer::Edit(super::Editor::Comment(_), _, n)) = &mut self.layer {
+                    *n = 1;
+                    self.modal(KeyCode::Enter.into(), Some(Open));
+                }
+            }
+            Target::Info(pane, action) => {
+                self.point_at(pane);
+                if action == Follow && self.lyric.is_none() {
+                    self.lyric = Some(self.active_line());
+                } else if action == WriteComment {
+                    self.compose(false);
+                } else {
+                    self.action(action);
+                }
+            }
+            Target::Progress => {
+                self.pointer.scrub = Some(Scrub {
+                    bar: area,
+                    generation: self.player.intent().generation,
+                    offset: event.column - area.x,
+                });
+            }
+            Target::OnlineLyrics => {
+                self.point_at(Pane::Lyrics);
+                self.action(Open);
+            }
+            Target::LyricFile => {
+                self.point_at(Pane::Lyrics);
+                self.open_lyric_file();
+            }
+            Target::Close => self.modal(KeyCode::Esc.into(), Some(Cancel)),
+            Target::Scroll | Target::Volume => return false,
+            Target::Scrollbar(None, i) => {
+                if let Some(
+                    Layer::Edit(super::Editor::Destination, _, cursor) | Layer::Playlists(cursor),
+                ) = self.layer.as_mut()
+                {
+                    *cursor = i;
+                }
+            }
+            Target::Scrollbar(Some(pane), i) => {
+                self.point_at(pane);
+                match pane {
+                    Pane::List => {
+                        let height = self.page();
+                        let view = &mut self.nav.view;
+                        view.cursor = i;
+                        view.top = i.saturating_sub(height / 2);
+                        view.ensure_visible(height);
+                    }
+                    Pane::Browse => self.browse = i,
+                    Pane::Queue => self.queue_cursor = i,
+                    Pane::Lyrics => self.lyric = Some(i),
+                    Pane::Comments if self.conversation.open => {
+                        self.conversation.offset = i.min(self.thread_limit())
+                    }
+                    Pane::Comments | Pane::Related => self.side_cursor = i,
+                }
+            }
+            Target::Row(pane, i) => {
+                self.point_at(pane);
+                match pane {
+                    Pane::List => self.nav.view.cursor = i,
+                    Pane::Browse => self.browse = i,
+                    Pane::Queue => self.queue_cursor = i,
+                    Pane::Lyrics => {
+                        self.lyric = Some(i);
+                        if self.music.is_none() || self.seek_lyric_selection() {
+                            self.action(Open);
+                        }
+                        return true;
+                    }
+                    Pane::Related | Pane::Comments => self.side_cursor = i,
+                }
+                if pane == Pane::Browse
+                    || last.is_some_and(|(p, row, at)| {
+                        p == pane && row == i && ms.saturating_sub(at) <= 400
+                    })
+                {
+                    self.action(Open);
+                } else {
+                    self.pointer.click = Some((pane, i, ms));
+                }
+            }
+            Target::Choice(i) => {
+                match self.layer.as_mut() {
+                    Some(Layer::Edit(_, _, n) | Layer::Themes(n) | Layer::Playlists(n)) => *n = i,
+                    Some(Layer::Preview(p)) => p.choice = i,
+                    _ => return false,
+                }
+                self.modal(KeyCode::Enter.into(), Some(Open));
+            }
+        }
+        true
+    }
+}

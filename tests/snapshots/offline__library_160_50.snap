@@ -1,0 +1,53 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, true)"
+---
+
+  vibes  < Night Lines / Library                                                                                         Playlists  Browse  Info  OFFLINE DEMO
+
+ +----------------+- > LIBRARY - 01 / 37 ---------------------------------------------------------------------+-----------------------------------------------+
+ |                |  Saved music and artists                                                                  |                                               |
+ |                |  ---------------------------------------------------------------------------------------  |  Lyrics | Comments | Related | Queue          |
+ |  Home          |      #  TITLE                                    ARTIST                             TIME  |                                               |
+ |* Library       | >   01  Night Lines                              North Ferry                       Album  |  Window Seat                       Follow on  |
+ |  Playlists     |     02  海辺の駅 🚉                              灯台                              03:31  |  -------------------------------------------  |
+ |                |     03  Café sur la mer                          Éloïse                            03:32  |                                               |
+ |                |     04  موج البحر                                سلمى                              03:33  |  00:32  A town slips by                       |
+ | -------------- |     05  Signals 👩‍🚀                               Luna                              03:34  |  01:04  Green lights on the river             |
+ |  SAVED         |     06  We took the last train across the coast~ Unknown artist                    03:35  |  01:11  Hands on the rail                     |
+ |                |     07  Field recording                          Test signal                       03:36  |                                               |
+ |  Bus rides     |     08  Untitled                                 North Ferry                       03:37  | >01:17  Count every window                    |
+ |  After dark    |     09  North Ferry                              Artist                                   |                                               |
+ |  Rainy days    |     10  Juniper                                  Artist                                   |  01:23  Watch the light turn pale             |
+ |                |     11  Evening Maps                             Artist                                   |  01:38  Wheels on the wire                    |
+ |                |     12  The Current                              Artist                                   |  02:05  A bell in the rain                    |
+ |                |     13  Southbank                                Artist                                   |  02:38  Hold the door open                    |
+ |  Queue     3   |     14  Sleepers                                 North Ferry                       02:17  |  03:02  Till we meet again                    |
+ |                |     15  East Platform                            North Ferry                       03:21  >  03:25  Glass catches the sky                 |
+ |  Top Picks     |     16  South of Dawn                            North Ferry                       05:03  |  03:51  A town slips by                       |
+ |  Radio         |  *  17  Window Seat                              North Ferry                       04:18  |                                               |
+ |  Discovery     |     18  Railway Glass                            North Ferry                       02:28  |                                               |
+ |                |     19  Signal Lights                            North Ferry                       03:46  |                                               |
+ |                |     20  Twin Rivers                              North Ferry                       04:01  |                                               |
+ |                |     21  Semaphore                                North Ferry                       03:18  |                                               |
+ |                |     22  The Last Bridge                          North Ferry                       05:22  |                                               |
+ |                |     23  Green Lamp                               North Ferry                       02:36  |                                               |
+ |                |     24  Westbound                                North Ferry                       01:15  |                                               |
+ |                |     25  Snow in May                              North Ferry                       02:38  |                                               |
+ |                |     26  Lost Minutes                             North Ferry                       03:13  |                                               |
+ |                |     27  Overpass                                 North Ferry                       02:56  |                                               |
+ |                |     28  Near Home                                North Ferry                       03:37  |                                               |
+ |                |     29  First Birds                              North Ferry                       03:52  |                                               |
+ |                |     30  Half Past Blue                           North Ferry                       04:30  |                                               |
+ |                |     31  Footpath                                 North Ferry                       03:06  |                                               |
+ |                |     32  Red Letters                              North Ferry                       02:34  |                                               |
+ |                |     33  Old Harbour                              North Ferry                       01:56  |                                               |
+ +------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+ +------------------------------------------------------------------------------------------------------------------------------------------------------------+
+ |   01:18  =========================================|---------------------------------------------------------------------------------------------- -03:00   |
+ |                                                                                                                                                            |
+ |   <     II      >                                              Window Seat  /  North Ferry                                               ######----  64%   |
+ +------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+  WASD nav   Enter open   / filter   Alt+A add   B browse   V sort   S-T theme   S-R reload                                                   ? help   ^C quit

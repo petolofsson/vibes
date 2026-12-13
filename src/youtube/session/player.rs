@@ -1,0 +1,636 @@
+//! Run the normal player inside the consented account's lifetime. Account
+//! operations remain cancellable and only a successful read changes the view.
+use super::super::library::{Library, details};
+use super::*;
+use crossterm::event::MediaKeyCode;
+use vibes::{
+    app::{
+        App,
+        mouse::HitMap,
+        music::{CatalogQuery, MusicRequest},
+    },
+    playback::{Intent, Repeat, Status as AudioStatus, UpdateEffect},
+};
+
+impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
+    pub(super) async fn browse_with(
+        &mut self,
+        session: &mut impl Account,
+        external: &mut impl Player,
+    ) -> Result<Exit, Error> {
+        self.play_session(session, external, Active::start).await
+    }
+
+    pub(super) async fn play_session(
+        &mut self,
+        session: &mut impl Account,
+        external: &mut impl Player,
+        mut start_audio: impl FnMut(&mut Streams, TrackId, Intent) -> Active,
+    ) -> Result<Exit, Error> {
+        let mut library = Library::default();
+        let mut app = App::music(self.config.clone(), self.authorized_audio);
+        app.set_browse_groups(&super::super::catalog::browse::GROUPS);
+        if self.comments {
+            app.enable_public_comments();
+        }
+        let mut loading = loading::Loading::default();
+        let mut load_collection = true;
+        let mut refresh = sync::Refresh::default();
+        if let (Some(client), Some(path)) = (self.cache_client.clone(), self.cache_path.clone()) {
+            let open = async {
+                let channel = session.owner().await?;
+                let owner = cache::owner(&client, &channel);
+                tokio::task::spawn_blocking(move || cache::Cache::open(&path, owner))
+                    .await
+                    .map_err(|_| Error::Private)?
+                    .map_err(|_| Error::Private)
+            };
+            let opened = if self.remember {
+                self.wait("vibes", &["Opening playlists..."], open).await
+            } else {
+                self.during_startup(Stage::Opening, open).await
+            };
+            match opened {
+                Ok(Some(cache)) => library.cache = Some(cache),
+                Ok(None) => return Ok(Exit::Close),
+                Err(e @ (Error::Expired | Error::Terminal | Error::Interrupted)) => return Err(e),
+                Err(Error::Busy | Error::Forbidden) => {
+                    load_collection = false;
+                    loading.preload.stop();
+                    app.notice = "Channel check unavailable. Try Playlists later".into();
+                }
+                Err(_) => app.notice = "Playlist cache unavailable. Using session memory".into(),
+            }
+        }
+        // A cold load already checks the collection. Only a restored snapshot
+        // needs a deferred background check when its cooldown runs out.
+        refresh.collection = library
+            .cache
+            .as_ref()
+            .and_then(|c| c.get(&Source::Playlists))
+            .is_none();
+        // Begin at the collection itself. A cancelled read still leaves the
+        // main player available for search, retry and revocation.
+        if load_collection
+            && let Some(exit) = self
+                .handle_request(
+                    MusicRequest::LoadPlaylists,
+                    &mut app,
+                    &mut library,
+                    &mut loading,
+                    session,
+                    external,
+                )
+                .await?
+        {
+            return Ok(exit);
+        }
+        let mut thread = comments::Thread::default();
+        let mut lyrics = lyrics::Lyrics::default();
+        let mut related = related::Related::default();
+        let mut radio = radio::Radio::default();
+        let mut streams = Streams::default();
+        let mut hits = HitMap::default();
+        let start = Instant::now();
+        let mut dirty = true;
+        let exit = 'player: loop {
+            if dirty {
+                if let Some(cache) = &mut library.cache
+                    && cache.checkpoint(false).await.is_err()
+                {
+                    library.cache = None;
+                    app.notice = "Could not save playlists. Using session memory".into();
+                }
+                loading.sync(&mut app, &library, session);
+                if !loading.opening() {
+                    refresh.schedule(&app, &library, session);
+                }
+                radio.sync(
+                    &app,
+                    &library,
+                    self.radio_allowed && !loading.extending_queue(&app),
+                );
+                if self.prepare_allowed {
+                    let p = &app.player;
+                    let intent = p.intent();
+                    let next = p
+                        .queue()
+                        .get(p.current() + 1)
+                        .filter(|_| {
+                            p.status == AudioStatus::Playing
+                                && !intent.paused
+                                && !intent.stopped
+                                && p.repeat != Repeat::One
+                        })
+                        .and_then(|entry| library.track(entry.track.get())?.track.clone());
+                    streams.prepare(next);
+                }
+                app.refresh_side();
+                let _frame = begin_frame()?;
+                crate::terminal::frame::present(
+                    &mut self.screen,
+                    self.guard.as_deref_mut(),
+                    &mut app,
+                    self.mono,
+                    &mut hits,
+                    |app| {
+                        // Visibility depends on the new size. Actual reads run in the event loop.
+                        related.sync(app, &library, self.prepare_allowed || self.catalog_allowed);
+                        lyrics.sync(app, &library, self.prepare_allowed || self.catalog_allowed);
+                        thread.sync(app, &library, session);
+                    },
+                )?;
+                if !loading.opening() {
+                    loading.preload.sync(&app, &library);
+                }
+                dirty = false;
+            }
+            let before = app.player.intent();
+            let before_queue = app.player.current();
+            let elapsed = || start.elapsed().as_millis() as u64;
+            let hint = app
+                .prefix
+                .wake()
+                .map(|ms| start + Duration::from_millis(ms));
+            let update = async {
+                match self.active.as_mut() {
+                    Some(active) => active.update().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let reload = async {
+                match self.settings.as_mut() {
+                    Some(settings) => settings.next().await,
+                    None => std::future::pending().await,
+                }
+            };
+            // Apply already-available rows before interpreting the next key.
+            // Network futures yield between batches.
+            let event = tokio::select! {
+                biased;
+                result = refresh.next(), if app.layer.is_none() && !loading.opening() => {
+                    if let Some(result) = result {
+                        refresh.complete(result,&mut library,&mut app,&mut loading.preload)?;
+                    }
+                    dirty=true;
+                    continue;
+                }
+                () = streams.advance() => continue,
+                result = loading.next(session) => {
+                    if let Some(page) = result? {
+                        loading.complete(page, &mut app, &mut library)?;
+                        self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                        dirty = true;
+                    }
+                    continue;
+                }
+                result = thread.next() => {
+                    thread.complete(&mut app,result)?;
+                    dirty=true;
+                    continue;
+                }
+                result = related.next() => {
+                    related.complete(&mut app,&mut library,result);
+                    dirty=true;
+                    continue;
+                }
+                result = lyrics.next() => {
+                    lyrics.complete(&mut app, &library, result);
+                    dirty = true;
+                    continue;
+                }
+                (config, _) = reload => {
+                    app.reconfigure(config);
+                    self.config = app.config.clone();
+                    if let Some(guard) = &mut self.guard {guard.capture(self.config.ui.mouse)?;}
+                    dirty = true;
+                    continue;
+                }
+                result=radio.next()=>{
+                    radio.complete(&mut app,&mut library,result);
+                    self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                    dirty=true;
+                    continue;
+                }
+                update = update => {
+                    let effect = app.player.apply(update);
+                    if effect == UpdateEffect::Ended {
+                        if !before.paused {radio.ended(&app); loading.ended(&app);}
+                        if app.queue_cursor==before_queue {app.queue_cursor=app.player.current();}
+                    }
+                    if matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
+                        self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                    } else if matches!(app.player.status, AudioStatus::Ended | AudioStatus::Failed(_)) {
+                        self.stop_audio().await?;
+                    }
+                    dirty = true;
+                    continue;
+                }
+                _ = tokio::time::sleep_until(hint.unwrap_or(start)), if hint.is_some() => {
+                    dirty = app.on_time(elapsed());
+                    continue;
+                }
+                event = self.events.next() => event.transpose()?,
+            };
+            match event {
+                None => break Exit::Close,
+                Some(Event::Key(key)) if key.kind != KeyEventKind::Release => {
+                    if let KeyCode::Media(media) = key.code {
+                        // Hardware events may control an existing stream, never start resolution.
+                        if self.active.is_none()
+                            || key.kind != KeyEventKind::Press
+                            || !matches!(
+                                media,
+                                MediaKeyCode::Play
+                                    | MediaKeyCode::Pause
+                                    | MediaKeyCode::PlayPause
+                                    | MediaKeyCode::Stop
+                                    | MediaKeyCode::LowerVolume
+                                    | MediaKeyCode::RaiseVolume
+                                    | MediaKeyCode::MuteVolume
+                            )
+                        {
+                            continue;
+                        }
+                        crate::desktop::media(&mut app.player, media);
+                    } else {
+                        app.input(key, elapsed());
+                    }
+                }
+                Some(Event::Mouse(mouse))
+                    if crate::terminal::frame::mouse(
+                        &mut self.screen,
+                        self.guard.as_deref_mut(),
+                        &mut app,
+                        self.mono,
+                        &mut hits,
+                        mouse,
+                        elapsed(),
+                    )? => {}
+                Some(Event::Paste(text)) => app.paste(&text),
+                Some(Event::Resize(..)) => {}
+                _ => continue,
+            }
+            if app.reload
+                && let Some(settings) = &mut self.settings
+            {
+                settings.request();
+                app.reload = false;
+            }
+            if app.quit {
+                break Exit::Close;
+            }
+            while let Some(request) = app.take_music_request() {
+                match request {
+                    MusicRequest::Compose { track, parent } => {
+                        if !self.comments || app.comments_target() != Some(track) {
+                            continue;
+                        }
+                        tokio::select! {
+                            biased;
+                            result=session.channel()=>match result {
+                                Ok(channel)=>thread.prepare(&mut app,track,parent,channel),
+                                Err(Error::Expired)=>return Err(Error::Expired),
+                                Err(_)=>app.notice="Cannot verify your YouTube channel. Nothing posted".into(),
+                            },
+                            action=self.choose("vibes   /   YouTube",&["Checking your YouTube channel..."],&[(Cancel,"Cancel"),QUIT])=>{
+                                if action?==Quit {break 'player Exit::Close;}
+                            }
+                        }
+                        continue;
+                    }
+                    MusicRequest::SubmitComment {
+                        track,
+                        parent,
+                        text,
+                    } => {
+                        let Some(id) = thread.take_destination(&app, track, parent) else {
+                            app.notice = "Comment target changed. Nothing posted".into();
+                            continue;
+                        };
+                        let song = library
+                            .track(track)
+                            .and_then(|r| r.track.as_ref())
+                            .ok_or(Error::Response)?;
+                        if let Some(exit) = self
+                            .submit(&mut app, session, song, id.as_deref(), &text)
+                            .await?
+                        {
+                            break 'player exit;
+                        }
+                        thread.invalidate();
+                        continue;
+                    }
+                    MusicRequest::OnlineRelated if self.prepare_allowed || self.catalog_allowed => {
+                        related.retry();
+                        continue;
+                    }
+                    _ => {}
+                }
+                if let Some(exit) = self
+                    .handle_request(
+                        request,
+                        &mut app,
+                        &mut library,
+                        &mut loading,
+                        session,
+                        external,
+                    )
+                    .await?
+                {
+                    break 'player exit;
+                }
+            }
+            self.drive(&app, &library, before, &mut streams, &mut start_audio)
+                .await?;
+            dirty = true;
+        };
+        if let Some(cache) = &mut library.cache
+            && cache.checkpoint(true).await.is_err()
+        {
+            self.cache_failed = true;
+        }
+        Ok(exit)
+    }
+
+    async fn drive(
+        &mut self,
+        app: &App,
+        library: &Library,
+        before: Intent,
+        streams: &mut Streams,
+        start_audio: &mut impl FnMut(&mut Streams, TrackId, Intent) -> Active,
+    ) -> Result<(), Error> {
+        if self.authorized_audio {
+            let intent = app.player.intent();
+            if before.generation != intent.generation {
+                self.stop_audio().await?;
+            }
+            if let Some(active) = &self.active {
+                if before != intent {
+                    active.send(intent);
+                }
+            } else if !intent.stopped && !intent.paused && intent != before {
+                let track = library
+                    .track(intent.entry.track.get())
+                    .and_then(|row| row.track.clone())
+                    .ok_or(Error::Response)?;
+                self.active = Some(start_audio(streams, track, intent));
+            }
+        }
+        Ok(())
+    }
+
+    async fn allow_catalog(&mut self, from_lyrics: bool) -> Result<Action, Error> {
+        if self.catalog_allowed {
+            return Ok(Open);
+        }
+        let mut choices = vec![(Open, "I have permission"), (Cancel, "Back"), QUIT];
+        if from_lyrics && !self.config.keys.key(Lyrics).is_empty() {
+            choices.insert(1, (Lyrics, "Local file"));
+        }
+        self.choose(
+            "vibes   /   YouTube Music catalog",
+            &[
+                "This private preview uses unofficial ytmusicapi.",
+                "Continue only with provider permission for this method.",
+                "Search sends your query. Top Picks and Radio can send a song ID.",
+                "Discovery reads public releases and trends.",
+                "Lyrics and Related send a song ID to YouTube Music.",
+                "No account tokens, browser cookies or playlists are shared.",
+                "Consent lasts until you sign out. List filters stay local.",
+            ],
+            &choices,
+        )
+        .await
+    }
+
+    pub(super) async fn handle_request(
+        &mut self,
+        request: MusicRequest,
+        app: &mut App,
+        library: &mut Library,
+        loading: &mut loading::Loading,
+        session: &mut impl Account,
+        external: &mut impl Player,
+    ) -> Result<Option<Exit>, Error> {
+        use MusicRequest::*;
+        if loading.duplicate(app, &request) {
+            return Ok(None);
+        }
+        let (query, parent) = match request {
+            Compose { .. } | SubmitComment { .. } => {
+                unreachable!("comment requests are bound to the active thread")
+            }
+            Sections { .. } | Folder { .. } | Shelf { .. } => {
+                match self.allow_catalog(false).await? {
+                    Open => self.catalog_allowed = true,
+                    Quit => return Ok(Some(Exit::Close)),
+                    _ => return Ok(None),
+                }
+                loading.browse(app, request, library)?;
+                return Ok(None);
+            }
+            Catalog(_) | RefreshCatalog { .. } => {
+                let key = match &request {
+                    Catalog(key) => {
+                        if self.catalog_allowed
+                            && let Some(page) = library.cached_catalog(key)
+                        {
+                            app.show_music(page);
+                            return Ok(None);
+                        }
+                        if matches!(key, CatalogQuery::Radio(None)) {
+                            app.notice = "Select a song to start Radio".into();
+                            return Ok(None);
+                        }
+                        key.clone()
+                    }
+                    RefreshCatalog { page, seed } => {
+                        library.mix_query(*page, *seed).ok_or(Error::Response)?
+                    }
+                    _ => unreachable!("only catalog requests reach this branch"),
+                };
+                let Some(query) = super::super::catalog::Query::new(&key, library) else {
+                    app.notice = "Select an available song first".into();
+                    return Ok(None);
+                };
+                match self.allow_catalog(false).await? {
+                    Open => self.catalog_allowed = true,
+                    Quit => return Ok(Some(Exit::Close)),
+                    _ => return Ok(None),
+                }
+                loading.catalog(app, request, key, query);
+                return Ok(None);
+            }
+            Revoke => {
+                let mut selected = false;
+                loop {
+                    let choices = if selected {
+                        [
+                            (Open, "Confirm revocation"),
+                            (Up, "Select Back"),
+                            (Cancel, "Cancel"),
+                        ]
+                    } else {
+                        [
+                            (Open, "Back"),
+                            (Down, "Select revocation"),
+                            (Cancel, "Cancel"),
+                        ]
+                    };
+                    match self
+                        .choose(
+                            "vibes   /   Account   /   Revoke Google access?",
+                            &[
+                                "Clear the playlist cache, revoke access and close vibes?",
+                                "This may revoke access for every app in this Google project.",
+                                "Closing without revoking leaves the Google grant in place.",
+                            ],
+                            &choices,
+                        )
+                        .await?
+                    {
+                        Down => selected = true,
+                        Up => selected = false,
+                        Open if selected => return Ok(Some(Exit::Revoke)),
+                        Quit => return Ok(Some(Exit::Close)),
+                        _ => return Ok(None),
+                    }
+                }
+            }
+            OnlineRelated | OnlineLyrics => {
+                match self.allow_catalog(request == OnlineLyrics).await? {
+                    Open => self.catalog_allowed = true,
+                    Lyrics => app.open_lyric_file(),
+                    Quit => return Ok(Some(Exit::Close)),
+                    _ => (),
+                }
+                return Ok(None);
+            }
+            LyricFile(path) => {
+                // User-entered paths stay local. Keep disk I/O off the terminal thread.
+                let reader = tokio::task::spawn_blocking(move || {
+                    vibes::lyrics::Sheet::read(std::path::Path::new(&path), None)
+                });
+                finish_lyric_read(app, reader).await;
+                return Ok(None);
+            }
+            Details(id) => {
+                let row = library.track(id).ok_or(Error::Response)?;
+                let lines = details(row);
+                let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+                let mut choices = vec![(Cancel, "Back"), (Back, ""), QUIT];
+                if row.track.is_some() {
+                    choices.insert(
+                        0,
+                        (
+                            Pause,
+                            if self.authorized_audio {
+                                "Play"
+                            } else {
+                                "Open in YouTube Music"
+                            },
+                        ),
+                    );
+                }
+                match self
+                    .choose("vibes   /   YouTube   /   Entry details", &lines, &choices)
+                    .await?
+                {
+                    Pause => app.play_music(id),
+                    Quit => return Ok(Some(Exit::Close)),
+                    _ => {}
+                }
+                return Ok(None);
+            }
+            External(id) => {
+                let row = library.track(id).ok_or(Error::Response)?;
+                let track = row.track.as_ref().ok_or(Error::Response)?;
+                let action = self.external_player(external, track, &row.title).await?;
+                return Ok((action == Quit).then_some(Exit::Close));
+            }
+            LoadDestinations | LoadPlaylists => (Read::default(), None),
+            Add {
+                collection, index, ..
+            }
+            | Entries { collection, index } => (
+                library.entries(collection, index).ok_or(Error::Response)?,
+                Some(collection),
+            ),
+        };
+        let display = if let Some(display) = library
+            .cached(&query.source)
+            .or_else(|| library.restore(&query.source, parent))
+        {
+            display
+        } else {
+            let first = loading.preload.take(&query.source);
+            if let Entries { collection, index } = request {
+                let read = first.unwrap_or_else(|| Box::pin(session.read(query)));
+                loading.entries(app, collection, index, read);
+                return Ok(None);
+            }
+            let page = match self.load(session, query, first).await? {
+                super::Load::Close => return Ok(Some(Exit::Close)),
+                super::Load::Back => return Ok(None),
+                super::Load::Page(page) => page,
+            };
+            let Some(display) = library.store(page, parent) else {
+                app.notice = "Session library full. Close and sign in again".into();
+                return Ok(None);
+            };
+            display
+        };
+        if let Add { tracks, .. } = request {
+            if display.key.is_some_and(|key| loading.pending(key)) {
+                app.notice = "Finish loading the destination playlist before adding".into();
+            } else if let Some((updated, count)) =
+                display.key.and_then(|key| library.add(key, &tracks))
+            {
+                app.playlist_added(updated, &tracks, count);
+            } else {
+                app.notice = "Cannot add tracks. Check session limits".into();
+            }
+        } else if request == LoadDestinations {
+            app.show_destinations(display);
+        } else {
+            if let Some(key) = display.key {
+                loading.reopen(key);
+            }
+            // Back should return to the selected playlist.
+            // Switching from another song list preserves the exact prior view.
+            if let Entries { collection, index } = request
+                && app.music_page().is_some_and(|p| !p.songs())
+            {
+                app.show_music_parent(library.display(collection).ok_or(Error::Response)?, index);
+            }
+            app.show_music(display);
+        }
+        Ok(None)
+    }
+}
+
+async fn finish_lyric_read(
+    app: &mut App,
+    reader: tokio::task::JoinHandle<io::Result<vibes::lyrics::Sheet>>,
+) {
+    match reader.await {
+        Ok(Ok(sheet)) => app.set_lyrics(sheet),
+        Ok(Err(_)) | Err(_) => app.notice = "Cannot read lyrics. Check .lrc or .txt file".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn cancelled_lyric_read_stays_a_file_error() {
+        let mut app = App::music(Config::default(), true);
+        let reader = tokio::spawn(std::future::pending());
+        reader.abort();
+        finish_lyric_read(&mut app, reader).await;
+        assert_eq!(app.notice, "Cannot read lyrics. Check .lrc or .txt file");
+        assert!(!app.quit);
+    }
+}

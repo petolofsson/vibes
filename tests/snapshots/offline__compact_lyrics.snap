@@ -1,0 +1,27 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+
+  vibes  < Back  Library                 Playlists  Browse  Info  OFFLINE DEMO
+
+ +----------------------------------------------------------------------------+
+ |                                                                            |
+ |  Lyrics | Comments | Related | Queue                                       |
+ |                                                                            |
+ |  Window Seat                                                    Follow on  |
+ |  ------------------------------------------------------------------------  |
+ |                                                                            |
+ |  01:11  Hands on the rail                                                 ||
+ | >01:17  Count every window                                                #|
+ |  01:23  Watch the light turn pale                                         ||
+ |  01:38  Wheels on the wire                                                ||
+ +----------------------------------------------------------------------------+
+
+ +----------------------------------------------------------------------------+
+ |   01:18  =================|-------------------------------------- -03:00   |
+ |                                                                            |
+ |   <    II     >        Window Seat  /  North Ferry       ######----  64%   |
+ +----------------------------------------------------------------------------+
+
+  WASD nav   Enter seek   Esc back   / filter   Z queue       ? help   ^C quit

@@ -1,0 +1,294 @@
+//! Owner-only YouTube Data API preview. The offline player never constructs a client.
+mod api;
+pub(crate) mod cache;
+mod callback;
+mod catalog;
+pub(crate) mod direct;
+mod external;
+mod library;
+mod session;
+mod vault;
+
+use serde::Deserialize;
+use std::{
+    io::{self, Read},
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+    process::ExitCode,
+    time::Duration,
+};
+use vibes::config::{Config, files::default_path};
+use zeroize::{Zeroize, Zeroizing};
+
+const SCOPE: &str = "https://www.googleapis.com/auth/youtube.readonly";
+const COMMENTS_SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
+
+fn scope(comments: bool) -> &'static str {
+    if comments { COMMENTS_SCOPE } else { SCOPE }
+}
+
+#[derive(Deserialize)]
+struct Desktop {
+    client_id: String,
+    client_secret: Option<String>,
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        self.client_secret.zeroize();
+    }
+}
+
+fn registration(path: Option<PathBuf>) -> Result<Desktop, Error> {
+    #[derive(Deserialize)]
+    struct Registration {
+        installed: Desktop,
+    }
+
+    let path = path
+        .or_else(|| default_path().map(|p| p.with_file_name("youtube-client.json")))
+        .ok_or(Error::Missing)?;
+    let (dir, file) = vibes::files::regular(&path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => Error::Missing,
+        _ => Error::Private,
+    })?;
+    let owner = rustix::process::geteuid().as_raw();
+    let dir = dir.metadata().map_err(|_| Error::Private)?;
+    let meta = file.metadata().map_err(|_| Error::Private)?;
+    if dir.uid() != owner
+        || dir.mode() & 0o022 != 0
+        || meta.uid() != owner
+        || meta.mode() & 0o077 != 0
+        || meta.nlink() != 1
+    {
+        return Err(Error::Private);
+    }
+    let mut bytes = Zeroizing::new(Vec::new());
+    file.take(16385)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Private)?;
+    if bytes.len() > 16384 {
+        return Err(Error::Invalid);
+    }
+    let client = serde_json::from_slice::<Registration>(&bytes)
+        .map_err(|_| Error::Invalid)?
+        .installed;
+    let id = client
+        .client_id
+        .strip_suffix(".apps.googleusercontent.com")
+        .ok_or(Error::Invalid)?;
+    if id.is_empty()
+        || id.len() > 200
+        || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        || client
+            .client_secret
+            .as_ref()
+            .is_some_and(|s| !printable(s, 512))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(client)
+}
+
+fn printable(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.len() <= max && value.bytes().all(|c| c.is_ascii_graphic())
+}
+
+// Only these static errors may cross the adapter boundary.
+#[derive(Debug, PartialEq, Eq)]
+enum Error {
+    Vault,
+    Missing,
+    Private,
+    Invalid,
+    Terminal,
+    Callback,
+    TimedOut,
+    Denied,
+    Exchange,
+    Scope,
+    Expired,
+    Forbidden,
+    CommentsDisabled,
+    Busy,
+    Network,
+    Response,
+    Revoke,
+    Interrupted,
+}
+
+impl From<io::Error> for Error {
+    fn from(_: io::Error) -> Self {
+        Self::Terminal
+    }
+}
+
+impl Error {
+    fn report(self, json: bool) -> ExitCode {
+        let (status, code, message) = match self {
+            Self::Vault => (
+                3,
+                "keyring_unavailable",
+                "Cannot access saved sign-in. Unlock the system keyring or use vibes login without --remember. On Linux check secret-tool and Secret Service.",
+            ),
+            Self::Missing => (
+                3,
+                "client_missing",
+                "Missing Google Desktop app JSON. See docs/authentication.md and use vibes login --check --client-file PATH",
+            ),
+            Self::Private => (
+                3,
+                "client_permissions",
+                "Use a private file you own (chmod 600) in a directory you own, without links or shared write access",
+            ),
+            Self::Invalid => (
+                2,
+                "invalid_client_file",
+                "Expected a Google Desktop app JSON file up to 16 KiB",
+            ),
+            Self::Terminal => (
+                1,
+                "terminal_error",
+                "Terminal unavailable. Try again in a local terminal",
+            ),
+            Self::Callback => (
+                3,
+                "callback_unavailable",
+                "Cannot start a private login. Check IPv4 loopback access on the browser host",
+            ),
+            Self::TimedOut => (
+                4,
+                "login_timeout",
+                "Sign-in timed out. Run vibes login and finish signing in within two minutes",
+            ),
+            Self::Denied => (
+                4,
+                "access_denied",
+                "Google sign-in declined or blocked. Check the test user and try vibes login again",
+            ),
+            Self::Exchange => (
+                4,
+                "exchange_failed",
+                "Google rejected sign-in. Check the Desktop app registration and try vibes login again",
+            ),
+            Self::Scope => (
+                4,
+                "scope_mismatch",
+                "Unexpected Google permissions. Review the project grant at https://myaccount.google.com/connections",
+            ),
+            Self::Expired => (
+                4,
+                "login_expired",
+                "YouTube session expired or revoked. Run vibes login to reconnect",
+            ),
+            Self::CommentsDisabled => {
+                (4, "comments_disabled", "Comments are disabled on this song")
+            }
+            Self::Forbidden => (
+                4,
+                "library_unavailable",
+                "Check the selected YouTube channel, Data API v3 access and project quota",
+            ),
+            Self::Network => (
+                6,
+                "network_error",
+                "Could not reach Google securely. Check connectivity and retry with vibes login",
+            ),
+            Self::Busy => (
+                6,
+                "service_busy",
+                "Google is busy or rate limited. Try vibes login later",
+            ),
+            Self::Response => (
+                6,
+                "invalid_response",
+                "Unexpected Google response. Session closed",
+            ),
+            Self::Revoke => (
+                6,
+                "revocation_unconfirmed",
+                "Local session closed. Revocation unconfirmed. Review https://myaccount.google.com/connections",
+            ),
+            Self::Interrupted => (
+                130,
+                "interrupted",
+                "Sign-in session interrupted. Review grants at https://myaccount.google.com/connections",
+            ),
+        };
+        crate::cli::fail(json, status, code, message)
+    }
+}
+
+pub struct LoginOptions {
+    pub authorized_audio: bool,
+    pub comments: bool,
+    pub no_cache: bool,
+    pub remember: bool,
+}
+
+pub fn login(
+    path: Option<PathBuf>,
+    check: bool,
+    json: bool,
+    config: &Config,
+    options: LoginOptions,
+    settings: (vibes::config::files::Source, vibes::config::InputOptions),
+) -> ExitCode {
+    let LoginOptions {
+        authorized_audio,
+        comments,
+        no_cache,
+        remember,
+    } = options;
+    let client = match registration(path) {
+        Ok(client) => client,
+        Err(e) => return e.report(json),
+    };
+    if authorized_audio && (!crate::audio::available() || direct::resolver().is_none()) {
+        return crate::cli::fail(
+            json,
+            4,
+            "missing_dependency",
+            "Authorized audio needs Linux, trusted mpv and yt-dlp. See docs/authentication.md",
+        );
+    }
+    if check {
+        return crate::cli::success(
+            json,
+            serde_json::json!({"client":"desktop","playback":if authorized_audio {"private-paths-checked"}else{"external"},"network":"skipped","storage":if remember {"system-keyring"}else{"memory"},"playlist_cache":!no_cache,"scope":scope(comments)}),
+            "Desktop app file looks valid. Google registration unverified. Run vibes login with the same file to sign in.",
+        );
+    }
+    crate::terminal::install_panic_hook("unexpected sign-in failure");
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return Error::Terminal.report(false);
+    };
+    let result = runtime.block_on(session::run(client, config, options, settings));
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    match result {
+        Ok(message) => crate::cli::success(false, serde_json::Value::Null, message),
+        Err(e) => e.report(false),
+    }
+}
+
+pub fn logout(json: bool) -> ExitCode {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return Error::Vault.report(json);
+    };
+    let result = runtime.block_on(vault::clear());
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    match result {
+        Ok(()) => crate::cli::success(
+            json,
+            serde_json::json!({"signed_out":true}),
+            "Saved sign-in removed. Active sessions and Google permissions are unchanged.",
+        ),
+        Err(e) => e.report(json),
+    }
+}

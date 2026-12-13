@@ -1,0 +1,24 @@
+# Vibes Ambre
+background = #231A15
+foreground = #DFD2C5
+cursor-color = #D48A5C
+cursor-text = #231A15
+selection-background = #523A2B
+selection-foreground = #EBE0D5
+
+palette = 0=#2D221B
+palette = 1=#CC6E62
+palette = 2=#96A879
+palette = 3=#D6B06B
+palette = 4=#8296AB
+palette = 5=#BA828F
+palette = 6=#78A1A3
+palette = 7=#D1C3B6
+palette = 8=#705E52
+palette = 9=#DE8478
+palette = 10=#ABBD8F
+palette = 11=#E6C483
+palette = 12=#98ACC2
+palette = 13=#CE98A5
+palette = 14=#8FB7B9
+palette = 15=#EBE0D5

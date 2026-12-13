@@ -1,0 +1,427 @@
+use crate::provider::{self, Item, NIGHT, PAGE, PLAYLISTS};
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+
+pub type Names = std::sync::Arc<[String]>;
+pub const LOCAL_START: u16 = 1001;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    Music(Arc<crate::app::music::MusicPage>),
+    Local(Names),
+    Shelf(Names, Option<u16>),
+    Mix {
+        seed: u16,
+        station: bool,
+        discovery: bool,
+        rows: std::sync::Arc<[Item]>,
+        local: Option<Names>,
+    },
+    Home,
+    Library,
+    Playlists,
+    Search(String),
+    Collection(Item),
+}
+
+impl Route {
+    pub fn names(&self) -> Option<&Names> {
+        match self {
+            Self::Local(names) | Self::Shelf(names, _) => Some(names),
+            Self::Mix { local, .. } => local.as_ref(),
+            _ => None,
+        }
+    }
+    pub fn title(&self) -> String {
+        match self {
+            Self::Music(page) => page.title.clone(),
+            Self::Local(_) => "Local files".into(),
+            Self::Shelf(_, None) => "Session playlists".into(),
+            Self::Shelf(_, Some(id)) => Item::Playlist(*id).title().into_owned(),
+            Self::Mix {
+                station, discovery, ..
+            } => if *discovery {
+                "Discovery"
+            } else if *station {
+                "Track radio"
+            } else {
+                "Top Picks"
+            }
+            .into(),
+            Self::Home => "Home".into(),
+            Self::Library => "Library".into(),
+            Self::Playlists => "Playlists".into(),
+            Self::Search(_) => "Search".into(),
+            Self::Collection(item) => item.title().into_owned(),
+        }
+    }
+    fn items(&self) -> Vec<Item> {
+        match self {
+            Self::Music(page) => page.rows.iter().map(|row| row.item).collect(),
+            Self::Mix { rows, .. } => rows.to_vec(),
+            Self::Shelf(_, None) => (0..3).map(Item::Playlist).collect(),
+            Self::Shelf(_, Some(_)) => vec![],
+            Self::Local(names) => (0..names.len() as u16)
+                .map(|i| Item::Track(LOCAL_START + i))
+                .collect(),
+            Self::Home => vec![
+                Item::Album(NIGHT),
+                Item::Artist(0),
+                Item::Playlist(0),
+                Item::Playlist(1),
+                Item::Playlist(2),
+                Item::Album(1),
+                Item::Album(2),
+            ],
+            Self::Library => [Item::Album(NIGHT)]
+                .into_iter()
+                .chain((101..=107).map(Item::Track))
+                .chain((0..5).map(Item::Artist))
+                .chain((1..=24).map(Item::Track))
+                .collect(),
+            Self::Playlists => (0..3).map(Item::Playlist).collect(),
+            Self::Search(q) => provider::search(q),
+            Self::Collection(Item::Artist(id)) => provider::albums()
+                .filter(|i| i.artist() == Some(*id))
+                .collect(),
+            Self::Collection(Item::Playlist(id)) => provider::playlist(*id),
+            Self::Collection(Item::Album(id)) => provider::album_tracks(*id),
+            Self::Collection(_) => vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub(crate) route: Route,
+    // Catalog results are immutable for this route, including across history and paging.
+    catalog: Arc<[Item]>,
+    pub filter: String,
+    pub sorted: bool,
+    pub loaded: usize,
+    pub total: usize,
+    pub rows: Vec<Item>,
+    pub cursor: usize,
+    pub top: usize,
+    pub marks: BTreeSet<u16>,
+    pub range: Option<usize>,
+    additions: Vec<Item>,
+    before_filter: Option<(Item, usize)>,
+}
+
+impl View {
+    pub fn new(route: Route) -> Self {
+        let items = route.items();
+        let loaded = if matches!(route, Route::Music(_)) {
+            items.len()
+        } else {
+            PAGE
+        };
+        let mut v = Self {
+            catalog: items.into(),
+            route,
+            filter: String::new(),
+            sorted: false,
+            loaded,
+            total: 0,
+            rows: vec![],
+            cursor: 0,
+            top: 0,
+            marks: BTreeSet::new(),
+            range: None,
+            additions: vec![],
+            before_filter: None,
+        };
+        v.rebuild(None);
+        v
+    }
+
+    pub fn route(&self) -> &Route {
+        &self.route
+    }
+
+    pub fn title_of(&self, item: Item) -> Cow<'_, str> {
+        if let Route::Music(page) = &self.route {
+            return page
+                .row(item)
+                .map_or_else(|| "Queue empty".into(), |r| r.title.as_str().into());
+        }
+        match (self.route.names(), item) {
+            (_, Item::Track(0)) => "Queue empty".into(),
+            (Some(names), Item::Track(id)) => id
+                .checked_sub(LOCAL_START)
+                .and_then(|offset| names.get(usize::from(offset)))
+                .map_or_else(|| "Untitled".into(), |name| Cow::Borrowed(name.as_str())),
+            _ => item.title(),
+        }
+    }
+
+    pub fn selected(&self) -> Option<Item> {
+        self.rows.get(self.cursor).copied()
+    }
+
+    fn loaded_items(&self) -> Vec<Item> {
+        self.catalog
+            .iter()
+            .chain(&self.additions)
+            .take(self.loaded)
+            .copied()
+            .collect()
+    }
+
+    pub(crate) fn refresh_music(
+        &mut self,
+        page: &Arc<crate::app::music::MusicPage>,
+        playlists: &[Option<u16>],
+    ) {
+        if matches!(&self.route, Route::Music(old) if old.key == page.key && old.mix.is_none()) {
+            let remap = |item| match item {
+                Item::Playlist(i) if !playlists.is_empty() => playlists
+                    .get(i as usize)
+                    .copied()
+                    .flatten()
+                    .map(Item::Playlist),
+                _ => Some(item),
+            };
+            let anchor = self
+                .selected()
+                .and_then(remap)
+                .map(|item| (item, self.cursor.saturating_sub(self.top)));
+            self.before_filter = self
+                .before_filter
+                .and_then(|(item, offset)| Some((remap(item)?, offset)));
+            self.marks.retain(|id| page.row(Item::Track(*id)).is_some());
+            self.route = Route::Music(page.clone());
+            self.catalog = self.route.items().into();
+            self.loaded = self.catalog.len();
+            self.rebuild(anchor);
+        }
+    }
+
+    fn sync_playlist(&mut self, additions: &[Item]) {
+        if self.additions.len() == additions.len() {
+            return;
+        }
+        let anchor = self.anchor();
+        self.additions = additions.to_vec();
+        self.loaded = self.loaded.max(PAGE);
+        self.rebuild(anchor);
+    }
+
+    fn order(&self) -> Vec<Item> {
+        let mut all = self.loaded_items();
+        if self.sorted {
+            all.sort_by_cached_key(|i| (self.title_of(*i), *i))
+        }
+        all
+    }
+
+    fn rebuild(&mut self, anchor: Option<(Item, usize)>) {
+        self.total = self.catalog.len() + self.additions.len();
+        self.loaded = self.loaded.min(self.total);
+        let mut rows = self.loaded_items();
+        if !self.filter.is_empty() {
+            let filter = self.filter.to_lowercase();
+            if self.route.names().is_some() || matches!(self.route, Route::Music(_)) {
+                rows.retain(|i| {
+                    self.title_of(*i).to_lowercase().contains(&filter)
+                        || matches!(&self.route, Route::Music(page) if page.row(*i)
+                        .and_then(|row| row.channel.as_ref())
+                        .is_some_and(|channel| channel.to_lowercase().contains(&filter)))
+                });
+            } else {
+                rows.retain(|i| i.matches(&filter));
+            }
+        }
+        if self.sorted {
+            rows.sort_by_cached_key(|i| (self.title_of(*i), *i))
+        }
+        if self.loaded < self.total {
+            rows.push(Item::More)
+        }
+        self.rows = rows;
+        self.range = None;
+        self.cursor = 0;
+        self.top = 0;
+        if let Some((id, offset)) = anchor
+            && let Some(n) = self.rows.iter().position(|&i| i == id)
+        {
+            self.cursor = n;
+            self.top = n.saturating_sub(offset);
+        }
+    }
+
+    pub fn more(&mut self) {
+        let first_new = self.rows.len().saturating_sub(1);
+        let top = self.top;
+        self.loaded += PAGE;
+        self.rebuild(None);
+        self.cursor = first_new.min(self.rows.len().saturating_sub(1));
+        self.top = top.min(self.cursor);
+    }
+
+    fn anchor(&self) -> Option<(Item, usize)> {
+        self.selected()
+            .map(|i| (i, self.cursor.saturating_sub(self.top)))
+    }
+    pub fn filter(&mut self, text: String) {
+        if self.filter.is_empty() {
+            self.before_filter = self.anchor()
+        }
+        self.filter = text;
+        let anchor = if self.filter.is_empty() {
+            self.before_filter.take()
+        } else {
+            None
+        };
+        self.rebuild(anchor);
+    }
+
+    pub fn sort(&mut self) {
+        self.sorted = !self.sorted;
+        self.rebuild(self.anchor());
+    }
+
+    pub fn ensure_visible(&mut self, height: usize) {
+        self.top = visible_top(self.top, self.cursor, height);
+        if matches!(self.route, Route::Music(_)) {
+            self.top = self.top.min(self.rows.len().saturating_sub(height));
+        }
+    }
+    pub fn range(&mut self) {
+        if self.selected().is_none() {
+            self.range = None;
+            return;
+        }
+        if let Some(start) = self.range.take() {
+            let (lo, hi) = (start.min(self.cursor), start.max(self.cursor));
+            for item in &self.rows[lo..=hi] {
+                if let Item::Track(id) = item {
+                    self.marks.insert(*id);
+                }
+            }
+        } else {
+            self.range = Some(self.cursor)
+        }
+    }
+    pub(crate) fn marked_count(&self) -> usize {
+        if self.marks.is_empty() {
+            usize::from(matches!(self.selected(), Some(Item::Track(_))))
+        } else {
+            self.marks.len()
+        }
+    }
+
+    pub fn marked(&self) -> Vec<u16> {
+        if self.marks.is_empty() {
+            return match self.selected() {
+                Some(Item::Track(id)) => vec![id],
+                _ => vec![],
+            };
+        }
+        self.order()
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Track(t) if self.marks.contains(&t) => Some(t),
+                _ => None,
+            })
+            .collect()
+    }
+    pub fn hidden(&self) -> usize {
+        self.marks
+            .iter()
+            .filter(|&&id| !self.rows.contains(&Item::Track(id)))
+            .count()
+    }
+}
+
+pub fn visible_top(old: usize, cursor: usize, height: usize) -> usize {
+    old.min(cursor)
+        .max(cursor.saturating_sub(height.saturating_sub(1)))
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Browse,
+    #[default]
+    List,
+    Lyrics,
+    Comments,
+    Related,
+    Queue,
+}
+
+#[derive(Debug)]
+pub struct History {
+    pub view: View,
+    pub back: Vec<View>,
+    pub forward: Vec<View>,
+    pub generation: u64,
+    additions: [Vec<Item>; PLAYLISTS.len()],
+}
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            view: View::new(Route::Collection(Item::Album(NIGHT))),
+            back: vec![View::new(Route::Home)],
+            forward: vec![],
+            generation: 0,
+            additions: Default::default(),
+        }
+    }
+}
+impl History {
+    // Only the active view and newly opened views need the session's latest additions.
+    fn sync_playlist(&mut self) {
+        if let Route::Collection(Item::Playlist(id)) | Route::Shelf(_, Some(id)) = self.view.route {
+            self.view.sync_playlist(&self.additions[id as usize]);
+        }
+    }
+    pub(crate) fn add_to_playlist(&mut self, id: usize, tracks: &[u16]) -> usize {
+        let additions = &mut self.additions[id];
+        let mut present: BTreeSet<_> = if self.view.route.names().is_some() {
+            vec![]
+        } else {
+            provider::playlist(id as u16)
+        }
+        .into_iter()
+        .chain(additions.iter().copied())
+        .collect();
+        let before = additions.len();
+        additions.extend(
+            tracks
+                .iter()
+                .copied()
+                .map(Item::Track)
+                .filter(|i| present.insert(*i)),
+        );
+        let added = additions.len() - before;
+        self.sync_playlist();
+        added
+    }
+    pub fn push(&mut self, route: Route) {
+        self.push_view(View::new(route))
+    }
+    pub fn push_view(&mut self, view: View) {
+        self.generation += 1;
+        self.forward.clear();
+        if self.back.len() >= 64 {
+            self.back.remove(0);
+        }
+        self.back.push(std::mem::replace(&mut self.view, view));
+        self.sync_playlist();
+    }
+    pub fn travel(&mut self, forward: bool) -> bool {
+        let (source, dest) = if forward {
+            (&mut self.forward, &mut self.back)
+        } else {
+            (&mut self.back, &mut self.forward)
+        };
+        if let Some(view) = source.pop() {
+            dest.push(std::mem::replace(&mut self.view, view));
+            self.generation += 1;
+            self.sync_playlist();
+            true
+        } else {
+            false
+        }
+    }
+}

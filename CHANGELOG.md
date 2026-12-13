@@ -1,0 +1,195 @@
+# Changelog
+
+## Unreleased
+
+### 2026-12-13 · Returning to vibes
+
+- Add `--remember` to each login to reuse a saved sign-in and agreement for up to seven days. Successful validation opens Playlists directly. Use `vibes logout` to remove the saved sign-in locally.
+- Keep Playlists and Search songs in the signed-in header. Use the edge arrows for Browse and Info.
+- Expand Home, Explore and Charts to see available public YouTube Music sections. Reuse section results across launches for up to 24 hours or choose Refresh.
+
+### 2026-12-13 · Sign-in
+
+- Combined the permissions for the selected mode on one screen. Press `?` to read the details.
+- Agree and Retry now open Google sign-in through the Linux desktop portal. A manual link appears if needed and disappears once used. The player opens directly in Playlists.
+
+### 2026-12-13 · Info sidebar
+
+- Wrapped the active lyric, highlighted its timestamp and made more room for upcoming lines.
+- Expanded selected comments and added scrollable threads and replies. **Submit ›** publishes immediately. Esc cancels.
+- Connected Related to song-specific YouTube Music recommendations with session caching and a queue action.
+- Separated the playing track from the queue selection. Added artists, known durations, Play next and Remove to the expanded rows.
+
+### 2026-12-13 · Engineering review
+
+- Reserved Ctrl+D and custom Remove bindings for Queue. Manage Google access under Browse → Account, with Back selected first.
+- Kept the newest seek position when a late playback failure or end arrives. The signed-in player waits for permission prompts to close before advancing.
+- Stopped hidden Lyrics and Comments lookups in Help. Fixed dialog corners over wide characters, shortcut hints in text fields, playlist preview labels and focus on unloaded playlists.
+- Reduced repeat work in Queue Filter and protected the playing entry during shuffle restoration.
+- Improved graphics cleanup on interrupted writes and panics. Added an opt-in debug trace for offline demos.
+
+### 2026-12-13 · Panel rendering
+
+- Fixed rounded sidebar fills disappearing when opening Search songs and other popups. Dialogs and Queue now share the panel styling, with space reserved for titles and controls.
+
+### 2026-12-13 · Lyrics, comments and controls
+
+- Login now requests public comment access after a warning. Use `--read-only` for private notes.
+- Added timed and plain YouTube Music lyrics to the signed-in player with catalog or private audio consent. Local files remain available.
+- Replaced the overlapping Alt glyph with `Alt+`, added a spacebar symbol and kept the details shortcut in Help. The volume meter now shows five-point wheel steps.
+
+### 2026-12-13 · Streaming providers
+
+- Narrowed the post-1.0 plan to Spotify as the only alternative to YouTube Music. Setup will offer one streaming provider at a time.
+
+### 2026-12-13 · Signed-in library
+
+- Reopen Top Picks, Radio and Discovery from memory for the signed-in session. Click Refresh or press `Alt+R` to update a list without interrupting playback.
+- Show one Playlists row in the sidebar. Keep the header picker available outside the main playlist list and preserve both configurable shortcuts.
+- Open playlists after the first batch. Keep scrolling, filtering and playing while more songs arrive. Control playback during catalog searches and press Esc to cancel an opening request.
+- Prepare the next queued link during authorized playback and reuse recent stream links in memory. Start the decoder while the selected song resolves.
+- Reuse the channel's saved playlists after sign-in. Refresh changed lists in the background and fetch full details for new entries. Use `login --no-cache` to skip storage or `vibes cache clear` to delete local metadata.
+- Advance the private audio queue after each song. Prepare related songs near the end when automatic radio is enabled and repeat is off.
+
+- Open Playlists directly after sign-in. Back returns to the selected playlist and filter.
+- Preload up to 50 entries after the selection settles. Reuse opened playlists within the same session and identical YouTube Music searches for five minutes.
+
+### 2026-12-13 · Player controls and assets
+
+- The private player can resume a dropped audio transfer while buffered music keeps playing. If the link expires it can reopen the same track once at the last confirmed second. A new seek, pause or stop takes priority.
+- Use W/S for rows and A/D for panes in the left-hand and classic layouts. Shift+A and Shift+D now seek five seconds. Alt+A opens the destination playlist picker. The Vim layout keeps its movement and playlist keys.
+- Click the progress bar or drag its centered dot to preview the time and release to seek.
+- Fixed the dot snapping back on long jumps in the private audio preview. Forward jumps wait for more audio and rewinding past the buffer reopens the stream. Paused songs stay paused.
+- Cleared the default shortcuts for Search songs, Top Picks, Radio, Discovery, Comments and Write comment. Help shows any shortcuts you assign.
+- Moved bundled theme definitions and presets to `assets/themes/` alongside `assets/fonts/`.
+
+### 2026-12-13 · YouTube Music and public comments preview
+
+- Added signed-in **Search songs**, song-based or public **Top Picks**, **Radio** and **Discovery** with a separate permission check for the optional anonymous catalog client. Filters still search the focused list locally.
+- Added `vibes login --comments` for public thread excerpts and posting with channel and song review. This flag still works with the new login default. Live provider verification is pending.
+
+### 2026-12-12 · Signed-in player
+
+- Sign-in now returns to the main vibes player. Owned playlists open in the main view with a filterable picker, a continuous scrollbar and local history. The player fetches additional batches automatically and supports keyboard and wheel scrolling.
+- Restored the sidebar, Lyrics, Comments and Related in signed-in sessions. Load a local lyric file, write a private session note or explore mixes from opened playlists.
+- Transport uses `< ▶ >` or `< ⏸ >`. Pick `--theme rose` for the warm shaded player. The Ghostty and Alacritty presets share its red charcoal base.
+- Enter plays a song through the chosen playback mode. Press `i` for details. The private Linux preview shares the normal queue, transport and volume controls.
+
+### 2026-12-12 · Phase 6 Linux review
+
+- Added a minimal Linux build without libdbus. Desktop integration remains the default.
+- Fixed a CLI panic on closed output pipes and made plain sign-in borders ASCII.
+- Filtered hidden terminal control strings in metadata and rejected invalid mpv volume reports.
+- Added [temporary installation, keyboard and container checks](docs/phase-6.md) and [measurements for both builds](docs/performance.md#results).
+
+### 2026-12-12 · Theme collection and controls
+
+- Shift+T previews [Rosé, Absinthe, Azur, Doré, Ambre and Cassis](docs/themes.md). Rosé is the default. `vibes setup` installs the matching Rune/Ghostty and Alacritty presets. Use `setup --check` for diagnostics alone.
+- Updated the [configuration guide](docs/configuration.md) for previous theme names. Terminal following is an optional UI setting.
+- The [left-hand layout](docs/keybindings.md) uses Shift+Q/E for previous and next, `v` to sort and Ctrl+C to confirm quitting. Help and hints follow TOML changes. Vim movement is opt-in.
+- Added one retry with a fresh audio location for eligible temporary failures. Live recovery still needs verification.
+
+### 2026-12-12 · Spotify experiment
+
+- Added a [standalone example](docs/spotify.md) with a fictional library, search, simulated queue and device switching.
+- Added optional read-only checks for Spotify sign-in, playlist access, a fixed catalog search and playback state. Real audio stays in Spotify. Live verification is pending.
+
+### 2026-12-12 · Player maintenance before Phase 6
+
+- Restore terminal settings before reporting a panic. Added opt-in aggregate timings for debug builds and a profiling build with source lines.
+- Separated command handling, local playback, navigation and rendering. Reuse catalog results and pointer storage and limit sidebar formatting to visible rows.
+- Moved decoder startup off the event loop. Hardened empty selections, Unicode editing, small screens and closed playback channels. The demo benchmark reports progress and reaps its child on interruption.
+
+### 2026-12-12 · Desktop integration
+
+- Added terminal media key handling, optional Linux desktop controls with `play --mpris` and local shell jobs with `play --background`.
+- Fixed Linux desktop compilation and isolated terminal checks from the size of the launching terminal.
+
+### 2026-12-12 · Music experience
+
+- Moved Playlists immediately left of Browse. Added filterable pickers for session playlists and signed-in collections, including page changes in the latter.
+- Added Recommendations, Discovery, finite radio, optional local lyrics and transliteration, session comments and related tracks to the demo and local player. Moved artwork to after 1.0.
+
+### 2026-12-12 · Private playback experiment
+
+- Added an opt-in Linux audio path for authorized media with separate account and playback processes. The default login retains external playback. See [requirements and limits](docs/authentication.md#private-audio-preview).
+
+### 2026-12-12 · YouTube Music handoff
+
+- Browse owned playlists with the existing Google sign-in. Press Space on a song to open it in YouTube Music and Esc to return to the same selection. Enter still shows details.
+- Added Linux desktop link opening and media controls for a single matching track. Other environments show a manual link. The browser handles playback and its own queue. Linux builds now require pkg-config and libdbus development files.
+
+### 2026-12-12 · Music only
+
+- Kept playback audio-only. Deferred general YouTube search and Liked videos and removed both from `vibes login`. YouTube Music catalog search, including live recordings, and liked songs remain planned. Setup now explains why playlist entries have no sound.
+- Press `/` on a playlist or entry list to find the next matching title on that page. Search text stays on your device. Enter on an entry opens its details.
+
+### 2026-12-12 · Player spacing and lyrics
+
+- Click `>` on the lyrics or queue divider to expand the track list. Click `<` on the right frame to bring back the same pane. Shift+C works in both keymaps.
+- Added a one-cell margin around the player at 80×24 and larger. Turn it off with `padding = false` under `[ui]`. See [spacing examples](docs/themes.md#window-padding).
+- Deferred AI implementation until the rest of vibes is complete. Updated the project brief and its portable copy to revision 4.
+
+### 2026-12-12 · Terminal logo and Phase 3 library preview
+
+- Simplified the [player](docs/previews/logo-120.png) header to a single light `vibes` label and removed the `BROWSE` heading above the sidebar. Press `?` to see the [logo](assets/vibes.png) in [Help](docs/previews/logo-help-120.png). Plain mode and long bindings hide the art.
+- Scroll over `VOL` or `MUTED` to adjust the level by five percentage points. The player shows the level while muted.
+- In `vibes login` press `g l` after sign-in for Liked videos or `g p` for owned playlists. Search, details and Back preserve the selected row.
+- Retry connection failures or unreadable pages with Enter. On expiry, vibes clears the session and offers a new sign-in. Previous searches stay closed.
+
+### 2026-12-12 · Phase 3 video details
+
+- Show the uploader channel beside each YouTube search result and playlist entry when available. Press Enter to inspect a description excerpt and Esc to return to the same row. Both actions work locally.
+- Keep videos with missing channel information in the list. Artist and album credits depend on what the uploader included.
+
+### 2026-12-12 · Phase 3 video search preview
+
+- Added read-only YouTube video search to `vibes login`. Press `/` to type, Enter to submit and Enter on a result to inspect its title and channel. Esc restores your previous selection. The owner confirmed video search on one account. CLI search still uses the demo.
+
+### 2026-12-12 · Phase 3 sign-in preview
+
+- Added [YouTube desktop sign-in](docs/authentication.md) with an offline file check, a temporary local link, Google consent, session-only access, optional owned playlist pages and a separate revocation confirmation. The owner confirmed sign-in and the expected playlists on one account. Demo and local playback remain independent.
+- Added read-only browsing of playlist entries and paging in both directions. Returning restores the selected playlist without another request. The owner confirmed the expected song order on one account. Paging and return navigation have synthetic coverage.
+
+### 2026-12-12 · Phase 3 provider review
+
+- Added `vibes setup` with current shortcut hints, local playback checks and separate explanations for unavailable YouTube Music features. `doctor --json` shares the same reasons. CLI search labels demo results.
+- Deferred additional streaming services until [after the 1.0 release](ROADMAP.md#music-services-in-scope).
+
+### 2026-12-12 · Phase 2 local playback
+
+- Included [First Light](examples/first-light.ogg) so the playback example works from a fresh checkout. The player now shows the cause of file errors before the retry shortcuts, including in compact terminals.
+- Added `vibes play FILE…` for local Linux audio through an isolated mpv, with pause, seeking, volume, mute, next, previous and one automatic restart. `--silent` uses a null audio output. The default demo still works without mpv.
+- Added remappable play next, queue moves, removal, repeat and shuffle. Undo protects the current occurrence. Removing it pauses playback.
+- Added generated-media tests for independent sessions, seeking, process loss, cleanup and the two-size keyboard journey.
+
+### 2026-12-12 · Editable shortcuts
+
+- Added `vibes config init` to create a [commented TOML file](docs/configuration.md) with every shortcut in either preset. Existing files are preserved.
+- Saving updates bindings and onscreen labels, including open menus. Invalid edits keep the previous settings. Use `--no-config` for built-in defaults.
+
+### 2026-12-12 · Phase 1 controls
+
+- Softened the Midnight colors and added a rounded frame, thin dividers and a subtle row highlight.
+- Limited pointer input to navigation, lists, menus, previous, play/pause, next and **[+ Playlist]**. Shortcut hints are keyboard-only. Use `--no-mouse` for native selection.
+- Show `⌃` for Ctrl and `⎇` for Alt. Open Actions with `⌃A` or `a`, or add tracks to a session playlist with `⌃L`.
+- Added `--keymap classic` with `w` / `s` navigation, `q` filter, Ctrl+Q quit and compact key labels. Vim remains the default. See [controls](docs/keybindings.md).
+- Added [input tests](tests/input.rs), [terminal checks](tools/check_input.py), four renders and [updated measurements](docs/performance.md#results).
+
+### 2026-12-12 · Phase 1 offline prototype
+
+- Built A · Columns in Rust with a compact one-pane mode, four themes, configurable shortcuts and a command palette.
+- Added deterministic catalog pages, history, marked-track previews, queue undo, a simulated player, timed fixture lyrics and offline CLI diagnostics.
+- Added keyboard, CLI, property and snapshot tests plus a [first Linux baseline](docs/performance.md#results). Real audio and provider integration remain pending.
+
+### 2026-12-12 · Phase 0 review
+
+- Adopted **vibes** as the app name and `vibes` in planned CLI examples. Preserved the original snapshot and added the [updated portable brief](vibes.html).
+- Recorded A · Columns as the current choice. Added a [visual comparison](docs/previews/index.html) with six album mockups and one shared lyrics view.
+- Documented the [reference playback path](docs/feasibility.md#reference-playback) and remaining authorization and credential constraints. No live integration or application code.
+
+### 2026-12-11 · Phase 0
+
+- Added research, design alternatives, proposed decisions, delivery constraints, security review and verification plans.
+- Identified unresolved YouTube Music access and native packaging requirements.
+- No implementation or release artifacts.

@@ -1,0 +1,5 @@
+schema_version = 1
+
+# Let the terminal supply the entire outer gap.
+[ui]
+padding = false

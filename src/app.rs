@@ -1,0 +1,727 @@
+pub(crate) mod browse;
+mod dialogs;
+pub(crate) mod info;
+pub use info::Comment;
+mod input;
+pub mod mouse;
+pub mod music;
+mod navigation;
+mod visibility;
+use crate::{
+    actions::{
+        Action::{self, *},
+        chord,
+    },
+    clean,
+    config::{Config, Theme},
+    discovery::Mixes,
+    lyrics::Sheet,
+    navigation::{History, Pane, Route, View},
+    playback::Player,
+    provider::{Item, PLAYLISTS, WINDOW},
+};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use music::{Music, MusicRequest};
+use unicode_segmentation::UnicodeSegmentation;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Editor {
+    Filter,
+    PaneFilter,
+    Destination,
+    Comment(u16),
+    LyricFile(u16),
+    MusicSearch,
+}
+#[derive(Debug)]
+pub struct Preview {
+    pub tracks: Vec<u16>,
+    pub hidden: usize,
+    pub choice: usize,
+    pub playlist: Option<usize>,
+    pub next: bool,
+    after: u64,
+    revision: u64,
+    generation: u64,
+}
+#[derive(Debug)]
+pub enum Layer {
+    Edit(Editor, String, usize),
+    ConfirmQuit(Option<Box<Layer>>),
+    Playlists(usize),
+    Help(usize),
+    Themes(usize),
+    Preview(Preview),
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Read {
+    Search(String),
+    More,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    id: u64,
+    generation: u64,
+    kind: Read,
+}
+impl Request {
+    #[must_use]
+    pub fn resolve(&self, view: &View) -> View {
+        match &self.kind {
+            Read::Search(q) => View::new(Route::Search(q.clone())),
+            Read::More => {
+                let mut result = view.clone();
+                result.more();
+                result
+            }
+        }
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Prefix {
+    pub(crate) count: usize,
+    pub(crate) first: String,
+    pub(crate) hinted: bool,
+    started: u64,
+}
+impl Prefix {
+    pub fn active(&self) -> bool {
+        self.count > 0 || !self.first.is_empty()
+    }
+    #[must_use]
+    pub fn wake(&self) -> Option<u64> {
+        self.active()
+            .then_some(self.started + if self.hinted { 1500 } else { 350 })
+    }
+}
+
+const BROWSE: [Action; 10] = [
+    Home,
+    Library,
+    Playlists,
+    Open,
+    Open,
+    Open,
+    Queue,
+    Recommendations,
+    Radio,
+    Discovery,
+];
+const FILES: [Action; 9] = [
+    Home,
+    Recommendations,
+    Playlists,
+    Open,
+    Open,
+    Open,
+    Queue,
+    Radio,
+    Discovery,
+];
+
+#[derive(Debug)]
+pub struct App {
+    pub config: Config,
+    pub player: Player,
+    pub nav: History,
+    pub focus: Pane,
+    pub context: Pane,
+    collapsed_pane: Pane,
+    owner: Option<(Pane, Pane)>,
+    pub rail: bool,
+    pub(crate) browse: usize,
+    pub queue_cursor: usize,
+    queue_filter: Option<dialogs::QueueFilter>,
+    pub lyric: Option<usize>,
+    lyrics: Option<Sheet>,
+    pub(crate) alternate: bool,
+    mixes: Mixes,
+    pub(crate) side_cursor: usize,
+    related: Option<std::sync::Arc<[Item]>>,
+    comments: std::collections::VecDeque<(u16, String)>,
+    pub local_album: bool,
+    radio_started: bool,
+    pub(crate) conversation: info::Conversation,
+    pub(crate) draft: Option<info::Draft>,
+    side_track: u16,
+    pub layer: Option<Layer>,
+    pub prefix: Prefix,
+    pub notice: String,
+    pub width: u16,
+    pub height: u16,
+    pub quit: bool,
+    pub reload: bool,
+    pub pending: Option<Request>,
+    pub(crate) retry: Option<Read>,
+    music: Option<Music>,
+    pointer: mouse::Pointer,
+    request_id: u64,
+}
+impl Default for App {
+    fn default() -> Self {
+        Self {
+            config: Config::default(),
+            player: Player::default(),
+            nav: History::default(),
+            focus: Pane::List,
+            context: Pane::Lyrics,
+            collapsed_pane: Pane::Lyrics,
+            owner: None,
+            rail: true,
+            browse: 0,
+            queue_cursor: 0,
+            queue_filter: None,
+            lyric: None,
+            lyrics: Some(Sheet::demo()),
+            alternate: false,
+            mixes: Mixes::default(),
+            side_cursor: 0,
+            related: None,
+            comments: Default::default(),
+            local_album: false,
+            radio_started: false,
+            conversation: Default::default(),
+            draft: None,
+            side_track: 0,
+            layer: None,
+            prefix: Prefix::default(),
+            notice: String::new(),
+            width: 120,
+            height: 35,
+            quit: false,
+            reload: false,
+            pending: None,
+            retry: None,
+            music: None,
+            pointer: mouse::Pointer::default(),
+            request_id: 0,
+        }
+    }
+}
+
+impl App {
+    pub fn local(names: Vec<String>, silent: bool, fixture: bool) -> Self {
+        let mut app = Self::default();
+        let tracks = if fixture {
+            app.player
+                .queue()
+                .iter()
+                .map(|e| e.track.get())
+                .collect::<Vec<_>>()
+        } else {
+            let start = crate::navigation::LOCAL_START;
+            let ids = (start..start + names.len() as u16).collect();
+            app.nav.back.clear();
+            app.nav.view = View::new(Route::Local(names.into()));
+            app.rail = false;
+            app.lyrics = None;
+            app.context = Pane::Queue;
+            ids
+        };
+        app.player = Player::local(&tracks, silent);
+        app
+    }
+    pub fn is_local(&self) -> bool {
+        self.view().route.names().is_some()
+    }
+    pub fn set_lyrics(&mut self, sheet: Sheet) {
+        let id = self.side_id();
+        if let Some(music) = &mut self.music {
+            music.lyric_track = id;
+            music.lyric_status = None;
+        }
+        self.lyrics = Some(sheet);
+        self.lyric = None;
+        self.alternate = false;
+        self.context = Pane::Lyrics;
+    }
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.lyrics.as_ref().filter(|_| {
+            let t = self.player.playing().track.get();
+            if let Some(music) = &self.music {
+                music.lyric_track != 0 && self.side_id() == music.lyric_track
+            } else if self.is_local() {
+                t == crate::navigation::LOCAL_START
+            } else {
+                t == WINDOW
+            }
+        })
+    }
+    pub(crate) fn sidebar(&self) -> &'static [Action] {
+        if self.is_local() { &FILES } else { &BROWSE }
+    }
+
+    /// One Help row per destination, including every configured alias.
+    pub(crate) fn help(&self) -> impl Iterator<Item = &'static [Action]> {
+        Action::ALL.iter().filter_map(|action| {
+            if !self.supported(*action) {
+                return None;
+            }
+            match *action {
+                Home | Library if self.music.is_some() => None,
+                Playlists if self.music.is_some() => Some(&[Playlists, Library, Home][..]),
+                _ => Some(std::slice::from_ref(action)),
+            }
+        })
+    }
+
+    pub(crate) fn supported(&self, a: Action) -> bool {
+        if self.music.is_some() {
+            return self.music_supported(a);
+        }
+        match a {
+            Transliteration => self.sheet().is_some_and(|s| s.alternate.is_some()),
+            MusicSearch | Refresh | RevokeAccess => false,
+            Library | Artist => !self.is_local(),
+            Lyrics | Follow => self.lyrics.is_some(),
+            _ => true,
+        }
+    }
+
+    pub fn view(&self) -> &View {
+        &self.nav.view
+    }
+    pub fn active_line(&self) -> usize {
+        self.sheet().map_or(0, |s| {
+            s.lines
+                .partition_point(|(t, _)| t.is_some_and(|t| t <= self.player.seconds))
+                .saturating_sub(1)
+        })
+    }
+    pub fn line(&self) -> usize {
+        self.lyric.unwrap_or_else(|| self.active_line())
+    }
+    pub fn theme(&self) -> Theme {
+        match self.layer {
+            Some(Layer::Themes(i)) => Theme::ALL[i],
+            _ => self.config.ui.theme,
+        }
+    }
+    pub fn reconfigure(&mut self, settings: Result<Config, String>) {
+        self.pointer = mouse::Pointer::default();
+        self.reload = false;
+        self.prefix = Prefix::default();
+        self.notice = match settings {
+            Ok(config) => {
+                self.config = config;
+                self.nav.view.ensure_visible(self.page());
+                "Config reloaded".into()
+            }
+            Err(msg) => msg,
+        };
+    }
+
+    fn request(&mut self, kind: Read) {
+        self.request_id += 1;
+        self.pending = Some(Request {
+            id: self.request_id,
+            generation: self.nav.generation,
+            kind,
+        });
+    }
+    pub fn complete(&mut self, request: Request, result: Result<View, ()>) {
+        if self.pending.as_ref() != Some(&request) || self.nav.generation != request.generation {
+            return;
+        }
+        self.pending = None;
+        match result {
+            Ok(view) => {
+                if matches!(request.kind, Read::Search(_)) {
+                    self.open_search(view);
+                } else {
+                    self.nav.view = view
+                }
+                self.show_results();
+            }
+            Err(()) => self.retry = Some(request.kind),
+        }
+    }
+
+    fn open_search(&mut self, view: View) {
+        self.nav.push_view(view);
+        self.owner = None;
+        self.browse = 3;
+    }
+
+    fn show_results(&mut self) {
+        self.focus = Pane::List;
+        self.nav.view.ensure_visible(self.page());
+    }
+
+    pub fn resolve_pending(&mut self) {
+        // In-memory reads cannot race a navigation once taken. Page in place
+        // instead of cloning marks, rows and session playlist additions.
+        let Some(req) = self
+            .pending
+            .take_if(|r| r.generation == self.nav.generation)
+        else {
+            return;
+        };
+        match req.kind {
+            Read::Search(q) => self.open_search(View::new(Route::Search(q))),
+            Read::More => self.nav.view.more(),
+        }
+        self.show_results();
+    }
+
+    pub(crate) fn allowed(&self, a: Action) -> bool {
+        if !self.supported(a) {
+            return false;
+        }
+        match a {
+            Artist if self.music.is_some() => {
+                self.focus == Pane::List && matches!(self.view().selected(), Some(Item::Track(_)))
+            }
+            Range => {
+                self.focus == Pane::List && matches!(self.view().selected(), Some(Item::Track(_)))
+            }
+            PlayNext if self.focus == Pane::Queue => {
+                self.queue_cursor != self.player.current()
+                    && self.queue_cursor < self.player.queue().len()
+            }
+            Append if self.focus == Pane::Related => !self.related().is_empty(),
+            Append | PlayNext | AddToPlaylist => {
+                self.focus == Pane::List
+                    && (!self.view().marks.is_empty()
+                        || matches!(self.view().selected(), Some(Item::Track(_))))
+            }
+            Remove | MoveUp | MoveDown => {
+                self.focus == Pane::Queue && !self.player.queue().is_empty()
+            }
+            Forward => !self.nav.forward.is_empty(),
+            Back => !self.nav.back.is_empty(),
+            Sort => self.focus == Pane::List,
+            Artist => {
+                self.focus == Pane::List && self.view().selected().and_then(Item::artist).is_some()
+            }
+            Follow => self.lyric.is_some(),
+            Open | Cancel | Up | Down | PageDown | PageUp | First | Last => false,
+            _ => true,
+        }
+    }
+    pub(crate) fn playlist_matches(&self, filter: &str) -> Vec<u16> {
+        let q = filter.trim().to_lowercase();
+        if let Some(page) = self.destination_page() {
+            return page
+                .rows
+                .iter()
+                .filter_map(|row| match row.item {
+                    Item::Playlist(index)
+                        if q.is_empty() || row.title.to_lowercase().contains(&q) =>
+                    {
+                        Some(index)
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        PLAYLISTS
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| name.to_lowercase().contains(&q))
+            .map(|(i, _)| i as u16)
+            .collect()
+    }
+    pub(crate) fn side_id(&self) -> u16 {
+        let playing = self.player.playing().track.get();
+        if self.music.is_some()
+            && playing == 0
+            && let Some(Item::Track(id)) = self.view().selected()
+        {
+            return id;
+        }
+        playing
+    }
+    pub fn notes(&self) -> impl Iterator<Item = &str> {
+        let id = self.side_id();
+        let private = !self.public_comments();
+        self.comments
+            .iter()
+            .filter(move |(t, _)| private && *t == id)
+            .map(|(_, text)| text.as_str())
+            .chain(self.remote_notes().iter().map(|note| note.text.as_str()))
+    }
+    // Called only on natural completion, never on a manual skip or stop.
+    pub fn after_end(&mut self) {
+        if self.music.is_some() {
+            return;
+        }
+        let t = self.player.playing().track.get();
+        let album_end = if self.is_local() {
+            self.local_album
+        } else {
+            t == 24 || (t >= 106 && (t - 106).is_multiple_of(6))
+        };
+        if t == 0
+            || !album_end
+            || self.radio_started
+            || !self.player.intent().stopped
+            || !self.config.ui.album_radio
+        {
+            return;
+        }
+        let mix = self
+            .mixes
+            .get(t, true, self.nav.view.route.names().map(|n| n.as_ref()));
+        let tracks: Vec<_> = mix
+            .iter()
+            .filter_map(|&i| match i {
+                Item::Track(id) if id != t => Some(id),
+                _ => None,
+            })
+            .collect();
+        let start = self.player.queue().len();
+        if self.player.append(&tracks) {
+            self.radio_started = true;
+            self.player.play(start);
+            self.notice = format!("Radio  /  {} tracks", tracks.len());
+        }
+    }
+    pub(crate) fn related(&self) -> &[Item] {
+        self.related.as_deref().unwrap_or_default()
+    }
+
+    pub fn refresh_side(&mut self) {
+        let t = self.side_id();
+        if t != self.side_track {
+            self.side_track = t;
+            self.conversation = Default::default();
+            self.lyric = None;
+            self.side_cursor = 0;
+            self.related = None;
+        }
+        if t != 0 && self.context == Pane::Related && self.related.is_none() && self.music.is_none()
+        {
+            let rows = self
+                .mixes
+                .get(t, false, self.nav.view.route.names().map(|n| n.as_ref()));
+            self.group_related(&rows);
+        }
+    }
+    fn seek(&mut self, target: u32) {
+        if self.music.is_some() {
+            self.player.seek_stream(target);
+        } else {
+            self.player.seek_to(target);
+        }
+    }
+
+    fn info_tab(&self) -> Pane {
+        if self.context == Pane::List {
+            self.collapsed_pane
+        } else {
+            self.context
+        }
+    }
+
+    fn action(&mut self, a: Action) {
+        if !self.supported(a) {
+            return;
+        }
+        if self.music_action(a) {
+            return;
+        }
+        if matches!(
+            a,
+            Back | Forward
+                | Home
+                | Recommendations
+                | Radio
+                | Discovery
+                | Library
+                | Playlists
+                | Artist
+                | Browse
+                | Context
+                | Focus
+                | PrevFocus
+        ) {
+            self.owner = None;
+        }
+        match a {
+            Quit => {
+                if !matches!(self.layer, Some(Layer::ConfirmQuit(_))) {
+                    self.layer = Some(Layer::ConfirmQuit(self.layer.take().map(Box::new)));
+                }
+            }
+            Cancel | Back if self.focus == Pane::Comments && self.conversation.open => {
+                self.conversation = Default::default();
+            }
+            Cancel => {
+                if self.focus != Pane::List {
+                    self.dismiss_context()
+                } else if self.nav.view.range.take().is_none() {
+                    self.nav.view.marks.clear()
+                }
+            }
+            Open => self.open(),
+            Focus | PrevFocus => self.cycle(a == PrevFocus),
+            Browse => {
+                if self.sidebar_fits() {
+                    self.rail = !self.rail;
+                    self.focus = Pane::List;
+                } else {
+                    self.focus = if self.focus == Pane::Browse {
+                        Pane::List
+                    } else {
+                        Pane::Browse
+                    }
+                }
+            }
+            Context => {
+                if let Some(pane) = self.visible_context() {
+                    self.collapsed_pane = pane;
+                    self.context = Pane::List;
+                    self.focus = Pane::List;
+                } else {
+                    self.context = self.info_tab();
+                    self.focus = if self.split() {
+                        Pane::List
+                    } else {
+                        self.context
+                    };
+                    self.refresh_side();
+                }
+            }
+            Back | Forward => {
+                if self.nav.travel(a == Forward) {
+                    self.focus = Pane::List;
+                    self.nav.view.ensure_visible(self.page());
+                    self.sync_sidebar();
+                } else {
+                    self.notice = "No more history".into()
+                }
+            }
+            Home => self.push(Route::Home),
+            MusicSearch | Refresh | RevokeAccess => {
+                unreachable!("catalog actions require the signed-in session")
+            }
+            Radio | Recommendations | Discovery => self.mix(a),
+            WriteComment => self.compose(self.focus == Pane::Comments && self.conversation.open),
+            Transliteration => self.alternate = !self.alternate,
+            Library => self.push(Route::Library),
+            Playlists if self.at_playlists() => self.focus = Pane::List,
+            Playlists => self.push(Route::Playlists),
+            Artist => {
+                if let Some(id) = self.view().selected().and_then(Item::artist) {
+                    self.push(Route::Collection(Item::Artist(id)))
+                }
+            }
+            Filter => {
+                let (editor, text) = if self.focus == Pane::List {
+                    (Editor::Filter, self.view().filter.clone())
+                } else {
+                    (Editor::PaneFilter, String::new())
+                };
+                self.layer = Some(Layer::Edit(editor, text, 0));
+            }
+            Sort => {
+                if self.focus == Pane::List {
+                    self.nav.view.sort()
+                }
+            }
+            Help => self.layer = Some(Layer::Help(0)),
+            Theme => self.layer = Some(Layer::Themes(self.config.ui.theme as usize)),
+            Reload => self.reload = true,
+            Queue | Lyrics | Jump | Comments | Related => {
+                let pane = match a {
+                    Lyrics => Pane::Lyrics,
+                    Comments => Pane::Comments,
+                    Related => Pane::Related,
+                    _ => Pane::Queue,
+                };
+                if self.focus == pane && a != Jump {
+                    self.action(Context);
+                    return;
+                }
+                // Tabs share one return point. Never stack one Info tab over another.
+                if matches!(self.focus, Pane::List | Pane::Browse) {
+                    self.owner.get_or_insert((self.focus, self.context));
+                }
+                let switching = self.info_tab() != pane;
+                if switching {
+                    self.conversation = Default::default();
+                    self.side_cursor = 0;
+                }
+                self.context = pane;
+                self.focus = pane;
+                self.refresh_side();
+                if pane == Pane::Queue && (switching || a == Jump) {
+                    self.queue_cursor = self.player.current()
+                }
+            }
+            Follow => self.lyric = None,
+            Range | Append | PlayNext | AddToPlaylist if !self.allowed(a) => {
+                self.notice = "Select tracks first".into()
+            }
+            Range => self.nav.view.range(),
+            Append if self.focus == Pane::Related => self.enqueue_related(),
+            PlayNext if self.focus == Pane::Queue => {
+                let current = self.player.current();
+                let at = self.queue_cursor;
+                let dest = current + usize::from(at > current);
+                self.queue_cursor = self.player.move_entry(at, dest as isize - at as isize);
+            }
+            Append | PlayNext => self.preview(None, a == PlayNext),
+            AddToPlaylist => self.layer = Some(Layer::Playlists(0)),
+            Undo => {
+                self.notice = if self.player.undo() {
+                    "Queue edit undone"
+                } else {
+                    "Nothing safe to undo for this entry"
+                }
+                .into();
+                self.queue_cursor = self
+                    .queue_cursor
+                    .min(self.player.queue().len().saturating_sub(1));
+            }
+            MoveUp | MoveDown | Remove if !self.allowed(a) => {
+                self.notice = "Select a queue entry first".into()
+            }
+            MoveUp | MoveDown => {
+                self.queue_cursor = self
+                    .player
+                    .move_entry(self.queue_cursor, if a == MoveUp { -1 } else { 1 })
+            }
+            Remove => {
+                self.player.remove(self.queue_cursor);
+                self.queue_cursor = self
+                    .queue_cursor
+                    .min(self.player.queue().len().saturating_sub(1));
+                self.lyric = None;
+            }
+            Shuffle => {
+                if let Err(message) = self.player.shuffle() {
+                    self.notice = message.into();
+                    return;
+                }
+                self.queue_cursor = self.player.current();
+                self.notice = if self.player.shuffled() {
+                    "Shuffle on"
+                } else {
+                    "Shuffle off"
+                }
+                .into();
+            }
+            Repeat => {
+                self.player.cycle_repeat();
+                self.notice = format!("Repeat {:?}", self.player.repeat);
+            }
+            Pause => self.player.toggle(),
+            Next | Previous => {
+                self.player.skip(if a == Next { 1 } else { -1 });
+                self.lyric = None
+            }
+            Louder => self.player.adjust_volume(5),
+            Quieter => self.player.adjust_volume(-5),
+            Mute => self.player.muted = !self.player.muted,
+            Seek | Rewind => {
+                let delta = if a == Seek { 5 } else { -5 };
+                let target = self.player.seconds.saturating_add_signed(delta);
+                self.seek(target);
+            }
+            Up | Down | PageUp | PageDown | First | Last => self.move_cursor(a, 1),
+        }
+    }
+}

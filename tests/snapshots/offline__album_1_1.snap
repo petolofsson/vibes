@@ -1,0 +1,5 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+⌃

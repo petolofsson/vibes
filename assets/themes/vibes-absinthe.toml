@@ -1,0 +1,32 @@
+# Vibes Absinthe
+[colors.primary]
+background = "#151F19"
+foreground = "#CBD6CD"
+
+[colors.cursor]
+cursor = "#7CB08C"
+text = "#151F19"
+
+[colors.selection]
+background = "#2F473A"
+text = "#DAE3DC"
+
+[colors.normal]
+black = "#1D2922"
+red = "#BF736E"
+green = "#7CB08C"
+yellow = "#C4B374"
+blue = "#7D99AD"
+magenta = "#AD849C"
+cyan = "#73A8A0"
+white = "#BDC9BF"
+
+[colors.bright]
+black = "#586B5E"
+red = "#D18A85"
+green = "#93C4A2"
+yellow = "#D6C68B"
+blue = "#93AEC2"
+magenta = "#C29BB2"
+cyan = "#8ABDB5"
+white = "#DAE3DC"

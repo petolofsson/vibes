@@ -1,0 +1,24 @@
+# Vibes Doré
+background = #211D15
+foreground = #DDD5C3
+cursor-color = #CFA962
+cursor-text = #211D15
+selection-background = #4D432E
+selection-foreground = #E8E1D3
+
+palette = 0=#2B261C
+palette = 1=#C77665
+palette = 2=#9FA86D
+palette = 3=#CFA962
+palette = 4=#8E90B5
+palette = 5=#B88698
+palette = 6=#84A396
+palette = 7=#CFC6B4
+palette = 8=#6E6554
+palette = 9=#D98D7D
+palette = 10=#B4BD84
+palette = 11=#E0BD7B
+palette = 12=#A4A6C9
+palette = 13=#CC9CAE
+palette = 14=#9AB8AB
+palette = 15=#E8E1D3

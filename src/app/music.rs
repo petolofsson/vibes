@@ -1,0 +1,744 @@
+//! Signed-in display state. Only session-local page and row numbers cross into
+//! the UI. The account, provider identifiers and page tokens stay in the host.
+use super::*;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MusicRow {
+    pub item: Item,
+    pub title: String,
+    pub channel: Option<String>,
+    pub available: bool,
+    pub duration: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MusicPage {
+    pub key: Option<usize>,
+    pub collection: Option<usize>,
+    pub mix: Option<Action>,
+    pub title: String,
+    pub rows: Vec<MusicRow>,
+    // Only reordered pages need a separate lookup for stable queue IDs.
+    pub positions: std::collections::BTreeMap<Item, usize>,
+}
+
+impl MusicPage {
+    pub(crate) fn refreshable(&self) -> bool {
+        self.key.is_some() && matches!(self.mix, Some(Recommendations | Radio | Discovery))
+    }
+
+    pub(crate) fn playlist_index(&self) -> bool {
+        self.key.is_some() && !self.songs()
+    }
+
+    pub fn songs(&self) -> bool {
+        self.collection.is_some() || self.mix.is_some()
+    }
+
+    pub fn row(&self, item: Item) -> Option<&MusicRow> {
+        let index = if self.positions.is_empty() {
+            self.rows.binary_search_by_key(&item, |row| row.item).ok()?
+        } else {
+            *self.positions.get(&item)?
+        };
+        self.rows.get(index)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogQuery {
+    Search(String),
+    Picks(Option<u16>),
+    // A cached station can reopen from Playlists without a selected song.
+    Radio(Option<u16>),
+    Discovery,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MusicRequest {
+    Sections {
+        group: usize,
+        refresh: bool,
+    },
+    Shelf {
+        group: usize,
+        index: usize,
+    },
+    Folder {
+        page: usize,
+        index: u16,
+    },
+    Catalog(CatalogQuery),
+    RefreshCatalog {
+        page: usize,
+        seed: Option<u16>,
+    },
+    LoadDestinations,
+    OnlineRelated,
+    Compose {
+        track: u16,
+        parent: Option<usize>,
+    },
+    SubmitComment {
+        parent: Option<usize>,
+        track: u16,
+        text: String,
+    },
+    OnlineLyrics,
+    LyricFile(String),
+    LoadPlaylists,
+    Entries {
+        collection: usize,
+        index: u16,
+    },
+    Add {
+        collection: usize,
+        index: u16,
+        tracks: Vec<u16>,
+    },
+    Details(u16),
+    External(u16),
+    Revoke,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Music {
+    pub(super) menu: browse::Menu,
+    direct: bool,
+    pub(super) loading: Option<&'static str>,
+    tail_status: Option<&'static str>,
+    public: Option<PublicComments>,
+    related_status: Option<(u16, &'static str)>,
+    pub(super) lyric_track: u16,
+    pub(super) lyric_status: Option<&'static str>,
+    request: Option<MusicRequest>,
+    destinations: Option<Arc<MusicPage>>,
+    // Keep references to source lists for queue titles, including after Back.
+    automatic_queue: Option<(Arc<MusicPage>, u64)>,
+    tracks: std::collections::BTreeMap<u16, Arc<MusicPage>>,
+}
+
+#[derive(Debug, Default)]
+struct PublicComments {
+    track: Option<u16>,
+    messages: Vec<Comment>,
+    status: &'static str,
+}
+
+impl Music {
+    fn track(&self, id: u16) -> Option<&MusicRow> {
+        self.tracks.get(&id)?.row(Item::Track(id))
+    }
+}
+
+impl App {
+    pub fn music(config: Config, direct: bool) -> Self {
+        let mut app = Self::local(vec![], false, false);
+        app.config = config;
+        app.rail = true;
+        app.context = Pane::Lyrics;
+        app.collapsed_pane = app.context;
+        app.music = Some(Music {
+            direct,
+            ..Music::default()
+        });
+        app.nav.view = View::new(Route::Music(Arc::default()));
+        app.set_browse_groups(&[]);
+        app.sync_sidebar();
+        app
+    }
+
+    pub fn enable_public_comments(&mut self) {
+        if let Some(music) = &mut self.music {
+            music.public = Some(PublicComments::default());
+        }
+    }
+
+    pub fn public_comments(&self) -> bool {
+        self.music.as_ref().is_some_and(|m| m.public.is_some())
+    }
+
+    // Only the visible tab can cause a read. Never treat a local track ID as
+    // a provider ID. Closing the tab cancels the read and permits a retry.
+    pub fn comments_target(&self) -> Option<u16> {
+        self.music.as_ref()?.public.as_ref()?;
+        self.visible_track(Pane::Comments)
+    }
+
+    pub fn lyrics_target(&self) -> Option<u16> {
+        self.visible_track(Pane::Lyrics)
+    }
+
+    fn visible_track(&self, pane: Pane) -> Option<u16> {
+        let music = self.music.as_ref()?;
+        if self.visible_context() != Some(pane) {
+            return None;
+        }
+        let track = self.side_id();
+        music.track(track)?.available.then_some(track)
+    }
+
+    pub fn set_lyric_status(&mut self, status: Option<&'static str>) {
+        if let Some(music) = &mut self.music {
+            music.lyric_status = status;
+        }
+    }
+
+    pub(crate) fn lyric_status(&self) -> Option<&'static str> {
+        self.music.as_ref()?.lyric_status
+    }
+
+    pub(crate) fn offer_online_lyrics(&self) -> bool {
+        self.external_music()
+            && self.sheet().is_none()
+            && self.lyric_status().is_none()
+            && self.lyrics_target().is_some()
+    }
+
+    pub(crate) fn seek_lyric_selection(&self) -> bool {
+        use crate::playback::Status;
+        // A timed line gives an absolute position even before mpv knows the duration.
+        self.lyric.is_some()
+            && !self.external_music()
+            && self.sheet().is_some_and(Sheet::timed)
+            && !self.player.intent().stopped
+            && matches!(self.player.status, Status::Playing | Status::Paused)
+    }
+
+    pub fn open_lyric_file(&mut self) {
+        if self.music.is_none() {
+            return;
+        }
+        let track = self.side_id();
+        if track == 0 {
+            self.notice = "Select a song first".into();
+        } else {
+            self.layer = Some(Layer::Edit(Editor::LyricFile(track), String::new(), 0));
+        }
+    }
+
+    pub fn display_comments(
+        &mut self,
+        track: Option<u16>,
+        messages: Vec<Comment>,
+        status: &'static str,
+    ) {
+        if track != self.comments_target() {
+            return;
+        }
+        if let Some(public) = self.music.as_mut().and_then(|m| m.public.as_mut()) {
+            self.conversation = Default::default();
+            *public = PublicComments {
+                track,
+                messages,
+                status,
+            };
+            self.side_cursor = 0;
+        }
+    }
+
+    pub(crate) fn comment_status(&self) -> &'static str {
+        match self.music.as_ref().and_then(|m| m.public.as_ref()) {
+            Some(public) if public.track == Some(self.side_id()) => public.status,
+            Some(_) if self.comments_target().is_some() => "Loading comments...",
+            Some(_) => "Select an available song",
+            None if self.music.is_some() => "Private notes · read-only",
+            None => "Private to this session",
+        }
+    }
+
+    pub(crate) fn remote_notes(&self) -> &[Comment] {
+        self.music
+            .as_ref()
+            .and_then(|m| m.public.as_ref())
+            .filter(|p| p.track == Some(self.side_id()))
+            .map_or(&[], |p| p.messages.as_slice())
+    }
+
+    pub fn set_music_tail(&mut self, status: Option<&'static str>) {
+        if let Some(music) = &mut self.music {
+            music.tail_status = status;
+        }
+    }
+
+    pub(crate) fn music_tail(&self) -> Option<&'static str> {
+        self.music.as_ref()?.tail_status
+    }
+
+    pub fn music_loading(&self) -> Option<&'static str> {
+        self.music.as_ref()?.loading
+    }
+
+    pub fn set_music_loading(&mut self, label: Option<&'static str>) {
+        if let Some(music) = &mut self.music {
+            music.loading = label;
+        }
+    }
+
+    pub fn music_page(&self) -> Option<&MusicPage> {
+        match self.view().route() {
+            Route::Music(page) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn external_music(&self) -> bool {
+        self.music.as_ref().is_some_and(|m| !m.direct)
+    }
+
+    pub fn take_music_request(&mut self) -> Option<MusicRequest> {
+        self.music.as_mut()?.request.take()
+    }
+
+    /// Only a visible playlist selection can start a speculative metadata read.
+    pub fn highlighted_playlist(&self) -> Option<(usize, u16)> {
+        if self.small() || self.layer.is_some() || self.focus != Pane::List {
+            return None;
+        }
+        let Item::Playlist(index) = self.view().selected()? else {
+            return None;
+        };
+        Some((self.music_page()?.key?, index))
+    }
+
+    pub fn show_music(&mut self, page: Arc<MusicPage>) {
+        if let Some(music) = &mut self.music {
+            if page.playlist_index() {
+                music.destinations = Some(page.clone());
+            }
+            for row in &page.rows {
+                if let Item::Track(id) = row.item {
+                    music.tracks.entry(id).or_insert_with(|| page.clone());
+                }
+            }
+        }
+        self.layer = None;
+        self.owner = None;
+        // The unloaded collection is a retry state, never a step before
+        // Playlists in Back history. Reopening the root keeps local filters.
+        let same_mix = page.refreshable() && self.music_page().is_some_and(|p| p.mix == page.mix);
+        if same_mix || (!page.songs() && self.music_page().is_some_and(|p| !p.songs())) {
+            if self.music_page().is_some_and(|p| p.key != page.key) {
+                if same_mix {
+                    // Refresh replaces the results without adding a Back step.
+                    self.nav.generation += 1;
+                    self.nav.forward.clear();
+                }
+                self.nav.view = View::new(Route::Music(page));
+            }
+            self.sync_sidebar();
+            self.focus = Pane::List;
+        } else {
+            self.push(Route::Music(page));
+        }
+    }
+
+    pub fn refresh_music(&mut self, page: &Arc<MusicPage>, playlists: &[Option<u16>]) {
+        if let Some(music) = &mut self.music {
+            if !page.songs() {
+                music.destinations = Some(page.clone());
+            }
+            for row in &page.rows {
+                if let Item::Track(id) = row.item {
+                    music.tracks.insert(id, page.clone());
+                }
+            }
+        }
+        for view in std::iter::once(&mut self.nav.view)
+            .chain(&mut self.nav.back)
+            .chain(&mut self.nav.forward)
+        {
+            view.refresh_music(page, playlists);
+        }
+    }
+
+    pub fn automatic_music_key(&self) -> Option<usize> {
+        let (page, revision) = self.music.as_ref()?.automatic_queue.as_ref()?;
+        (*revision == self.player.revision()).then_some(page.key)?
+    }
+
+    /// A growing source can extend its own untouched queue. An edit or
+    /// selecting another source transfers ownership back to the user.
+    pub fn extend_music(&mut self, page: &Arc<MusicPage>, resume: bool) {
+        if page.key.is_some()
+            && self.automatic_music_key() == page.key
+            && let Some((old, revision)) =
+                self.music.as_mut().and_then(|m| m.automatic_queue.as_mut())
+        {
+            let start = self.player.queue().len();
+            let tracks: Vec<_> = page
+                .rows
+                .iter()
+                .skip(old.rows.len())
+                .filter_map(|row| match row.item {
+                    Item::Track(id) if row.available => Some(id),
+                    _ => None,
+                })
+                .collect();
+            if !tracks.is_empty() && !self.player.extend_page(&tracks) {
+                self.notice = "Queue limit reached".into();
+            } else {
+                *old = page.clone();
+                *revision = self.player.revision();
+                if resume && !tracks.is_empty() {
+                    self.player.play(start);
+                    self.queue_cursor = start;
+                }
+            }
+        }
+        self.refresh_music(page, &[]);
+    }
+
+    /// Extend the active queue without navigating or editing a playlist.
+    pub fn append_radio(&mut self, page: &Arc<MusicPage>) -> bool {
+        let tracks: Vec<_> = page
+            .rows
+            .iter()
+            .filter_map(|row| match row.item {
+                Item::Track(id) if row.available => Some(id),
+                _ => None,
+            })
+            .collect();
+        let revision = self.player.revision();
+        if !self.player.append(&tracks) {
+            return false;
+        }
+        if let Some((_, saved)) = self
+            .music
+            .as_mut()
+            .and_then(|music| music.automatic_queue.as_mut())
+            && *saved == revision
+        {
+            *saved = self.player.revision();
+        }
+        self.refresh_music(page, &[]);
+        self.notice = format!("Radio added {} songs", tracks.len());
+        true
+    }
+
+    pub fn playlist_added(&mut self, page: Arc<MusicPage>, tracks: &[u16], count: usize) {
+        self.refresh_music(&page, &[]);
+        for track in tracks {
+            self.nav.view.marks.remove(track);
+        }
+        self.notice = if count == 0 {
+            format!("Already in {}", page.title)
+        } else {
+            format!("Added {count} to {} (session only)", page.title)
+        };
+    }
+
+    pub fn show_destinations(&mut self, collection: Arc<MusicPage>) {
+        if let Some(music) = &mut self.music {
+            music.destinations = Some(collection);
+            self.layer = Some(Layer::Playlists(0));
+        }
+    }
+
+    pub fn show_music_parent(&mut self, collection: Arc<MusicPage>, index: u16) {
+        self.show_music(collection);
+        if let Some(at) = self
+            .view()
+            .rows
+            .iter()
+            .position(|&i| i == Item::Playlist(index))
+        {
+            self.nav.view.cursor = at;
+            self.show_results();
+        }
+    }
+
+    pub(crate) fn destination_page(&self) -> Option<&MusicPage> {
+        self.music.as_ref()?.destinations.as_deref()
+    }
+
+    pub(crate) fn track_duration(&self, id: u16) -> Option<u32> {
+        self.music.as_ref()?.track(id)?.duration
+    }
+
+    pub(crate) fn track_channel(&self, id: u16) -> Option<&str> {
+        self.music
+            .as_ref()?
+            .track(id)?
+            .channel
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    pub(crate) fn title_of(&self, item: Item) -> std::borrow::Cow<'_, str> {
+        if let Item::Track(id) = item
+            && let Some(row) = self.music.as_ref().and_then(|m| m.track(id))
+        {
+            return row.title.as_str().into();
+        }
+        self.view().title_of(item)
+    }
+
+    pub fn related_target(&self) -> Option<u16> {
+        self.visible_track(Pane::Related)
+    }
+
+    pub fn display_related(
+        &mut self,
+        seed: u16,
+        page: Option<&Arc<MusicPage>>,
+        status: &'static str,
+    ) {
+        if self.related_target() != Some(seed) {
+            return;
+        }
+        let Some(music) = &mut self.music else { return };
+        music.related_status = Some((seed, status));
+        let mut items = Vec::new();
+        if let Some(page) = page {
+            for row in &page.rows {
+                if let Item::Track(id) = row.item
+                    && row.available
+                {
+                    music.tracks.entry(id).or_insert_with(|| page.clone());
+                    items.push(row.item);
+                }
+            }
+        }
+        self.group_related(&items);
+    }
+
+    pub(crate) fn related_status(&self) -> &'static str {
+        match &self.music {
+            None => "No related tracks",
+            Some(_) if self.related_target().is_none() => "Select an available song",
+            Some(music) => music
+                .related_status
+                .filter(|(id, _)| *id == self.side_id())
+                .map_or("YouTube Music recommendations", |(_, s)| s),
+        }
+    }
+
+    fn music_mix(&mut self, action: Action) {
+        let seed = match self.view().selected() {
+            Some(Item::Track(id)) => id,
+            _ => self.player.playing().track.get(),
+        };
+        let seed = self
+            .music
+            .as_ref()
+            .and_then(|music| music.track(seed))
+            .filter(|row| row.available)
+            .map(|_| seed);
+        let query = match action {
+            Recommendations => CatalogQuery::Picks(seed),
+            Discovery => CatalogQuery::Discovery,
+            Radio => CatalogQuery::Radio(seed),
+            _ => unreachable!("only catalog mixes have a seed"),
+        };
+        self.music_request(MusicRequest::Catalog(query));
+    }
+
+    // Let an explicit Refresh use the song chosen before opening this mix.
+    // Moving between mixes must not pick up their highlighted rows as seeds.
+    fn refresh_seed(&self) -> Option<u16> {
+        let source = self.nav.back.last()?;
+        let Route::Music(page) = source.route() else {
+            return None;
+        };
+        let Item::Track(id) = source.selected()? else {
+            return None;
+        };
+        if page.refreshable() || !page.row(Item::Track(id))?.available {
+            return None;
+        }
+        Some(id)
+    }
+
+    pub(super) fn music_request(&mut self, request: MusicRequest) {
+        if let Some(music) = &mut self.music {
+            music.request = Some(request);
+        }
+    }
+
+    pub(super) fn music_supported(&self, a: Action) -> bool {
+        let loaded = self.music_page().is_some_and(|p| p.key.is_some());
+        match a {
+            Transliteration | Repeat => false,
+            AddToPlaylist => {
+                self.destination_page().is_some()
+                    || self.music_page().is_some_and(|p| p.mix.is_some())
+            }
+            Follow => self.sheet().is_some_and(Sheet::timed),
+            Artist => self.music_page().is_some_and(|p| p.songs()),
+            PageUp | PageDown => false,
+            Sort => loaded,
+            Refresh => self.music_page().is_some_and(MusicPage::refreshable),
+            Remove | Queue | Jump | Next | Previous | Louder | Quieter | Mute | Seek | Rewind
+            | Range | Append | PlayNext | MoveUp | MoveDown | Undo | Shuffle => {
+                !self.external_music()
+            }
+            _ => true,
+        }
+    }
+
+    pub(crate) fn label(&self, a: Action) -> &'static str {
+        if self.music.is_some() {
+            match a {
+                Library => return "Playlists",
+                Artist => return "Entry details",
+                WriteComment if self.public_comments() => return "Write a public comment or reply",
+                Pause if self.external_music() => return "Open in YouTube Music",
+                _ => {}
+            }
+        }
+        a.label()
+    }
+
+    pub(super) fn music_action(&mut self, action: Action) -> bool {
+        let Some(page) = self.music_page() else {
+            return false;
+        };
+        match action {
+            Open if self.focus == Pane::Comments && self.public_comments() => {
+                if self.conversation.open {
+                    self.compose(true);
+                } else {
+                    self.open_thread();
+                }
+            }
+            Open if self.focus == Pane::Related && self.related().is_empty() => {
+                if self.related_target().is_some() {
+                    self.music_request(MusicRequest::OnlineRelated);
+                }
+            }
+            Open if self.focus == Pane::Lyrics => {
+                if self.seek_lyric_selection() {
+                    return false;
+                } else if self.offer_online_lyrics() {
+                    self.music_request(MusicRequest::OnlineLyrics);
+                } else {
+                    self.open_lyric_file();
+                }
+            }
+            Home | Library | Playlists if page.playlist_index() => {
+                self.focus = Pane::List;
+                self.set_music_loading(None);
+            }
+            Home | Library | Playlists => self.music_request(MusicRequest::LoadPlaylists),
+            AddToPlaylist if self.allowed(action) && self.destination_page().is_none() => {
+                self.music_request(MusicRequest::LoadDestinations);
+            }
+            MusicSearch => self.layer = Some(Layer::Edit(Editor::MusicSearch, String::new(), 0)),
+            Recommendations | Radio | Discovery => self.music_mix(action),
+            Refresh => {
+                if let Some(key) = page.key {
+                    self.music_request(MusicRequest::RefreshCatalog {
+                        page: key,
+                        seed: if page.mix == Some(Discovery) {
+                            None
+                        } else {
+                            self.refresh_seed()
+                        },
+                    });
+                }
+            }
+            WriteComment
+                if self.public_comments()
+                    && !self
+                        .music
+                        .as_ref()
+                        .and_then(|m| m.track(self.side_id()))
+                        .is_some_and(|r| r.available) =>
+            {
+                self.notice = "Select an available song first".into()
+            }
+            WriteComment if self.side_id() == 0 => self.notice = "Select a song first".into(),
+            RevokeAccess => self.music_request(MusicRequest::Revoke),
+            Filter if self.focus == Pane::List && page.key.is_none() => {
+                self.music_request(MusicRequest::LoadPlaylists)
+            }
+            Artist => {
+                if self.focus == Pane::List
+                    && let Some(Item::Track(id)) = self.view().selected()
+                {
+                    self.music_request(MusicRequest::Details(id));
+                }
+            }
+            Cancel
+                if self.focus == Pane::List
+                    && self.view().range.is_none()
+                    && self.view().marks.is_empty()
+                    && !self.nav.back.is_empty() =>
+            {
+                self.action(Back)
+            }
+            Open if self.focus == Pane::List && page.key.is_none() => {
+                self.music_request(MusicRequest::LoadPlaylists)
+            }
+            Open if self.focus == Pane::List => match self.view().selected() {
+                Some(Item::Folder(index)) => {
+                    if let Some(page) = page.key {
+                        self.music_request(MusicRequest::Folder { page, index });
+                    }
+                }
+                Some(Item::Playlist(index)) => {
+                    if let Some(collection) = page.key {
+                        self.music_request(MusicRequest::Entries { collection, index });
+                    }
+                }
+                Some(Item::Track(id)) => self.play_music(id),
+                _ => self.notice = "No selection".into(),
+            },
+            Pause if self.external_music() || self.player.queue().is_empty() => {
+                if let Some(Item::Track(id)) = self.view().selected() {
+                    self.play_music(id);
+                } else {
+                    self.notice = "Open a playlist and select a song".into();
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn play_music(&mut self, id: u16) {
+        let Some(page) = self.music_page() else {
+            return;
+        };
+        if !page.row(Item::Track(id)).is_some_and(|row| row.available) {
+            self.notice = "No YouTube Music link for this entry".into();
+        } else if self.external_music() {
+            self.music_request(MusicRequest::External(id));
+        } else {
+            // Browsing never changes playback. On explicit play, replace an
+            // untouched page queue, but preserve edits and duplicate entries.
+            let Route::Music(list) = self.view().route() else {
+                return;
+            };
+            let list = list.clone();
+            let switch = self
+                .music
+                .as_ref()
+                .and_then(|music| music.automatic_queue.as_ref())
+                .is_some_and(|(previous, revision)| {
+                    !Arc::ptr_eq(previous, &list) && *revision == self.player.revision()
+                });
+            if self.player.queue().is_empty() || switch {
+                let tracks: Vec<_> = page
+                    .rows
+                    .iter()
+                    .filter_map(|row| match row.item {
+                        Item::Track(t) if row.available => Some(t),
+                        _ => None,
+                    })
+                    .collect();
+                if !self.player.load_page(&tracks) {
+                    self.notice = "Queue limit reached".into();
+                    return;
+                }
+                if let Some(music) = &mut self.music {
+                    music.automatic_queue = Some((list, self.player.revision()));
+                }
+            }
+            self.play_track(id);
+            self.queue_cursor = self.player.current();
+        }
+    }
+}

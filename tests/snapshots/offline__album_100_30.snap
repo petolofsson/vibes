@@ -1,0 +1,33 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+
+  vibes  ‹ Home / Night Lines                                Playlists  Browse  Info  OFFLINE DEMO
+
+ ╭─ › TRACKS ─ 06 / 24 ───────────────────── × 2 marked ──┬───────────────────────────────────────╮
+ │  Night Lines  /  North Ferry  /  24 tra… [+ Playlist]  │                                       │
+ │  ────────────────────────────────────────────────────  │  Lyrics | Comments | Related | Queue  │
+ │     01  Sleepers             North Ferry        02:17  │                                       │
+ │     02  East Platform        North Ferry        03:21  │  Window Seat               Follow on  │
+ │     03  South of Dawn        North Ferry        05:03  │  ───────────────────────────────────  │
+ │  ⏵  04  Window Seat          North Ferry        04:18  │                                       │
+ │     05  Railway Glass        North Ferry        02:28  │  00:32  A town slips by              ││
+ │   × 06  Signal Lights        North Ferry        03:46  >  01:04  Green lights on the river    ┃│
+ │   × 07  Twin Rivers          North Ferry        04:01  │  01:11  Hands on the rail            ┃│
+ │     08  Semaphore            North Ferry        03:18  │                                      ┃│
+ │     09  The Last Bridge      North Ferry        05:22  │  01:17  Count every window           ┃│
+ │     10  Green Lamp           North Ferry        02:36  │                                      ┃│
+ │     11  Westbound            North Ferry        01:15  │  01:23  Watch the light turn pale    ┃│
+ │     12  Snow in May          North Ferry        02:38  │  01:38  Wheels on the wire           ││
+ │     13  Lost Minutes         North Ferry        03:13  │  02:05  A bell in the rain           ││
+ │     14  Overpass             North Ferry        02:56  │  02:38  Hold the door open           ││
+ ╰────────────────────────────────────────────────────────┴───────────────────────────────────────╯
+
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━•──────────────────────────────────────────────────── −03:00   │
+ │                                                                                                │
+ │   <     ⏸     >                  Window Seat  ·  North Ferry                 ▮▮▮▮▮▮▮▮▮▮  64%   │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  WASD nav   ↵ open   ⌃A append   / filter   Alt+A add   B browse   ⇧L lyrics     ? help   ⌃C quit

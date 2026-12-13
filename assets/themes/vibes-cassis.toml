@@ -1,0 +1,32 @@
+# Vibes Cassis
+[colors.primary]
+background = "#1E1822"
+foreground = "#D7CFD9"
+
+[colors.cursor]
+cursor = "#A986BF"
+text = "#1E1822"
+
+[colors.selection]
+background = "#483754"
+text = "#E3DCE6"
+
+[colors.normal]
+black = "#271F2C"
+red = "#C77880"
+green = "#8DA885"
+yellow = "#CCA876"
+blue = "#8694BD"
+magenta = "#A986BF"
+cyan = "#7FA3A6"
+white = "#C9C0CC"
+
+[colors.bright]
+black = "#675C6E"
+red = "#D98F97"
+green = "#A3BD9B"
+yellow = "#DEBD8E"
+blue = "#9CAAD1"
+magenta = "#BE9CD4"
+cyan = "#95B8BB"
+white = "#E3DCE6"

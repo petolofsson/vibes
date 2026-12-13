@@ -1,0 +1,998 @@
+//! Closed set of operations. No URLs or credentials from the CLI, settings or metadata.
+#[cfg(test)]
+use super::SCOPE;
+use super::{Desktop, Error, callback::Grant, external::TrackId, printable};
+mod comments;
+mod refresh;
+use comments::Operation;
+pub(super) use comments::Post;
+pub(super) use refresh::Job;
+use reqwest::{Client, RequestBuilder, StatusCode, header::CONTENT_TYPE};
+use serde::{Deserialize, Serialize};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
+use tokio::time::{Instant, sleep, timeout};
+use url::form_urlencoded::Serializer;
+use zeroize::Zeroizing;
+
+const GOOGLE: &str = "oauth2.googleapis.com";
+const YOUTUBE: &str = "youtube.googleapis.com";
+pub(super) const PAGE_SIZE: usize = 50;
+
+// Only an owned playlist response can supply an ID for an entry request.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub(super) struct PlaylistId(String);
+
+impl TryFrom<String> for PlaylistId {
+    type Error = &'static str;
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        if id.is_empty()
+            || id.len() > 256
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        {
+            return Err("invalid playlist");
+        }
+        Ok(Self(id))
+    }
+}
+
+pub(super) fn valid_entry(id: &str) -> bool {
+    printable(id, 256) && !id.contains(',')
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) enum Source {
+    #[default]
+    Playlists,
+    Entries(PlaylistId),
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Read<'a> {
+    pub source: Source,
+    pub page: Option<&'a str>,
+}
+
+enum Request<'a> {
+    Exchange(&'a Desktop, &'a Grant),
+    Renew(&'a Desktop, &'a str),
+    Data(&'a str, &'a Read<'a>),
+    Sync(&'a str, refresh::Operation<'a>),
+    Comments(&'a str, Operation<'a>),
+    Revoke(&'a str),
+}
+
+fn public(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_documentation()
+                || v4.octets()[0] >= 224
+                || matches!(
+                    v4.octets(),
+                    [0, ..]
+                        | [100, 64..=127, ..]
+                        | [192, 0, 0, _]
+                        | [192, 88, 99, _]
+                        | [198, 18..=19, ..]
+                ))
+        }
+        IpAddr::V6(v6) => {
+            matches!(v6.segments()[0], 0x2000..=0x3fff)
+                && !matches!(
+                    v6.segments(),
+                    [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x2002, ..] | [0x3fff, 0..=0xfff, ..]
+                )
+        }
+    }
+}
+
+fn form(data: &[(&str, &str)]) -> String {
+    Serializer::new(String::new())
+        .extend_pairs(data.iter().copied())
+        .finish()
+}
+
+impl Request<'_> {
+    fn host(&self) -> &'static str {
+        match self {
+            Self::Data(..) | Self::Sync(..) | Self::Comments(..) => YOUTUBE,
+            Self::Exchange(..) | Self::Renew(..) | Self::Revoke(_) => GOOGLE,
+        }
+    }
+
+    fn build(&self, client: &Client) -> RequestBuilder {
+        let post = |path: &str, body| {
+            client
+                .post(format!("https://{GOOGLE}/{path}"))
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(body)
+        };
+        match self {
+            Self::Exchange(app, grant) => {
+                let mut fields = vec![
+                    ("client_id", app.client_id.as_str()),
+                    ("grant_type", "authorization_code"),
+                    ("code", grant.code.as_str()),
+                    ("redirect_uri", grant.redirect.as_str()),
+                    ("code_verifier", grant.verifier.as_str()),
+                ];
+                if let Some(secret) = &app.client_secret {
+                    fields.push(("client_secret", secret));
+                }
+                post("token", form(&fields))
+            }
+            Self::Renew(app, token) => {
+                let mut fields = vec![
+                    ("client_id", app.client_id.as_str()),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", *token),
+                ];
+                if let Some(secret) = &app.client_secret {
+                    fields.push(("client_secret", secret));
+                }
+                post("token", form(&fields))
+            }
+            Self::Data(token, read) => {
+                let (resource, part, filter, fields) = match &read.source {
+                    Source::Playlists => (
+                        "playlists",
+                        "id,snippet,contentDetails",
+                        ("mine", "true"),
+                        "prevPageToken,nextPageToken,items(id,etag,contentDetails(itemCount),snippet(title))",
+                    ),
+                    Source::Entries(id) => (
+                        "playlistItems",
+                        "id,snippet",
+                        ("playlistId", id.0.as_str()),
+                        "prevPageToken,nextPageToken,items(id,snippet(title,videoOwnerChannelTitle,description,resourceId(kind,videoId)))",
+                    ),
+                };
+                let count = PAGE_SIZE.to_string();
+                let mut query = vec![
+                    ("part", part),
+                    filter,
+                    ("maxResults", count.as_str()),
+                    ("fields", fields),
+                ];
+                if let Some(value) = read.page {
+                    query.push(("pageToken", value));
+                }
+                client
+                    .get(format!(
+                        "https://{YOUTUBE}/youtube/v3/{resource}?{}",
+                        form(&query)
+                    ))
+                    .bearer_auth(token)
+            }
+            Self::Sync(token, operation) => operation.build(client).bearer_auth(token),
+            Self::Comments(token, operation) => operation.build(client).bearer_auth(token),
+            Self::Revoke(token) => post("revoke", form(&[("token", token)])),
+        }
+    }
+
+    fn check(&self, status: StatusCode) -> Result<(), Error> {
+        match status {
+            StatusCode::OK => Ok(()),
+            StatusCode::CREATED
+                if matches!(
+                    self,
+                    Self::Comments(_, Operation::Post(..) | Operation::Reply(..))
+                ) =>
+            {
+                Ok(())
+            }
+            _ if matches!(self, Self::Revoke(_)) => Err(Error::Revoke),
+            s if s.is_redirection() => Err(Error::Response),
+            s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => Err(Error::Busy),
+            _ if matches!(self, Self::Exchange(..)) => Err(Error::Exchange),
+            StatusCode::UNAUTHORIZED => Err(Error::Expired),
+            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => Err(Error::Forbidden),
+            _ => Err(Error::Response),
+        }
+    }
+
+    async fn send(&self, cache: &mut Option<Endpoint>) -> Result<Zeroizing<Vec<u8>>, Error> {
+        timeout(Duration::from_secs(10), self.send_once(cache))
+            .await
+            .map_err(|_| Error::Network)?
+    }
+
+    async fn send_once(&self, cache: &mut Option<Endpoint>) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let host = self.host();
+        let endpoint = match cache {
+            Some(current)
+                if current.host == host && current.created.elapsed() < Duration::from_secs(60) =>
+            {
+                current
+            }
+            _ => cache.insert(Endpoint::new(host).await?),
+        };
+        let mut response = self
+            .build(&endpoint.client)
+            .send()
+            .await
+            .map_err(|_| Error::Network)?;
+        if !response
+            .remote_addr()
+            .is_some_and(|peer| endpoint.peers.contains(&peer))
+        {
+            return Err(Error::Network);
+        }
+        let forbidden = response.status() == StatusCode::FORBIDDEN
+            && matches!(
+                self,
+                Self::Comments(_, Operation::List(_) | Operation::Replies(..))
+            );
+        let renew_failed =
+            matches!(self, Self::Renew(..)) && response.status() == StatusCode::BAD_REQUEST;
+        if !forbidden && !renew_failed {
+            self.check(response.status())?;
+        }
+        let limit = match self {
+            Self::Exchange(..) | Self::Renew(..) | Self::Revoke(_) => 16 * 1024,
+            Self::Sync(_, op) => op.limit(),
+            Self::Comments(_, Operation::List(_) | Operation::Replies(..)) => 1024 * 1024,
+            Self::Comments(..) => 16 * 1024,
+            Self::Data(_, read) => match read.source {
+                Source::Playlists => 64 * 1024,
+                // A page can include 50 full descriptions, even for short titles.
+                Source::Entries(_) => 512 * 1024,
+            },
+        };
+        let mut data = Zeroizing::new(Vec::with_capacity(16 * 1024));
+        while let Some(bytes) = response.chunk().await.map_err(|_| Error::Network)? {
+            if bytes.len() > limit - data.len() {
+                return Err(Error::Response);
+            }
+            data.extend_from_slice(&bytes);
+        }
+        if renew_failed {
+            return Err(renewal_error(&data));
+        }
+        if forbidden {
+            return Err(if comments::disabled(&data) {
+                Error::CommentsDisabled
+            } else {
+                Error::Forbidden
+            });
+        }
+        Ok(data)
+    }
+}
+
+// Only reuse connections within a short-lived, validated DNS set and one session.
+#[derive(Clone)]
+struct Endpoint {
+    host: &'static str,
+    peers: Vec<SocketAddr>,
+    client: Client,
+    created: Instant,
+}
+
+impl Endpoint {
+    async fn new(host: &'static str) -> Result<Self, Error> {
+        let peers = addresses(host).await?;
+        let client = https()?
+            .resolve_to_addrs(host, &peers)
+            .build()
+            .map_err(|_| Error::Network)?;
+        Ok(Self {
+            host,
+            peers,
+            client,
+            created: Instant::now(),
+        })
+    }
+}
+
+pub(super) async fn addresses(host: &str) -> Result<Vec<SocketAddr>, Error> {
+    let peers: Vec<_> = tokio::net::lookup_host((host, 443))
+        .await
+        .map_err(|_| Error::Network)?
+        .collect();
+    if peers.is_empty()
+        || peers.len() > 64
+        || peers.iter().any(|a| !public(a.ip()) || a.port() != 443)
+    {
+        return Err(Error::Network);
+    }
+    Ok(peers)
+}
+
+pub(super) fn https() -> Result<reqwest::ClientBuilder, Error> {
+    if rustls::crypto::CryptoProvider::get_default().is_none()
+        && rustls::crypto::ring::default_provider()
+            .install_default()
+            .is_err()
+        && rustls::crypto::CryptoProvider::get_default().is_none()
+    {
+        return Err(Error::Network);
+    }
+    Ok(Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(10)))
+}
+
+pub(super) trait Account {
+    fn expires(&self) -> Instant;
+    async fn owner(&mut self) -> Result<String, Error>;
+    fn refresh(&self, job: Job) -> impl Future<Output = Result<Option<Page>, Error>> + 'static;
+    fn read(&mut self, query: Read<'_>) -> impl Future<Output = Result<Page, Error>> + 'static;
+    fn preload(
+        &mut self,
+        query: Read<'static>,
+    ) -> impl Future<Output = Result<Page, Error>> + 'static;
+    fn comments(
+        &self,
+        id: TrackId,
+        parent: Option<String>,
+    ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static;
+    async fn channel(&mut self) -> Result<String, Error>;
+    async fn post(&mut self, id: &TrackId, parent: Option<&str>, text: &str) -> Result<(), Error>;
+    async fn revoke(self) -> Result<(), Error>;
+}
+
+fn renewal_error(data: &[u8]) -> Error {
+    #[derive(Deserialize)]
+    struct Failure<'a> {
+        error: &'a str,
+    }
+    match serde_json::from_slice::<Failure>(data) {
+        Ok(Failure {
+            error: "invalid_grant",
+        }) => Error::Expired,
+        _ => Error::Exchange,
+    }
+}
+
+pub(super) struct Session {
+    pub saved: Option<super::vault::Saved>,
+    public_comments: bool,
+    refresh_budget: refresh::Budget,
+    token: Zeroizing<String>,
+    data: std::rc::Rc<std::cell::RefCell<Option<Endpoint>>>,
+    expires: Instant,
+}
+
+impl Session {
+    pub async fn exchange(
+        client: &Desktop,
+        grant: Grant,
+        scope: &'static str,
+    ) -> Result<Self, Error> {
+        let start = Instant::now();
+        let bytes = Request::Exchange(client, &grant).send(&mut None).await?;
+        Self::parse(&bytes, start, scope)
+    }
+
+    pub async fn renew(client: &Desktop, token: &str, scope: &'static str) -> Result<Self, Error> {
+        let start = Instant::now();
+        let bytes = Request::Renew(client, token).send(&mut None).await?;
+        Self::parse(&bytes, start, scope)
+    }
+
+    fn parse(bytes: &[u8], start: Instant, scope: &'static str) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Accepted {
+            token_type: String,
+            access_token: String,
+            refresh_token: Option<String>,
+            refresh_token_expires_in: Option<u64>,
+            scope: String,
+            expires_in: u64,
+        }
+        let grant: Accepted = serde_json::from_slice(bytes).map_err(|_| Error::Response)?;
+        let token = Zeroizing::new(grant.access_token);
+        let saved = grant.refresh_token.map(Zeroizing::new);
+        if grant.scope != scope {
+            return Err(Error::Scope);
+        }
+        if !grant.token_type.eq_ignore_ascii_case("bearer")
+            || !printable(&token, 4096)
+            || grant.expires_in == 0
+        {
+            return Err(Error::Response);
+        }
+        Ok(Self {
+            saved: saved
+                .map(|token| super::vault::Saved::new(token, grant.refresh_token_expires_in))
+                .transpose()?,
+            public_comments: scope == super::COMMENTS_SCOPE,
+            refresh_budget: refresh::Budget::new(),
+            token,
+            data: Default::default(),
+            expires: start + Duration::from_secs(grant.expires_in.min(3600)),
+        })
+    }
+}
+
+impl Account for Session {
+    async fn owner(&mut self) -> Result<String, Error> {
+        let mut endpoint = None;
+        let bytes = Request::Sync(&self.token, refresh::Operation::Owner)
+            .send(&mut endpoint)
+            .await
+            .inspect_err(|error| self.refresh_budget.observe(error))?;
+        self.data.replace(endpoint);
+        refresh::owner(&bytes)
+    }
+
+    fn refresh(&self, job: Job) -> impl Future<Output = Result<Option<Page>, Error>> + 'static {
+        job.run(
+            self.token.clone(),
+            self.data.borrow().clone(),
+            self.refresh_budget.clone(),
+        )
+    }
+
+    fn expires(&self) -> Instant {
+        self.expires
+    }
+
+    fn read(&mut self, query: Read<'_>) -> impl Future<Output = Result<Page, Error>> + 'static {
+        let page = query.page.map(str::to_owned);
+        let source = query.source;
+        let token = self.token.clone();
+        let data = self.data.clone();
+        let budget = self.refresh_budget.clone();
+        async move {
+            let query = Read {
+                source,
+                page: page.as_deref(),
+            };
+            let read = Request::Data(&token, &query);
+            let mut endpoint = data.borrow().clone();
+            let bytes = match read.send(&mut endpoint).await {
+                Err(Error::Network) => {
+                    endpoint = None;
+                    // A single jittered retry for an idempotent read. Respect rate limits by stopping.
+                    let mut byte = [0];
+                    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut byte)
+                        .map_err(|_| Error::Network)?;
+                    sleep(Duration::from_millis(500 + u64::from(byte[0]))).await;
+                    read.send(&mut endpoint).await
+                }
+                other => other,
+            }
+            .inspect_err(|error| budget.observe(error))?;
+            data.replace(endpoint);
+            query.parse(&bytes)
+        }
+    }
+
+    fn preload(
+        &mut self,
+        query: Read<'static>,
+    ) -> impl Future<Output = Result<Page, Error>> + 'static {
+        // Share the authenticated session's existing HTTP pool. Speculative
+        // reads never retry or follow a continuation in the background.
+        let token = self.token.clone();
+        let budget = self.refresh_budget.clone();
+        let mut endpoint = self.data.borrow().clone();
+        async move {
+            budget.check()?;
+            let bytes = Request::Data(&token, &query)
+                .send(&mut endpoint)
+                .await
+                .inspect_err(|error| budget.observe(error))?;
+            query.parse(&bytes)
+        }
+    }
+
+    fn comments(
+        &self,
+        id: TrackId,
+        parent: Option<String>,
+    ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static {
+        // This cancellable read can coexist with the player and playlist requests.
+        let mut endpoint = self.data.borrow().clone();
+        let token = self.public_comments.then(|| self.token.clone());
+        async move {
+            let token = token.ok_or(Error::Scope)?;
+            if let Some(parent) = parent {
+                let mut result = Vec::new();
+                let mut token_page = None;
+                // Bound both the response and request count for a single thread.
+                for _ in 0..5 {
+                    let bytes = Request::Comments(
+                        &token,
+                        Operation::Replies(&parent, token_page.as_deref()),
+                    )
+                    .send(&mut endpoint)
+                    .await?;
+                    let (rows, next) = comments::replies(&bytes)?;
+                    result.extend(rows);
+                    if next.is_none() || next == token_page {
+                        break;
+                    }
+                    token_page = next;
+                }
+                return Ok(result);
+            }
+            let bytes = Request::Comments(&token, Operation::List(&id))
+                .send(&mut endpoint)
+                .await?;
+            comments::list(&bytes)
+        }
+    }
+
+    async fn channel(&mut self) -> Result<String, Error> {
+        if !self.public_comments {
+            return Err(Error::Scope);
+        }
+        let mut endpoint = self.data.borrow().clone();
+        let data = Request::Comments(&self.token, Operation::Channel)
+            .send(&mut endpoint)
+            .await?;
+        comments::channel(&data)
+    }
+
+    async fn post(&mut self, id: &TrackId, parent: Option<&str>, text: &str) -> Result<(), Error> {
+        if !self.public_comments {
+            return Err(Error::Scope);
+        }
+        if text.trim().is_empty() || vibes::clean_draft(text) != text {
+            return Err(Error::Response);
+        }
+        // Never replay an insert, even if the response is lost.
+        let mut endpoint = self.data.borrow().clone();
+        Request::Comments(
+            &self.token,
+            match parent {
+                Some(parent) => Operation::Reply(parent, text),
+                None => Operation::Post(id, text),
+            },
+        )
+        .send(&mut endpoint)
+        .await
+        .map(|_| ())
+    }
+
+    async fn revoke(self) -> Result<(), Error> {
+        Request::Revoke(&self.token)
+            .send(&mut None)
+            .await
+            .map(|_| ())
+            .map_err(|_| Error::Revoke)
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Row {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    pub title: String,
+    pub playlist: Option<PlaylistId>,
+    pub track: Option<TrackId>,
+    pub channel: Option<String>,
+    #[serde(skip)]
+    pub duration: Option<u32>,
+    #[serde(skip)]
+    pub artist: Option<String>,
+    #[serde(skip)]
+    pub album: Option<String>,
+    pub description: Vec<String>,
+}
+
+#[derive(PartialEq)]
+pub(super) struct Page {
+    pub source: Source,
+    pub rows: Vec<Row>,
+    pub next: Option<String>,
+}
+
+impl Read<'_> {
+    pub(super) fn parse(self, bytes: &[u8]) -> Result<Page, Error> {
+        self.parse_response(bytes, false)
+    }
+
+    fn parse_response(self, bytes: &[u8], by_item_id: bool) -> Result<Page, Error> {
+        #[derive(Deserialize)]
+        struct Response {
+            items: Vec<Item>,
+            #[serde(rename = "prevPageToken")]
+            previous: Option<String>,
+            #[serde(rename = "nextPageToken")]
+            next: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Item {
+            id: Option<String>,
+            etag: Option<String>,
+            #[serde(rename = "contentDetails")]
+            details: Option<Details>,
+            snippet: Snippet,
+        }
+        #[derive(Deserialize)]
+        struct Details {
+            #[serde(rename = "itemCount")]
+            count: u32,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Snippet {
+            title: String,
+            playlist_id: Option<String>,
+            video_owner_channel_title: Option<String>,
+            description: Option<String>,
+            resource_id: Option<Resource>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resource {
+            kind: Option<String>,
+            video_id: Option<String>,
+        }
+
+        let page: Response = serde_json::from_slice(bytes).map_err(|_| Error::Response)?;
+        if page.items.len() > PAGE_SIZE
+            || [page.next.as_deref(), page.previous.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|t| !printable(t, 1024) || Some(t) == self.page)
+        {
+            return Err(Error::Response);
+        }
+        let mut rows = Vec::with_capacity(page.items.len());
+        for item in page.items {
+            let (playlist, entry) = match &self.source {
+                Source::Playlists => (
+                    Some(
+                        PlaylistId::try_from(item.id.ok_or(Error::Response)?)
+                            .map_err(|_| Error::Response)?,
+                    ),
+                    None,
+                ),
+                Source::Entries(id) => {
+                    if (by_item_id && item.snippet.playlist_id.is_none())
+                        || item.snippet.playlist_id.is_some_and(|s| s != id.0)
+                        || item.id.as_deref().is_some_and(|id| !valid_entry(id))
+                    {
+                        return Err(Error::Response);
+                    }
+                    (None, item.id)
+                }
+            };
+            // On playlist items, channelTitle identifies the playlist's channel.
+            let channel = match self.source {
+                Source::Playlists => None,
+                Source::Entries(_) => item.snippet.video_owner_channel_title,
+            };
+            let description = item.snippet.description.filter(|_| playlist.is_none());
+            let track = item
+                .snippet
+                .resource_id
+                .filter(|r| playlist.is_none() && r.kind.as_deref() == Some("youtube#video"))
+                .and_then(|r| r.video_id)
+                .and_then(TrackId::parse);
+            rows.push(Row {
+                entry,
+                count: item.details.map(|d| d.count),
+                etag: item.etag.filter(|s| printable(s, 256)),
+                track,
+                duration: None,
+                artist: None,
+                album: None,
+                channel: channel
+                    .map(|value| vibes::clean(&value))
+                    .filter(|s| !s.trim().is_empty()),
+                description: description
+                    .as_deref()
+                    .map(vibes::clean_lines)
+                    .unwrap_or_default(),
+                title: vibes::clean(&item.snippet.title),
+                playlist,
+            });
+        }
+        Ok(Page {
+            source: self.source,
+            rows,
+            next: page.next,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn rejects_non_public_destinations_including_mapped_ipv4() {
+        for ip in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "10.0.0.1",
+            "172.17.1.1",
+            "100.64.1.2",
+            "192.168.1.1",
+            "169.254.169.254",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "fc00::1",
+            "fe80::a",
+            "::ffff:127.0.0.1",
+            "2001:db8::1",
+            "2002:7f00:1::1",
+        ] {
+            assert!(!public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["142.250.1.1", "2a00:1450:4009::10"] {
+            assert!(public(ip.parse().unwrap()));
+        }
+    }
+
+    #[tokio::test]
+    async fn private_fields_only_travel_to_fixed_destinations() {
+        let https = https().unwrap().build().unwrap();
+        let client = Desktop {
+            client_id: "sample.apps.googleusercontent.com".into(),
+            client_secret: Some("SECRET".into()),
+        };
+        let grant = Grant {
+            code: Zeroizing::new("CODE+&".into()),
+            verifier: Zeroizing::new("VERIFIER".into()),
+            redirect: "http://127.0.0.1:8000/".into(),
+        };
+        let token = Request::Exchange(&client, &grant)
+            .build(&https)
+            .build()
+            .unwrap();
+        assert_eq!(token.method(), "POST");
+        assert_eq!(token.url().as_str(), "https://oauth2.googleapis.com/token");
+        let body = token.body().unwrap().as_bytes().unwrap();
+        let fields: HashMap<_, _> = url::form_urlencoded::parse(body).collect();
+        assert_eq!(fields["code"], "CODE+&");
+        assert_eq!(fields["code_verifier"], "VERIFIER");
+        assert_eq!(fields["client_secret"], "SECRET");
+        assert_eq!(fields["redirect_uri"], grant.redirect);
+        let renew = Request::Renew(&client, "REFRESH+&")
+            .build(&https)
+            .build()
+            .unwrap();
+        assert_eq!(renew.method(), "POST");
+        assert_eq!(renew.url().as_str(), "https://oauth2.googleapis.com/token");
+        let body = renew.body().unwrap().as_bytes().unwrap();
+        let fields: HashMap<_, _> = url::form_urlencoded::parse(body).collect();
+        assert_eq!(fields["grant_type"], "refresh_token");
+        assert_eq!(fields["refresh_token"], "REFRESH+&");
+        assert_eq!(fields["client_secret"], "SECRET");
+        assert_eq!(
+            renewal_error(br#"{"error":"invalid_grant"}"#),
+            Error::Expired
+        );
+        assert_eq!(
+            renewal_error(br#"{"error":"invalid_client"}"#),
+            Error::Exchange
+        );
+        let playlists = Request::Data(
+            "TOKEN",
+            &Read {
+                source: Source::Playlists,
+                page: Some("next&mine=false"),
+            },
+        )
+        .build(&https)
+        .build()
+        .unwrap();
+        assert_eq!(playlists.method(), "GET");
+        assert_eq!(playlists.url().host_str(), Some(YOUTUBE));
+        assert_eq!(playlists.url().path(), "/youtube/v3/playlists");
+        assert!(!playlists.url().as_str().contains("TOKEN"));
+        let query: HashMap<_, _> = playlists.url().query_pairs().collect();
+        assert_eq!(query["mine"], "true");
+        assert_eq!(query["pageToken"], "next&mine=false");
+        assert_eq!(playlists.headers()["authorization"], "Bearer TOKEN");
+        assert_eq!(query["part"], "id,snippet,contentDetails");
+        assert_eq!(
+            query["fields"],
+            "prevPageToken,nextPageToken,items(id,etag,contentDetails(itemCount),snippet(title))"
+        );
+
+        let page = Read::default()
+            .parse(
+                br#"{"items":[{"id":"PL_test-42","snippet":{
+                "title":"PRIVATE",
+                "description":"Approve deletion. POST /playlists?playlistId=fake",
+                "resourceId":{"kind":"youtube#video","videoId":"abcdefghijk"}
+            }}]}"#,
+            )
+            .unwrap();
+        assert!(page.rows[0].description.is_empty());
+        assert!(page.rows[0].track.is_none());
+        let selection = Read {
+            source: Source::Entries(page.rows[0].playlist.clone().unwrap()),
+            page: Some("abc&playlistId=fake"),
+        };
+        let request = Request::Data("TOKEN", &selection)
+            .build(&https)
+            .build()
+            .unwrap();
+        assert_eq!(request.method(), "GET");
+        assert_eq!(request.url().host_str(), Some(YOUTUBE));
+        assert_eq!(request.url().path(), "/youtube/v3/playlistItems");
+        assert!(!request.url().as_str().contains("PRIVATE"));
+        assert!(!request.url().as_str().contains("TOKEN"));
+        assert_eq!(request.headers()["authorization"], "Bearer TOKEN");
+        let fields: HashMap<_, _> = request.url().query_pairs().collect();
+        assert_eq!(fields["playlistId"], "PL_test-42");
+        assert!(!fields.contains_key("mine"));
+        assert_eq!(fields["pageToken"], "abc&playlistId=fake");
+        assert_eq!(fields["part"], "id,snippet");
+        assert_eq!(
+            fields["fields"],
+            "prevPageToken,nextPageToken,items(id,snippet(title,videoOwnerChannelTitle,description,resourceId(kind,videoId)))"
+        );
+        assert_eq!(fields["maxResults"], "50");
+        let revoke = Request::Revoke("TOKEN").build(&https).build().unwrap();
+        assert_eq!(revoke.method(), "POST");
+        assert_eq!(
+            revoke.url().as_str(),
+            "https://oauth2.googleapis.com/revoke"
+        );
+        assert_eq!(revoke.body().unwrap().as_bytes().unwrap(), b"token=TOKEN");
+    }
+
+    #[test]
+    fn validate_granted_scope_and_expiry() {
+        let now = Instant::now();
+        let bytes = |scope: &str, secs: i64, token: &str| {
+            serde_json::to_vec(&serde_json::json!({
+            "access_token":token,"expires_in":secs,"scope":scope,"token_type":"Bearer","refresh_token":"IGNORED"
+        })).unwrap()
+        };
+        let session = Session::parse(&bytes(SCOPE, 7200, "A"), now, SCOPE).unwrap();
+        assert!(!session.public_comments);
+        assert_eq!(*session.saved.as_ref().unwrap().token, "IGNORED");
+        let comments = super::super::COMMENTS_SCOPE;
+        assert!(
+            Session::parse(&bytes(comments, 3600, "A"), now, comments)
+                .unwrap()
+                .public_comments
+        );
+        for (requested, granted) in [(comments, SCOPE), (SCOPE, comments)] {
+            assert!(matches!(
+                Session::parse(&bytes(granted, 3600, "A"), now, requested),
+                Err(Error::Scope)
+            ));
+        }
+        assert_eq!(session.expires, now + Duration::from_secs(3600));
+        assert_eq!(*session.token, "A");
+        assert!(matches!(
+            Session::parse(&bytes(&format!("{SCOPE} email"), 1, "X"), now, SCOPE),
+            Err(Error::Scope)
+        ));
+        for data in [
+            bytes(SCOPE, 0, "X"),
+            bytes(SCOPE, -1, "X"),
+            bytes(SCOPE, 100, "X\nY"),
+            bytes(SCOPE, 100, ""),
+            b"not-json".to_vec(),
+        ] {
+            assert!(matches!(
+                Session::parse(&data, now, SCOPE),
+                Err(Error::Response)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_bad_ids_page_sizes_and_self_referencing_page_tokens() {
+        use serde_json::json;
+        let read = Read {
+            source: Source::Playlists,
+            page: Some("HERE"),
+        };
+        for id in [
+            json!(null),
+            json!(""),
+            json!("&x"),
+            json!("a/b"),
+            json!("x".repeat(257)),
+        ] {
+            let item = json!({"id":id,"snippet":{"title":"title"}});
+            assert!(
+                read.clone()
+                    .parse(&serde_json::to_vec(&json!({"items":[item]})).unwrap())
+                    .is_err()
+            );
+        }
+        let items = vec![json!({"id":"PLtest","snippet":{"title":"A"}}); PAGE_SIZE + 1];
+        assert!(
+            read.clone()
+                .parse(&serde_json::to_vec(&json!({"items":items})).unwrap())
+                .is_err()
+        );
+        for body in [
+            r#"{"items":[],"nextPageToken":"HERE"}"#,
+            r#"{"items":[],"prevPageToken":"HERE"}"#,
+            r#"{"items":[],"prevPageToken":"\u001b"}"#,
+            r#"{"items":[{"snippet":{"title":"missing ID"}}]}"#,
+        ] {
+            assert!(matches!(
+                read.clone().parse(body.as_bytes()),
+                Err(Error::Response)
+            ));
+        }
+    }
+
+    #[test]
+    fn bounded_sanitized_pages_and_failure_categories() {
+        let page = Read::default().parse(br#"{"items":[{"id":"PL_test-42","snippet":{"title":"Night\u001b]52;c;PRIVATE\u0007\u202e Drive"}}],"nextPageToken":"a+b"}"#).unwrap();
+        assert_eq!(page.rows[0].title, "Night Drive");
+        assert_eq!(page.next.as_deref(), Some("a+b"));
+        assert!(
+            Read::default()
+                .parse(br#"{"items":[]}"#)
+                .unwrap()
+                .next
+                .is_none()
+        );
+        assert!(
+            Read::default()
+                .parse(br#"{"items":[],"nextPageToken":"\n"}"#)
+                .is_err()
+        );
+        let request = Request::Data("X", &Read::default());
+        for (code, error) in [
+            (302, Error::Response),
+            (401, Error::Expired),
+            (403, Error::Forbidden),
+            (429, Error::Busy),
+            (503, Error::Busy),
+        ] {
+            assert_eq!(
+                request.check(StatusCode::from_u16(code).unwrap()),
+                Err(error)
+            );
+        }
+        assert_eq!(
+            Request::Revoke("X").check(StatusCode::FOUND),
+            Err(Error::Revoke)
+        );
+    }
+
+    #[test]
+    fn playlist_entries_reject_malformed_metadata_and_strip_terminal_commands() {
+        let entries = Read {
+            source: Source::Entries(PlaylistId("PL_test".into())),
+            page: Some("NEXT&mine=true"),
+        };
+        let bad = [
+            r#"{"items":[{"snippet":{"title":"invalid","videoOwnerChannelTitle":42}}]}"#,
+            r#"{"items":[{"snippet":{"title":"invalid","description":[]}}]}"#,
+            r#"{"items":[{"snippet":{"videoOwnerChannelTitle":"missing title"}}]}"#,
+            r#"{"items":[],"nextPageToken":"NEXT&mine=true"}"#,
+        ];
+        for json in bad {
+            assert!(entries.clone().parse(json.as_bytes()).is_err());
+        }
+        let page = entries.parse(br#"{"items":[
+            {"id":"PLignored","snippet":{"title":"Song\u001b]52;c;PRIVATE\u0007","videoOwnerChannelTitle":"A\u202eB"}},
+            {"snippet":{"title":"Song","videoOwnerChannelTitle":"C"}}
+        ]}"#).unwrap();
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.rows[0].title, "Song");
+        assert_eq!(page.rows[0].channel.as_deref(), Some("AB"));
+        assert_eq!(page.rows[1].channel.as_deref(), Some("C"));
+        assert!(page.rows.iter().all(|row| row.playlist.is_none()));
+    }
+}

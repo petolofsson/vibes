@@ -1,0 +1,32 @@
+# Vibes Ambre
+[colors.primary]
+background = "#231A15"
+foreground = "#DFD2C5"
+
+[colors.cursor]
+cursor = "#D48A5C"
+text = "#231A15"
+
+[colors.selection]
+background = "#523A2B"
+text = "#EBE0D5"
+
+[colors.normal]
+black = "#2D221B"
+red = "#CC6E62"
+green = "#96A879"
+yellow = "#D6B06B"
+blue = "#8296AB"
+magenta = "#BA828F"
+cyan = "#78A1A3"
+white = "#D1C3B6"
+
+[colors.bright]
+black = "#705E52"
+red = "#DE8478"
+green = "#ABBD8F"
+yellow = "#E6C483"
+blue = "#98ACC2"
+magenta = "#CE98A5"
+cyan = "#8FB7B9"
+white = "#EBE0D5"

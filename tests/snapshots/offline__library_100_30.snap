@@ -1,0 +1,33 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, true)"
+---
+
+  vibes  < Night Lines / Library                             Playlists  Browse  Info  OFFLINE DEMO
+
+ +- > LIBRARY - 01 / 37 ----------------------------------+---------------------------------------+
+ |  Saved music and artists                               |                                       |
+ |  ----------------------------------------------------  |  Lyrics | Comments | Related | Queue  |
+ | >   01  Night Lines          North Ferry        Album  |                                       |
+ |     02  海辺の駅 🚉          灯台               03:31  |  Window Seat               Follow on  |
+ |     03  Café sur la mer      Éloïse             03:32  |  -----------------------------------  |
+ |     04  موج البحر            سلمى               03:33  |                                       |
+ |     05  Signals 👩‍🚀           Luna               03:34  |  00:32  A town slips by              ||
+ |     06  We took the last tr~ Unknown artist     03:35  >  01:04  Green lights on the river    #|
+ |     07  Field recording      Test signal        03:36  |  01:11  Hands on the rail            #|
+ |     08  Untitled             North Ferry        03:37  |                                      #|
+ |     09  North Ferry          Artist                    | >01:17  Count every window           #|
+ |     10  Juniper              Artist                    |                                      #|
+ |     11  Evening Maps         Artist                    |  01:23  Watch the light turn pale    #|
+ |     12  The Current          Artist                    |  01:38  Wheels on the wire           ||
+ |     13  Southbank            Artist                    |  02:05  A bell in the rain           ||
+ |     14  Sleepers             North Ferry        02:17  |  02:38  Hold the door open           ||
+ +------------------------------------------------------------------------------------------------+
+
+ +------------------------------------------------------------------------------------------------+
+ |   01:18  =======================|---------------------------------------------------- -03:00   |
+ |                                                                                                |
+ |   <    II     >                  Window Seat  /  North Ferry                 ######----  64%   |
+ +------------------------------------------------------------------------------------------------+
+
+  WASD nav   Enter open   / filter   Alt+A add   B browse   S-L lyrics   Z queue  ? help   ^C quit

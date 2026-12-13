@@ -1,0 +1,199 @@
+# Phase 6 review · 2026-12-13
+
+The Linux development and container checks passed after the fixes below. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
+
+## Phase 6.1 checkpoint
+
+Follow the [two-launch test](../handoff.md#run-the-test) for the current player. The [roadmap](../ROADMAP.md) records the most recent Linux checks and remaining platform work. The results below describe earlier builds. The signed-in header now keeps Playlists and Search songs visible. Browse and Info use the edge arrows.
+
+## Interrupted audio
+
+The owner reported “Audio redirect refused” during playback. A loopback 302 reproduced the terminal error. Standard redirect responses now discard the link and use the existing one fresh lookup for the original track ID. The test checks that the redirect destination receives no connection, that a 307 during a resumed read appends no body bytes and that a second failure exhausts the budget. The provider may return another unusable link. No live redirect chain was inspected.
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy for both feature sets, 187 default and 182 minimal tests including ignored cases, the release build and the input, login and silent playback PTY checks. No live service, account or audio output was used.
+
+The [HTTP fixtures](../src/youtube/direct/transfer/tests.rs) cut a ten-byte response after four bytes. The next request started at offset four with the original validator and the same pipe delivered the ten bytes exactly once. A second fixture crossed 10 MiB on one persistent connection and ended with the expected five bytes. Fault cases covered overlapping ranges, a changed validator, an ignored range, another disconnect, expired links and rate limits. The [mpv tests](../src/youtube/direct.rs) simulated link failure during generated WebM/Opus and fragmented MP4/AAC playback. Both fresh decoders reached the previous elapsed second and applied a pause sent during recovery. The existing long seek and rewind cases also passed.
+
+With permission run `./target/release/vibes login --authorized-audio` in Rune. Play several tracks, including one long enough for more than one request. Check a pause and resume, a skip and a seek. If playback stops, note the elapsed time, the short error and whether the library remains visible. Keep links and account data private. Live server range behavior, the original trigger and audible continuity remain unverified.
+
+## Stream seeking
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy for both feature sets, 179 default and 174 minimal tests including ignored cases, the release build and the input and silent playback PTY checks. The [input test](../tests/input.rs) dragged a paused track through several positions, committed once at 3:08 and rejected a stale update. Terminal mouse input passed at 80×24 and 120×35. Local playback still passed seeking and resizing down to 1×1.
+
+The [stream test](../src/youtube/direct.rs) used four-minute WebM/Opus and fragmented MP4/AAC tones with the real mpv null output. The writer stalled during a jump to 3:10. Changing the destination to 2:34 and pausing before resuming the writer reached the new target paused. A jump to 3:32, a short rewind to 3:23, a rewind to 0:12 and a jump to 3:59 all reached their requested seconds. Each format needed one new pipe for 0:12. The test used no account or live media.
+
+For the live check, run `./target/release/vibes login --authorized-audio`. Choose a long track with a known duration. Drag from the start to near the end, pause, click near the start and press Space. Verify sound resumes at the selected point. Check a second drag while the first jump loads. The [audio decision](decisions/0002-audio.md#phase-6--seeking-streamed-audio--2026-12-13) explains the time and bandwidth costs.
+
+## Manual mix refresh
+
+The 2026-12-13 Linux checks passed formatting, strict Clippy for both feature sets, 175 default and 170 minimal tests including ignored cases, and the release build. The mouse and keyboard PTY checks passed at 80×24 and 120×35. The sandbox prevented the login fixture from showing a loopback link. The fixture passed on the host. The catalog helper passed with simulated HTTP responses. No live account or media was used.
+
+The [library tests](../src/youtube/library.rs) advance the clock 30 minutes and vary the selected song. All three sections reuse their latest manual pages. A queue continuation cannot replace Radio. The [session test](../src/youtube/session.rs) checks that reopening Radio starts no helper work, a duplicate refresh shares work, and empty or failed responses preserve the old page and playback. The [input checks](../tests/input.rs) cover the default and remapped shortcut, source song selection, Back and the button from 40×10 through 120×35.
+
+For a live check, run `./target/release/vibes login --authorized-audio` with permission. Select a song, open each section and switch between them during playback. Revisit Radio from Playlists and confirm that it opens immediately. Select another song in a playlist, open Radio and press `Alt+R`. Confirm that the new song appears in the station title and playback continues. Check that Esc cancels an in-flight refresh and sign-out discards the lists.
+
+## Responsive playlists and playback
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy for both feature sets, 170 default and 165 minimal tests including ignored cases, debug and release builds, the input, login and silent mpv playback checks, and simulated catalog HTTP requests. See the [Cargo commands](#music-catalog-and-public-comments). No live service or account was used.
+
+The [session tests](../src/youtube/session.rs) delayed a second playlist batch by one simulated second. With Enter pressed after 20 ms, the first song reached the fake player in under 100 ms of simulated time. This checks ordering and responsiveness while a request is pending. It does not measure time to audible playback. The tests also cover delayed continuation after natural completion, failure, filtering late rows, duplicate opens, cancellation and keeping incomplete lists off disk. The [stream tests](../src/youtube/direct/streams.rs) cover link expiry, handoff and failed preparation with synthetic input.
+
+Five local runs of the pinned yt-dlp 2026.12.06 version probe took 154, 122, 123, 124 and 124 ms, with a median of 124 ms. The player now reuses a successful check for the same executable during a login. The [provider decision](decisions/0003-providers.md#phase-6--responsive-playlists-and-playback--2026-12-13) records how ytm-player handles windows and playback.
+
+For an authorized live check in Rune, run `./target/release/vibes login --authorized-audio`. Open a long uncached playlist, play the first song while the rest load, filter and switch views, then skip ahead once and go back. Compare the first play, sequential advance, a distant jump and a repeat. Check that the selected row stays put and a cancelled catalog search never replaces the current window. Repeat with `--no-cache` to bypass saved playlists without deleting them. Initial channel verification, a cold playlist collection, the first audio lookup and buffering can still take time. Measure audible latency and request volume before drawing conclusions about provider performance.
+
+## Returning to playlists and automatic radio
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy for both feature sets, 163 default and 158 minimal tests including ignored cases, debug and release builds, and the input, login and silent mpv playback checks. See the [Cargo commands](#music-catalog-and-public-comments). Release help lists `login --no-cache` and `cache clear`.
+
+The [session tests](../src/youtube/session.rs) verify that reopening a saved playlist during the cooldown uses no playlist reads or preloads after channel verification. A simulated update preserves the selection and playing queue. The [refresh tests](../src/youtube/api/refresh.rs) cover reordered entries, removals, repeated songs, missing details and request limits. The [cache tests](../src/youtube/cache.rs) cover account switches, expiry, corrupt files, unsafe links, deletion and reopening while a helper still holds a duplicate directory descriptor. Running the two test configurations together exposed the last case. Both suites passed together after explicit lock release.
+
+The [radio tests](../src/youtube/session/radio.rs) cover early and late results, duplicate suppression, repeat, stopping, changes to the queue and failures. The installed catalog client passed `~/.local/share/uv/tools/ytm-player/bin/python -B tools/check_catalog.py` with simulated HTTP replies. Two seeds made two initial requests and followed no extra pages.
+
+No live account or streams were used. In Rune, run `./target/release/vibes login --authorized-audio`, open a long playlist, quit normally and sign in again within five minutes. Check the return speed and selection while updates arrive. With repeat off and the catalog helper installed, play the last two songs and listen for the transition into radio. Measure live request volume and the pause between tracks. Revision 17 still resolved each new stream on demand.
+
+## Playlist startup and caching
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy, 149 default and 144 minimal tests including ignored cases, debug and release builds and the input and sign-in PTY checks. See the [commands below](#music-catalog-and-public-comments).
+
+The [session tests](../src/youtube/session.rs) use a simulated clock and synthetic accounts to cover the first screen, fast navigation, cancelling slow requests, the 16-request limit, a completed or in-flight preload, opening a second batch, Back, quota errors and expiry. The [library tests](../src/youtube/library.rs) check catalog expiry without losing previously queued track IDs. The 80×24 test screen showed Playlists selected, the first playlist highlighted and remapped open and filter hints. Both consent flows displayed the initial read and preload notice. PTY input passed at 80×24 and 120×35 with and without mouse support.
+
+No live account or media was used. In Rune, check a long playlist on the authorized account, return with Backspace, reopen it and confirm the selection and perceived delay. Live latency and quota consumption remain unmeasured.
+
+## WASD and playback controls
+
+On 2026-12-13 the Linux host passed formatting, strict Clippy, 143 default and 138 minimal tests including ignored cases, and debug and release builds using the Cargo commands below. The [input tests](../tests/input.rs) cover pane navigation, blank and reassigned keys in Help, and cancelling a drag on resize or track change. The [comment tests](../src/youtube/session.rs) verify that an unassigned Write comment key still requires deliberate confirmation before posting to a simulated account.
+
+```sh
+python3 -B tools/check_input.py
+python3 -B tools/check_playback.py
+(cd assets/fonts && sha256sum --check SHA256SUMS)
+```
+
+Input passed at 80×24 and 120×35 with mouse reporting enabled and disabled. The silent mpv check dragged a paused local track to 24 seconds, then verified 19, 14 and 19 seconds after two rewinds and one forward seek. This covers a case where mpv reported 23.854 seconds for a requested 24, causing repeated rewinds to drift. All font checksums passed.
+
+In the regular [bundled fonts](../assets/fonts/README.md), the vertical centers of the line and dot match in Vibes Mono and differ by 2.5 units per 1,000 in VibesMono Nerd Font. Terminal rendering still needs a visual check in Rune. No live sign-in, stream or public post was tested. The [stream seeking update](#stream-seeking) supersedes the earlier limit on seeking past the buffer.
+
+## Music catalog and public comments
+
+On 2026-12-13 the Linux development host passed 138 default and 133 minimal tests including ignored cases. The [input checks](../tests/input.rs) cover search submission and cancellation, local filtering, changing songs, and opening playlist destinations from catalog results. The [session checks](../src/youtube/session.rs) verify that composing a comment and pressing Enter only opens a review. Esc cancels and a separate confirmation sends one request to a fake account.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --offline --workspace --quiet --no-fail-fast -- --include-ignored
+cargo test --locked --offline --workspace --quiet --no-fail-fast --no-default-features -- --include-ignored
+cargo build --locked --offline
+cargo build --locked --offline --release
+python3 -B tools/check_input.py
+python3 -B tools/check_login.py
+env -i HOME=/nonexistent PATH=/usr/bin "$HOME/.local/share/uv/tools/ytm-player/bin/python" -I -B tools/check_catalog.py
+```
+
+Input PTYs passed at 80×24 and 120×35 with and without mouse support. Login PTYs exercised both consent flows with local fixtures. The [catalog check](../tools/check_catalog.py) ran with `ytmusicapi==1.12.4`, synthetic music results and simulated HTTP responses. The last command uses the optional environment already installed on this host. See [catalog setup](authentication.md#youtube-music-catalog) for the dedicated environment.
+
+Live service results and public posting remain unverified. For an authorized check, follow the [sign-in instructions](authentication.md#public-comments), open Top Picks from Browse, search for a song outside the library, then try song-based Top Picks, Radio and Discovery. Check playback and switch songs in Comments to confirm that the thread follows playback. Open a thread, scroll through replies, choose Reply, check the channel and cancel with Esc. Submit publishes immediately.
+
+## Themes and shortcuts
+
+- Compared the [six palettes](previews/collection.png) with the supplied collection. All ten UI roles and all 22 terminal values per theme matched. Checked both formats on disk, including all 16 ANSI slots. Setup installed 12 files in the user config root. The owner requested removal of the earlier lowercase preset. The four saved Rune references now point to Vibes Rosé.
+- [CLI tests](../tests/cli.rs) cover read-only checks, initial setup, repeated installation, keeping edits and refusing a redirected directory. [Player tests](../tests/input.rs) verify session preview and cancellation, the 80×24 signed-in picker with defaults and remapping, rendering without color, left-hand movement, `v` sorting and an unbound `t`. The [shortcut bar](previews/rose-app.png) and [Help](previews/rose-help.png) show the same keys.
+- `cargo fmt --all -- --check` passed. Strict all-target Clippy passed with all features and with no default features. `cargo test --locked --offline --workspace -- --include-ignored` passed 130 tests with the default build and 125 with `--no-default-features`. Rebuilt debug and release binaries. Input PTY passed at both sizes with the mouse enabled and disabled. A release PTY run using the owner’s TOML verified the sort and theme hints, lowercase `t`, `v`, Shift+T, preview, Enter and confirmed quit.
+- The collection also passed the private install and tmux journeys, simulated login, the standalone Spotify PTY and silent playback in all four formats before the last shortcut swap. The Linux checks used local fixtures. Native app rendering, live stream renewal and audible desktop playback remain open. Adding to a playlist changes only the session copy.
+
+## Signed-in player
+
+The [account loop](../src/youtube/session/player.rs) now drives the main player. The image matrix and measurements below describe the preceding Linux review. The integration rerun used the Linux development host only.
+
+- After the continuous list and Rose changes, formatting and strict Clippy passed for minimal and all features. Offline tests including ignored cases passed with 119 minimal, 124 default and 124 with all features. The default development and release binaries were rebuilt.
+- [Long list and layout tests](../tests/input.rs) exercised 121 rows, the end of the scrollbar, filtering, local lyrics, private notes and session mixes. Provider fixtures covered a later batch, reopening from cache, retry, cancellation and repeated continuation tokens. A PTY checked that `theme = "rose"` selected the warm base, panel and selection backgrounds and that the old `--theme terminal` restored ANSI rendering. Use `follow_terminal = true` in the current build. [Wide](previews/rose-signed.png) and [compact](previews/rose-signed-80.png) examples use synthetic data.
+- [Simulated accounts and playback](../src/youtube/session.rs) checked explicit loading, playback mode selection, duplicate titles, missing IDs, queue navigation, failure and natural completion, consent and expiry. [Input tests](../tests/input.rs) checked the picker, scrolling, double-click, the volume wheel, preserving an edited queue, local filtering, sorting, history and resize.
+- Login PTY, mouse on/off at 80×24 and 120×35 and silent playback with `--formats` passed. The previous run also covered a private install and tmux. The default executable is at `target/release/vibes`.
+- `./target/release/vibes login --authorized-audio --check --json` passed on the host with network skipped. This checks local registration structure and executable paths only.
+
+**Live check still open.** Use [the sign-in guide](authentication.md) with an authorized account. Open Playlists, filter for a familiar long playlist and choose a known song beyond row 50 using the wheel or keys. Check Rose in the actual terminal. Verify the destination or audible in-app output, the selected track, pause and resume, volume and the return to the playlist selection. Quit and verify that in-app audio stops.
+
+## Linux images
+
+An executable built on CachyOS required GLIBC_2.39 and failed to launch on Ubuntu 22.04. Stock Ubuntu and Debian images also lacked `libdbus-1.so.3`, so even the demo failed before startup. Build on the target distribution or against the oldest supported glibc. Disabling D-Bus alone does not solve glibc compatibility.
+
+I built both test executables on Ubuntu 22.04 amd64 with Rust 1.96.0 and a read-only source tree containing the locked, locally vendored crates. The build ran as an unprivileged user. The minimal build used `build-essential`, then the desktop build added `pkg-config` and `libdbus-1-dev`. The highest GLIBC version in both binaries was 2.34.
+
+| Official image | Observed glibc | Minimal, no extra packages | Desktop, runtime package version |
+|---|---:|---|---|
+| [`debian:13-slim`](https://github.com/docker-library/official-images/blob/master/library/debian) | 2.41 | Pass | Pass · `libdbus-1-3` 1.16.6-0+deb13u1 |
+| [`ubuntu:22.04`](https://github.com/docker-library/official-images/blob/master/library/ubuntu) · 22.04.5 | 2.35 | Pass | Pass · `libdbus-1-3` 1.12.20-2ubuntu4.3 |
+| `ubuntu:24.04` · 24.04.5 | 2.39 | Pass | Pass · `libdbus-1-3` 1.14.10-4ubuntu4.2 |
+| `ubuntu:26.04` · 26.04.1 | 2.43 | Pass | Pass · `libdbus-1-3` 1.16.2-2ubuntu4.1 |
+| [`archlinux:base`](https://github.com/docker-library/official-images/blob/master/library/archlinux) | 2.44 | Pass | Pass · `dbus` 1.16.4-1 already installed |
+
+[The image check](../tools/check_images.sh) mounts one executable read-only per disposable container. Each runs `doctor`, `setup`, `config init`, `config check` and a demo search as UID 65534. Minimal and Arch runs disable networking. Desktop Debian and Ubuntu runs use apt for the runtime dependency before dropping privileges. No host configuration or accounts are mounted. These checks cover CLI compatibility only.
+
+| Ubuntu 22.04 test artifact | Bytes | SHA-256 |
+|---|---:|---|
+| Minimal | 5,163,008 | `beefbb036447567efa04615e09e7cecb501937cc3a6e54c18525a49ee912b372` |
+| Desktop | 5,635,968 | `d47ebc484ea0968d3e5c01d5a8f631bf1555510a70f2bef910c02357ccf0031d` |
+
+## Host checks
+
+CachyOS x86_64, kernel 7.3.7-2-cachyos, glibc 2.44, Ryzen 7 9800X3D, Rust 1.96.0, libdbus 1.16.6, mpv 0.42.0, FFmpeg 9.1 and tmux 3.8a. These [host measurements](performance.md#results) use different binaries from the Ubuntu builds.
+
+| Area | Observed result |
+|---|---|
+| Build and tests | Formatting, strict Clippy for both feature sets and all release builds passed. 111 tests passed for minimal and 116 each for default and all features, including host tests. Default and all features produced identical player binaries. |
+| Install and recovery | [Private Cargo install](../tools/check_review.py) into a temporary prefix. Confirmed explicit config creation, private permissions, overwrite refusal, invalid schema redaction and recovery. Reinstalling the desktop build over minimal and uninstalling preserved the original settings. |
+| Keyboard and accessibility | With `NO_COLOR=1 --plain --no-mouse`, private tmux sessions at 80×24 and 120×35 completed search, paging, filter, album selection, marking, queue confirmation, queue order, lyrics and Back/Forward. A search draft survived resizing through 160×50, 120×35, 100×30, 80×24, 60×15 and 1×1. Both sessions exited cleanly. [Input checks](../tools/check_input.py) also passed with mouse capture enabled and disabled. |
+| Sign-in | [Synthetic loopback](../tools/check_login.py) covered both desktop and manual link notices, remapping, denial, interruption and cleanup. Plain sign-in now uses ASCII borders. The [standalone Spotify check](../tools/check_spotify.py) also passed offline. No live account or external sign-in. |
+| Faults and audio | [Silent playback](../tools/check_playback.py) passed on both builds with generated WAV, FLAC, Ogg and MP3. Covered bad paths, symlinks, playlist rejection, file removal, stopped or killed children, bounded restart, retry, pause during recovery, two sessions, lyrics, resize, background exit and parent death. Private D-Bus tests ran in desktop builds. |
+| Security | [Threat review](threat-model.md#phase-6-review) covered hidden metadata, forged instructions, volume reports, configuration and closed pipes. Cargo audit found no vulnerabilities in 245 dependencies against 1,641 advisories. Offline deny passed with duplicate warnings for base64, syn and windows-sys. Machete reported no unused dependencies. |
+
+## Repeat the checks
+
+Use the checkout root and cached dependencies. Host tests require a private loopback listener, PTYs, procfs, tmux, a private D-Bus daemon and the [approved decoder](dependencies.md#phase-2-local-audio--2026-12-12). The format test uses FFmpeg. These commands leave the desktop build at `target/release/vibes`.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --frozen --workspace --all-targets --all-features -- -D warnings
+cargo clippy --frozen --workspace --all-targets --no-default-features -- -D warnings
+cargo test --frozen --workspace --no-default-features -- --include-ignored
+cargo test --frozen --workspace -- --include-ignored
+cargo test --frozen --workspace --all-features -- --include-ignored
+cargo build --frozen --release --no-default-features
+python3 -B tools/check_login.py --manual-link --binary target/release/vibes
+python3 -B tools/baseline.py --output target/phase6-minimal-demo.json
+python3 -B tools/check_playback.py --formats --measure target/phase6-minimal-audio.json
+cargo build --frozen --release --all-features
+cargo build --frozen --release
+cargo build --frozen --release --example spotify
+python3 -B tools/check_input.py
+python3 -B tools/check_login.py
+python3 -B tools/check_spotify.py
+python3 -B tools/check_review.py
+python3 -B tools/baseline.py --output target/phase6-demo.json
+python3 -B tools/check_playback.py --formats --measure target/phase6-audio.json
+cargo audit
+cargo deny --offline check
+cargo machete
+```
+
+For the optional image matrix, cache the five amd64 images above. On a clean Ubuntu 22.04 builder with the Rust toolchain, locked sources and dependencies available, save both artifacts separately.
+
+```sh
+mkdir -p target/phase6/out
+cargo build --frozen --release --bin vibes --no-default-features
+cp target/release/vibes target/phase6/out/minimal
+# Install pkg-config and libdbus-1-dev on the builder before this step.
+cargo build --frozen --release --bin vibes
+cp target/release/vibes target/phase6/out/vibes
+```
+
+On the Docker host with the two artifacts, run `bash tools/check_images.sh target/phase6/out/minimal target/phase6/out/vibes`. The script never pulls images. Record the observed package versions again because tags and repositories change.
+
+## Remaining evidence
+
+1. On real Linux desktops, check audible playback, device changes, sleep and resume, media keys, portal handoff, background control, terminal recovery and SSH. Test the native package lifecycle on each target. Run separate macOS arm64 and Intel checks when the native audio path is ready.
+2. Verify keyboard usability with assistive technology and inspect contrast with real user palettes. The plain-mode terminal and resize checks cover only part of accessibility.
+3. Finish controlled cold launches, repeated five-minute measurements, large libraries and the soak in the [performance protocol](performance.md#experimental-design). Exercise recovery from storage failures when durable state exists.
+4. Keep [live provider gates](feasibility.md#capability-gates) open. Validate only authorized services, including real disconnect, renewal and resume. The separate Spotify experiment still awaits its tester.
+
+Continue Phase 6 with the owner. Phase 7 and publication require separate decisions.

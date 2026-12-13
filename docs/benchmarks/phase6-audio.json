@@ -1,0 +1,103 @@
+{
+  "binary_sha256": "e8b9d14e5f1d8ac9411655f2902f1a8a06be45c5df6b68e4104a923fc01fc04b",
+  "binary_bytes": 5659944,
+  "mpv_sha256": "6232f09f53efedf6180c88c3644066726677e95612c31b751508e6ddb8aac8b1",
+  "audio": "null",
+  "wav_bytes": 5760044,
+  "paused": {
+    "before": {
+      "core": {
+        "cpu_ns": 1689414,
+        "rss_kib": 6320,
+        "peak_rss_kib": 6320,
+        "pss_kib": 3628,
+        "threads": 2,
+        "fds": 15
+      },
+      "mpv": {
+        "cpu_ns": 35667745,
+        "rss_kib": 61332,
+        "peak_rss_kib": 61332,
+        "pss_kib": 40467,
+        "threads": 7,
+        "fds": 8
+      }
+    },
+    "after": {
+      "core": {
+        "cpu_ns": 1689414,
+        "rss_kib": 6320,
+        "peak_rss_kib": 6320,
+        "pss_kib": 3628,
+        "threads": 2,
+        "fds": 15
+      },
+      "mpv": {
+        "cpu_ns": 36018484,
+        "rss_kib": 61332,
+        "peak_rss_kib": 61332,
+        "pss_kib": 40432,
+        "threads": 7,
+        "fds": 8
+      }
+    },
+    "wall_ns": 30029891771,
+    "frames": 0,
+    "tty_bytes": 0,
+    "cpu_one_core_pct": {
+      "core": 0.0,
+      "mpv": 0.0011679662473466194
+    },
+    "total_cpu_pct": 0.0011679662473466194,
+    "summed_rss_kib": 67652,
+    "total_pss_kib": 44060
+  },
+  "playing": {
+    "before": {
+      "core": {
+        "cpu_ns": 10008567,
+        "rss_kib": 6320,
+        "peak_rss_kib": 6320,
+        "pss_kib": 3628,
+        "threads": 2,
+        "fds": 15
+      },
+      "mpv": {
+        "cpu_ns": 69341961,
+        "rss_kib": 61344,
+        "peak_rss_kib": 61344,
+        "pss_kib": 40402,
+        "threads": 7,
+        "fds": 8
+      }
+    },
+    "after": {
+      "core": {
+        "cpu_ns": 18408836,
+        "rss_kib": 6320,
+        "peak_rss_kib": 6320,
+        "pss_kib": 3628,
+        "threads": 2,
+        "fds": 15
+      },
+      "mpv": {
+        "cpu_ns": 104581745,
+        "rss_kib": 61344,
+        "peak_rss_kib": 61344,
+        "pss_kib": 40467,
+        "threads": 7,
+        "fds": 8
+      }
+    },
+    "wall_ns": 30000144578,
+    "frames": 30,
+    "tty_bytes": 1582,
+    "cpu_one_core_pct": {
+      "core": 0.02800076172352905,
+      "mpv": 0.1174653805696736
+    },
+    "total_cpu_pct": 0.14546614229320265,
+    "summed_rss_kib": 67664,
+    "total_pss_kib": 44095
+  }
+}

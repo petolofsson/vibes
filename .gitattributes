@@ -1,0 +1,4 @@
+# Keep third-party licenses and archived standalone prototypes byte-for-byte.
+assets/fonts/*/OFL.txt -text -whitespace
+docs/licenses/*.txt -text -whitespace
+docs/previews/*/*.html -text -whitespace linguist-generated=true

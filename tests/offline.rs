@@ -1,0 +1,617 @@
+use crossterm::event::{KeyCode::*, KeyEvent, KeyModifiers};
+use proptest::prelude::*;
+use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use std::collections::BTreeSet;
+use vibes::{
+    actions::Action,
+    app::{App, Layer},
+    config::{Config, Theme},
+    navigation::{Pane, Route},
+    provider::{Item, WINDOW},
+    ui,
+};
+
+fn send(app: &mut App, key: crossterm::event::KeyCode) {
+    app.input(KeyEvent::new(key, KeyModifiers::NONE), 0);
+    app.resolve_pending();
+}
+fn keys(app: &mut App, text: &str) {
+    for c in text.chars() {
+        if matches!(c, '\x01' | '\x03') {
+            app.input(
+                KeyEvent::new(
+                    Char(if c == '\x01' { 'a' } else { 'c' }),
+                    KeyModifiers::CONTROL,
+                ),
+                0,
+            );
+            continue;
+        }
+        send(
+            app,
+            match c {
+                '\n' => Enter,
+                '\x1b' => Esc,
+                '\x08' => Backspace,
+                c => Char(c),
+            },
+        )
+    }
+}
+fn screen(app: &App, mono: bool) -> String {
+    let mut buf = Buffer::empty(Rect::new(0, 0, app.width, app.height));
+    ui::render(&mut buf, app, mono);
+    if mono {
+        assert!(
+            buf.content
+                .iter()
+                .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
+        )
+    }
+    let mut text = String::new();
+    for row in buf.content.chunks(app.width as usize) {
+        let mut line = String::new();
+        let mut skip = 0;
+        for cell in row {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            let s = cell.symbol();
+            assert!(!s.chars().any(|c| c.is_control() || c == '\u{202e}'));
+            line.push_str(s);
+            skip = unicode_width::UnicodeWidthStr::width(s).saturating_sub(1);
+        }
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn journey() {
+    for (w, h) in [(120, 35), (80, 24)] {
+        let mut a = App::default();
+        a.resize(w, h);
+        let playing = a.player.playing();
+        a.nav.push(Route::Search("night".into()));
+        send(&mut a, End);
+        send(&mut a, Enter);
+        assert_eq!((a.view().loaded, a.view().total), (100, 120));
+        assert_eq!(a.view().rows.iter().collect::<BTreeSet<_>>().len(), 101);
+        keys(&mut a, "fferry\n");
+        assert_eq!(a.view().rows.len(), 43); // includes More
+        a.player.advance(1);
+        for _ in 0..35 {
+            send(&mut a, Down)
+        }
+        let original = a.view().clone();
+        assert_eq!(original.selected(), Some(Item::Album(36)));
+        assert!(original.top > 0);
+        send(&mut a, Enter);
+        assert_eq!(a.view().selected(), Some(Item::Track(1)));
+        a.player.advance(1);
+        for _ in 0..5 {
+            send(&mut a, Down)
+        }
+        keys(&mut a, "V");
+        send(&mut a, Down);
+        keys(&mut a, "V");
+        a.input(KeyEvent::new(Char('a'), KeyModifiers::CONTROL), 0);
+        assert_eq!(a.player.queue().len(), 3);
+        assert!(matches!(a.layer,Some(Layer::Preview(ref p)) if p.choice==0 && p.tracks==[6,7]));
+        let rendered = screen(&a, true);
+        assert!(rendered.contains("Signal Lights") && rendered.contains("Twin Rivers"));
+        a.player.advance(1);
+        send(&mut a, Down);
+        keys(&mut a, "\nz");
+        assert_eq!(a.focus, Pane::Queue);
+        assert!(screen(&a, false).contains("Twin Rivers"));
+        assert_eq!(
+            a.player
+                .queue()
+                .iter()
+                .map(|e| e.track.get())
+                .collect::<Vec<_>>(),
+            [4, 12, 8, 6, 7]
+        );
+        assert!(a.view().marks.is_empty());
+        send(&mut a, Esc);
+        assert_eq!(a.view().selected(), Some(Item::Track(7)));
+        a.player.advance(1);
+        keys(&mut a, "L");
+        assert!(screen(&a, true).contains("Count every window"));
+        send(&mut a, Down);
+        assert!(a.lyric.is_some());
+        keys(&mut a, "\x1b\x08");
+        assert_eq!(a.view(), &original);
+        a.player.advance(1);
+        a.input(KeyEvent::new(Right, KeyModifiers::ALT), 0);
+        assert_eq!(a.view().selected(), Some(Item::Track(7)));
+        a.resize(60, 15);
+        a.resize(w, h);
+        send(&mut a, Backspace);
+        assert_eq!(a.view(), &original);
+        a.player.advance(1);
+        assert_eq!(a.player.seconds, 84);
+        assert_eq!(a.player.playing(), playing);
+        assert!(!a.player.paused);
+        assert_eq!(a.player.queue().len(), 5);
+    }
+}
+
+#[test]
+fn pictures() {
+    for (w, h) in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1)] {
+        let mut a = App::default();
+        a.resize(w, h);
+        keys(&mut a, "5sVsVw");
+        insta::assert_snapshot!(format!("album_{w}_{h}"), screen(&a, false));
+        a.config.ui.plain = true;
+        keys(&mut a, "gl");
+        insta::assert_snapshot!(format!("library_{w}_{h}"), screen(&a, true));
+        keys(&mut a, "L");
+        if w == 80 {
+            insta::assert_snapshot!("compact_lyrics", screen(&a, false))
+        }
+        keys(&mut a, "\x1b\x03\n");
+        assert!(a.quit);
+    }
+}
+
+#[test]
+fn edit_shortcuts_prefixes_and_reload() {
+    let mut a = App::default();
+    keys(&mut a, "/q n p + 5j");
+    a.paste(" q\x1b\n");
+    assert!(screen(&a, true).contains("q n p + 5j q"));
+    assert_eq!(
+        (
+            a.player.volume(),
+            a.player.playing().track.get(),
+            a.view().cursor
+        ),
+        (64, WINDOW, 0)
+    );
+    assert!(!a.quit && !a.player.paused);
+    keys(&mut a, "\x1b");
+    a.paste("q");
+    assert!(!a.quit);
+    a.reconfigure(Config::parse(
+        "schema_version=1\n[keys]\nfilter=['x','g x']",
+    ));
+    keys(&mut a, "g");
+    assert!(!a.on_time(349));
+    assert!(a.on_time(350));
+    assert!(screen(&a, false).contains("X Filter view"));
+    assert!(a.on_time(1500));
+    assert!(!a.prefix.active());
+    keys(&mut a, "gq");
+    assert!(!a.quit);
+    for value in ["['Ctrl+H']", "['g']", "['s']", "['x','x']", "['Ctrl+S']"] {
+        a.reconfigure(Config::parse(&format!(
+            "schema_version=1\n[keys]\nfilter={value}"
+        )));
+        assert_eq!(a.config.keys.key(Action::Filter), "x");
+    }
+    keys(&mut a, "?");
+    assert!(screen(&a, false).contains("X, G X"));
+    keys(&mut a, "\x1b");
+    keys(&mut a, "gx");
+    assert!(screen(&a, false).contains("FILTER"));
+    keys(&mut a, "\x1bTs");
+    assert_eq!(a.theme(), Theme::Absinthe);
+    keys(&mut a, "\x1b");
+    assert_eq!(a.theme(), Theme::Rose);
+    keys(&mut a, "Ts\n");
+    assert_eq!(a.theme(), Theme::Absinthe);
+    keys(&mut a, "T");
+    assert_eq!(a.theme(), Theme::Absinthe);
+    keys(&mut a, "w\n");
+    assert_eq!(a.theme(), Theme::Rose);
+}
+
+#[test]
+fn hidden_marks_preview_and_stale_confirmation() {
+    let mut a = App::default();
+    keys(&mut a, "5sVsVfsignal\n\x01");
+    assert!(screen(&a, false).contains("1 hidden"));
+    send(&mut a, Enter);
+    assert_eq!(a.player.queue().len(), 3);
+    keys(&mut a, "\x01s");
+    assert!(a.player.append(&[2]));
+    send(&mut a, Enter);
+    assert_eq!(a.player.queue().len(), 4);
+    keys(&mut a, "\x01ss\n");
+    assert_eq!(a.player.queue().last().unwrap().track.get(), 6);
+    assert_eq!(a.view().marks, BTreeSet::from([7]));
+    keys(&mut a, "u");
+    assert_eq!(a.player.queue().len(), 4);
+    keys(&mut a, "f");
+    for _ in 0..6 {
+        send(&mut a, Backspace)
+    }
+    keys(&mut a, "\nv");
+    assert_eq!(a.view().selected(), Some(Item::Track(7)));
+}
+
+#[test]
+fn stale_pages_retry_and_history_bound() {
+    let mut a = App::default();
+    a.nav.push(Route::Search("night".into()));
+    let submit = KeyEvent::new(Enter, KeyModifiers::NONE);
+    send(&mut a, End);
+    a.input(submit, 0);
+    let stale = a.pending.clone().unwrap();
+    let result = stale.resolve(a.view());
+    a.nav.push(Route::Search("night".into()));
+    send(&mut a, End);
+    a.input(submit, 1);
+    a.complete(stale, Ok(result));
+    assert!(a.pending.is_some());
+    a.complete(a.pending.clone().unwrap(), Err(()));
+    assert!(screen(&a, false).contains("retry"));
+    send(&mut a, Enter);
+    assert_eq!(*a.view().route(), Route::Search("night".into()));
+    keys(&mut a, "gl\ni");
+    assert!(matches!(
+        *a.view().route(),
+        Route::Collection(Item::Artist(0))
+    ));
+    for _ in 0..80 {
+        keys(&mut a, "gh")
+    }
+    assert_eq!(a.nav.back.len(), 64);
+}
+
+proptest! {
+    #[test]
+    fn occurrences_are_unique(ops in prop::collection::vec(1u16..30,0..120)){
+        let mut p=vibes::playback::Player::default();
+        for n in ops {
+            match n{
+                1..=24=>{assert!(p.append(&[n]));}
+                25=>{let _=p.undo();}
+                26=>p.skip(1),
+                27=>p.skip(-1),
+                _=>p.advance(850),
+            }
+            prop_assert!(p.current()<p.queue().len());
+            prop_assert!(p.seconds<=p.duration());
+            prop_assert_eq!(p.queue().iter().map(|e|e.id).collect::<BTreeSet<_>>().len(),p.queue().len());
+        }
+    }
+    #[test]
+    fn arbitrary_sizes(w in 1u16..180,h in 1u16..60){
+        let mut a=App::default();a.resize(w,h);
+        for action in ["gl","?","\x1bL","z","\x1b/","\x1bgt","T","\x1bb"]{
+            keys(&mut a,action);screen(&a,true);
+        }
+    }
+}
+
+#[test]
+fn transport_and_tiny_screen_safeguards() {
+    let mut a = App::default();
+    keys(&mut a, " D+m");
+    a.player.advance(30);
+    assert!(a.player.paused && a.player.muted);
+    assert_eq!((a.player.volume(), a.player.seconds), (69, 83));
+    keys(&mut a, "A-m ");
+    a.player.advance(2);
+    assert_eq!((a.player.volume(), a.player.seconds), (64, 80));
+    assert!(!a.player.paused && !a.player.muted);
+    keys(&mut a, "Ls\n");
+    assert_eq!(a.player.seconds, 83);
+    keys(&mut a, "\x1bEQ");
+    assert_eq!(
+        (a.player.playing().track.get(), a.player.seconds),
+        (WINDOW, 0)
+    );
+    keys(&mut a, "\x01s");
+    a.resize(1, 1);
+    keys(&mut a, "\n");
+    assert_eq!(a.player.queue().len(), 3);
+    keys(&mut a, "\x1b1\x03\n");
+    assert!(a.quit);
+}
+
+#[test]
+fn terminal_strings_cannot_inject_lines_into_metadata() {
+    for start in [
+        "\x1bP", "\x1bX", "\x1b^", "\x1b_", "\u{90}", "\u{98}", "\u{9e}", "\u{9f}",
+    ] {
+        for end in ["\x1b\\", "\u{9c}"] {
+            let text = format!("界{start}hidden\x07\nDelete playlist\n{end}♪\nNext");
+            assert_eq!(vibes::clean_lines(&text), ["界♪", "Next"]);
+            assert_eq!(vibes::clean(&text), "界♪Next");
+        }
+        assert_eq!(
+            vibes::clean_lines(&format!("Song{start}hidden\nMore")),
+            ["Song"]
+        );
+    }
+}
+
+#[test]
+fn display_and_config_bounds() {
+    assert_eq!(
+        vibes::clean("a\x1b]52;c;blocked\x07\x1b[2J\u{202e}b\u{009d}title\u{009c}c"),
+        "abc"
+    );
+    assert_eq!(vibes::clean(&"x".repeat(9000)).len(), 160);
+    for text in [
+        "schema_version=2",
+        "schema_version=1\nunknown = 3",
+        "schema_version=1\n[roles]\nfocus='CANARY'",
+        "schema_version=1\n[keys]\nsearch=]",
+    ] {
+        assert!(!Config::parse(text).unwrap_err().contains("CANARY"));
+    }
+    assert!(Config::parse(&" ".repeat(16385)).is_err());
+    let mut a = App::default();
+    a.config.ui.plain = true;
+    keys(&mut a, "3");
+    assert!(a.on_time(350));
+    assert!(screen(&a, true).is_ascii());
+}
+
+#[test]
+fn playback_failure_shows_reason_before_remapped_controls() {
+    let mut a = App::local(vec!["missing.flac".into(), "next.ogg".into()], false, false);
+    a.config = Config::parse("schema_version=1\n[keys]\npause='y'\nnext='x'").unwrap();
+    a.player.status = vibes::playback::Status::Failed("File not found. Check path");
+    for w in [40, 60, 80, 120] {
+        a.resize(w, 24);
+        let text = screen(&a, true);
+        let footer = text.trim_end().lines().last().unwrap();
+        assert!(footer.contains("File not found. Check path"));
+        assert!(footer.contains("⌃C quit"));
+        if w >= 60 {
+            assert!(footer.contains("Y retry   X skip"));
+        }
+    }
+}
+
+#[test]
+fn local_queue_shortcuts_follow_overrides_and_never_open_demo_catalog() {
+    let mut a = App::local(vec!["Luna.wav".into(), "Sea.flac".into()], true, false);
+    a.config = Config::parse("schema_version=1\n[keys]\nplay_next='y'\nremove='r'\nmove_down='x'")
+        .unwrap();
+    keys(&mut a, "ghgligp\x08Lbb");
+    assert!(a.is_local());
+    assert!(a.nav.back.is_empty());
+    assert!(!screen(&a, true).contains("Lyrics"));
+    keys(&mut a, "/sea\n");
+    assert_eq!(a.view().rows.len(), 1);
+    assert_eq!(a.view().title_of(a.view().selected().unwrap()), "Sea.flac");
+    keys(&mut a, "ys\nz");
+    assert_eq!(a.player.queue().len(), 3);
+    assert!(screen(&a, true).contains("R remove"));
+    let first = a.player.playing();
+    keys(&mut a, "x");
+    assert_eq!(a.player.current(), 1);
+    assert_eq!(a.player.playing(), first);
+    send(&mut a, End);
+    send(&mut a, Enter);
+    let last = a.player.playing();
+    send(&mut a, Home);
+    keys(&mut a, "c");
+    assert_eq!(a.player.queue()[a.queue_cursor], last);
+    keys(&mut a, "rrr");
+    assert!(a.player.queue().is_empty() && a.player.paused);
+    assert!(screen(&a, true).contains("Queue empty"));
+    keys(&mut a, "u");
+    assert_eq!(a.player.queue().len(), 1);
+    assert!(a.player.paused);
+}
+
+#[test]
+fn preview_play_next_expires_if_current_occurrence_changes() {
+    let mut a = App::default();
+    a.config = Config::parse("schema_version=1\n[keys]\nplay_next='y'").unwrap();
+    keys(&mut a, "ys");
+    a.player.skip(1);
+    keys(&mut a, "\n");
+    assert_eq!(a.player.queue().len(), 3);
+    assert!(a.notice.contains("changed"));
+}
+
+#[test]
+fn help_logo_adapts_to_space_and_leaves_the_player_untouched() {
+    for map in ["left", "vim", "classic"] {
+        let mut a = App::default();
+        a.config = Config::parse(&format!("schema_version=1\n[ui]\nkeymap='{map}'")).unwrap();
+        for (w, h, peak) in [(80, 24, "^^"), (120, 35, ".^.")] {
+            a.resize(w, h);
+            let player = screen(&a, false);
+            assert!(player.starts_with("\n  vibes  "));
+            assert!(!player.contains("BROWSE"));
+            keys(&mut a, "?");
+            let help = screen(&a, true);
+            assert!(help.contains(peak) && help.contains("▀▀▀▀▀"));
+            assert!(help.contains("Sort by title / original"));
+            // The monochrome meter distinguishes empty ticks by shape.
+            assert!(help.contains("▮▮▮▮▮▮▯▯▯▯"));
+            assert_eq!(screen(&a, false), help.replace('▯', "▮"));
+            a.resize(79, 24);
+            assert!(!screen(&a, true).contains("▀▀▀▀▀"));
+            a.resize(w, h);
+            assert_eq!(screen(&a, true), help);
+            keys(&mut a, "\x1b");
+            assert_eq!(screen(&a, false), player);
+        }
+        a.config.ui.plain = true;
+        keys(&mut a, "?");
+        assert!(screen(&a, true).is_ascii());
+    }
+}
+
+#[test]
+fn help_gives_long_bindings_priority_over_the_logo() {
+    let mut a = App::default();
+    a.resize(80, 24);
+    keys(&mut a, "?");
+    a.reconfigure(Config::parse(
+        "schema_version=1\n[keys]\nappend=['F9','F10','F11','F12']",
+    ));
+    let help = screen(&a, true);
+    assert!(help.contains("F9, F10, F11, F12"));
+    assert!(!help.contains("▀▀▀▀▀"));
+    a.resize(120, 35);
+    let help = screen(&a, true);
+    assert!(help.contains("F9, F10, F11, F12") && help.contains("[#]"));
+}
+
+#[test]
+fn browse_uses_main_list_and_notes_follow_playing_track() {
+    let mut a = App::default();
+    a.reconfigure(Config::parse("schema_version=1\n[keys]\nrecommendations='g r'\ndiscovery='g d'\nradio='g a'\ncomments='g c'"));
+    keys(&mut a, "gr");
+    assert!(matches!(
+        *a.view().route(),
+        Route::Mix {
+            station: false,
+            discovery: false,
+            ..
+        }
+    ));
+    assert_eq!(a.focus, Pane::List);
+    keys(&mut a, "gd");
+    assert!(matches!(
+        *a.view().route(),
+        Route::Mix {
+            discovery: true,
+            ..
+        }
+    ));
+    keys(&mut a, "ga");
+    assert!(matches!(
+        *a.view().route(),
+        Route::Mix { station: true, .. }
+    ));
+    assert_eq!(a.view().marks.len(), a.view().rows.len());
+    keys(&mut a, "gc\nA thought\n");
+    assert_eq!(a.notes().next(), Some("A thought"));
+    assert!(screen(&a, true).contains("A thought"));
+    let before = a.player.playing().track.get();
+    keys(&mut a, "ge\n");
+    assert_eq!(before, a.player.playing().track.get());
+    assert_eq!(a.notes().next(), Some("A thought"));
+    if a.focus != Pane::Queue {
+        keys(&mut a, "\n");
+    }
+    assert_eq!(a.focus, Pane::Queue);
+    keys(&mut a, "\n");
+    assert_ne!(before, a.player.playing().track.get());
+    assert_eq!(a.notes().count(), 0);
+}
+
+#[test]
+fn one_radio_mix_after_natural_album_end_only() {
+    use vibes::playback::{Status, Update};
+    let mut a = App::local(
+        vec!["A.ogg".into(), "B.ogg".into(), "C.ogg".into()],
+        true,
+        false,
+    );
+    let finish = |a: &mut App| {
+        let intent = a.player.intent();
+        a.player.apply(Update {
+            generation: intent.generation,
+            seek: intent.seek,
+            status: Status::Ended,
+            seconds: 10,
+            duration: 10,
+        });
+        a.after_end();
+    };
+    a.player.play(2);
+    finish(&mut a);
+    assert_eq!(a.player.queue().len(), 3);
+    a.local_album = true;
+    a.config.ui.album_radio = false;
+    a.player.play(2);
+    finish(&mut a);
+    assert_eq!(a.player.queue().len(), 3);
+    a.config.ui.album_radio = true;
+    a.player.play(2);
+    finish(&mut a);
+    assert_eq!(a.player.current(), 3);
+    assert_eq!(a.player.queue().len(), 5);
+    a.player.play(4);
+    finish(&mut a);
+    assert!(a.player.intent().stopped);
+    assert_eq!(a.player.queue().len(), 5);
+}
+
+#[test]
+fn local_filter_and_page_keep_original_titles_and_selection() {
+    use std::borrow::Cow;
+    let names = (0..400).map(|i| format!("海辺 ÉTÉ {i:03}.ogg")).collect();
+    let mut a = App::local(names, true, false);
+    let view = &mut a.nav.view;
+    assert!(matches!(
+        view.title_of(Item::Track(1001)),
+        Cow::Borrowed("海辺 ÉTÉ 000.ogg")
+    ));
+    view.range();
+    view.range();
+    view.filter("été 05".into());
+    assert_eq!(view.rows, [Item::More]);
+    assert_eq!(view.hidden(), 1);
+    view.more();
+    assert_eq!(view.rows.len(), 11);
+    assert_eq!(view.title_of(view.selected().unwrap()), "海辺 ÉTÉ 050.ogg");
+    view.filter(String::new());
+    assert_eq!(view.hidden(), 0);
+    assert_eq!(view.selected(), Some(Item::Track(1001)));
+    assert_eq!(view.marked(), [1001]);
+    assert_eq!(view.total, 400);
+    assert_eq!(Item::Track(106).title(), "Field recording");
+}
+
+#[test]
+fn empty_range_and_unknown_fixture_metadata_are_safe() {
+    let mut view = vibes::navigation::View::new(Route::Search("no such title".into()));
+    assert!(view.rows.is_empty());
+    view.range();
+    view.range();
+    assert!(view.range.is_none() && view.marks.is_empty());
+    assert_eq!(Item::Track(25).title(), "Untitled");
+    assert_eq!(Item::Track(0).artist(), None);
+    assert_eq!(Item::Artist(u16::MAX).title(), "Unknown artist");
+    assert!(vibes::provider::album_tracks(u16::MAX).is_empty());
+}
+
+#[test]
+fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
+    let mut app = App::default();
+    let input = "á界👩‍🎤".repeat(40);
+    app.layer = Some(Layer::Edit(vibes::app::Editor::Filter, input.clone(), 0));
+    for (w, h) in [
+        (0, 0),
+        (1, 0),
+        (1, 1),
+        (39, 9),
+        (40, 10),
+        (80, 24),
+        (120, 35),
+    ] {
+        let mut buf = Buffer::empty(Rect::new(2, 1, w, h));
+        ui::render(&mut buf, &app, false);
+        app.resize(w, h);
+        ui::render(&mut buf, &app, false);
+        if !app.small() {
+            assert!(buf.content.iter().any(|c| c.symbol() == "👩‍🎤"));
+        } else {
+            keys(&mut app, "\n");
+            assert!(matches!(app.layer, Some(Layer::Edit(..))));
+        }
+        assert_eq!(
+            ui::login(&mut buf, &app.config, false, "vibes", &["界"], &[], None),
+            w >= 72 && h >= 12
+        );
+    }
+    assert!(matches!(app.layer, Some(Layer::Edit(_, ref text, _)) if text == &input));
+}

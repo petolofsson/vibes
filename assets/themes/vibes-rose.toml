@@ -1,0 +1,32 @@
+# Vibes Rosé
+[colors.primary]
+background = "#231717"
+foreground = "#D8C9BE"
+
+[colors.cursor]
+cursor = "#D46E63"
+text = "#231717"
+
+[colors.selection]
+background = "#4E3030"
+text = "#E3D6CC"
+
+[colors.normal]
+black = "#2C1E1E"
+red = "#C75D53"
+green = "#8DA382"
+yellow = "#D1A064"
+blue = "#8C8799"
+magenta = "#BA7B80"
+cyan = "#859C94"
+white = "#C9B9AE"
+
+[colors.bright]
+black = "#6B5552"
+red = "#DE7568"
+green = "#A3B898"
+yellow = "#E0B477"
+blue = "#A39EB0"
+magenta = "#CF9095"
+cyan = "#9AB0A8"
+white = "#E3D6CC"

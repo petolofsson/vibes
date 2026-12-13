@@ -1,0 +1,62 @@
+# Themes and display
+
+Press **Shift+T** in the player to preview the six themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).
+
+![Six themes on the same player screen](previews/collection.png)
+
+| Theme | Config or CLI name | Rune and Ghostty | Alacritty |
+|---|---|---|---|
+| Vibes Rosé (default) | `rose` | [Vibes Rosé](../assets/themes/vibes-rose.ghostty) | [vibes-rose.toml](../assets/themes/vibes-rose.toml) |
+| Vibes Absinthe | `absinthe` | [Vibes Absinthe](../assets/themes/vibes-absinthe.ghostty) | [vibes-absinthe.toml](../assets/themes/vibes-absinthe.toml) |
+| Vibes Azur | `azur` | [Vibes Azur](../assets/themes/vibes-azur.ghostty) | [vibes-azur.toml](../assets/themes/vibes-azur.toml) |
+| Vibes Doré | `dore` | [Vibes Doré](../assets/themes/vibes-dore.ghostty) | [vibes-dore.toml](../assets/themes/vibes-dore.toml) |
+| Vibes Ambre | `ambre` | [Vibes Ambre](../assets/themes/vibes-ambre.ghostty) | [vibes-ambre.toml](../assets/themes/vibes-ambre.toml) |
+| Vibes Cassis | `cassis` | [Vibes Cassis](../assets/themes/vibes-cassis.ghostty) | [vibes-cassis.toml](../assets/themes/vibes-cassis.toml) |
+
+Use `vibes --theme azur` for one launch. For a permanent choice, set `theme = "azur"` under `[ui]` in your [configuration](configuration.md). The player and terminal presets share the same [palette definitions](../assets/themes/collection.toml).
+
+## Install terminal themes
+
+Run `vibes setup` once per user. From this checkout run `cargo run --release -- setup`. Both commands add the 12 files above under `$XDG_CONFIG_HOME` or `~/.config`. Repeating setup fills in missing files and preserves existing ones. Use `vibes setup --check` for a read-only report. Starting the player and previewing a theme leave terminal settings alone.
+
+- **Rune** reads `ghostty/themes/`. Choose the same Vibes name in the terminal and interface theme selectors to match both parts of the window.
+- **Ghostty** reads `ghostty/themes/`. Set `theme = Vibes Rosé` in the Ghostty config, substituting any exact name above.
+- **Alacritty** uses `alacritty/themes/`. Add the file to the `import` list under `[general]` in your Alacritty config. For example, use `import = ["~/.config/alacritty/themes/vibes-rose.toml"]`. Adjust that path if you use a custom config root.
+
+A preserved file differs from the bundled preset or could not be verified. Move your copy aside before rerunning setup if you want the bundled version. Installation skips existing file links and rejects redirected directories. After a partial installation, fix permissions or the directory path and rerun setup.
+
+## Vibes Rose
+
+[Rosé in the player](previews/rose-app.png) uses warm red panels, a terracotta focus accent, honey gold for marked tracks and sage for playback. The [terminal palette](previews/rose-palette.png) shows all 16 ANSI colors.
+
+For terminal-controlled colors, set `follow_terminal = true` in `[ui]`. This option is off by default. It leaves the background to the terminal and uses ANSI colors for focus, selection, playback and marked rows. Customize those four roles in `[roles]` as in the [example](../examples/config.toml). An explicit `--theme` overrides this option. `NO_COLOR=1` disables color, including theme previews. Use `--plain` for ASCII controls.
+
+## Playback controls
+
+The center button shows the action a click or Space will perform. Each palette uses its green for Play and red for Pause. The symbol changes even with `NO_COLOR`. The header uses the main text color. Press `?` for [Help](previews/rose-help.png) and the [character artwork](../assets/vibes.png).
+
+Set `nerd_font = true` under `[ui]` for [Nerd Font controls](previews/rose-controls.png) if your terminal has a compatible font such as [VibesMono Nerd Font](../assets/fonts/README.md). The entire tinted area is clickable. Glyph size depends on the terminal font.
+
+## Window padding
+
+The [wide player](previews/rose-120.png) and [compact player](previews/rose-80.png) leave one cell on all four sides. Below 80 columns or 24 rows the player automatically uses the full grid. [Ratatui measures margins in whole character cells](https://docs.rs/ratatui/0.30.2/ratatui/layout/struct.Margin.html). The same cell can be taller than it is wide.
+
+For a smaller gap, set `padding = false` under `[ui]` and let your terminal supply the padding. Compare the [120×35](previews/padding-5px-120.png) and [80×24](previews/padding-5px-80.png) examples with 5 px added outside the rendered grid. Display scaling and spare space around whole cells can change the gap on your screen.
+
+To try this in a separate window, build with `cargo build --release` and run one of these commands from the project root. Both use a [temporary choice of player settings](../examples/terminal-padding.toml) and leave your usual configuration files unchanged.
+
+[Ghostty](https://ghostty.org/docs/config/reference#window-padding-x) measures padding in points. These [launch options](https://ghostty.org/docs/config) balance spare space and extend the edge colors into the padding.
+
+```sh
+ghostty --window-padding-x=5 --window-padding-y=5 \
+  --window-padding-balance=true --window-padding-color=extend-always \
+  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo --keymap classic
+```
+
+[Alacritty](https://alacritty.org/config-alacritty.html#padding) uses pixels scaled by display DPI. This [window override](https://alacritty.org/cmd-alacritty.html) sets both axes and distributes spare space evenly.
+
+```sh
+alacritty -o 'window.padding.x=5' -o 'window.padding.y=5' \
+  -o 'window.dynamic_padding=true' \
+  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo --keymap classic
+```

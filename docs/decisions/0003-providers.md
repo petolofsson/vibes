@@ -1,0 +1,89 @@
+# ADR 0003 · Provider and storage boundaries
+
+**Phase 3 · Option B for playlists and C for playback for the owner preview · 2026-12-12**
+
+Use [Google desktop OAuth](../authentication.md) and the YouTube Data API. Start with one login and an optional read of owned playlist names. Keep grant material in memory and request no write permissions. The system browser handles consent and separately opens music links at the listener’s request. The owner prefers to avoid controlling browser versions or importing cookies. Opening a playlist requests its entries in the same session. The owner confirmed the expected playlists and song order on one account. Wider library access and media authorization remain open. A provider agreement requires separate review. Future public builds should own the registration and remove the developer file setup from user onboarding.
+
+The [owner's music-only decision](../../BRIEF.md#playback) supersedes the earlier video preview. Playback stays audio-only. Initial catalog search is limited to YouTube Music and includes live recordings. Never fall back to general YouTube search on an error or empty result. Defer general YouTube search and Liked videos until the music app is complete. Keep liked songs in scope pending a music-specific source.
+
+Limit data requests to owned playlists and their entries. Preserve the supplied order, including mixed playlists. Show the uploader and a description excerpt if available. Avoid inferring songs, artists or albums from that text. Find operates on titles in memory. On expiry allow a fresh interactive sign-in with new consent and an empty view. Leave unattended renewal and persistent credentials out of this preview.
+
+The review covers YouTube Music. The [owner decision](../../ROADMAP.md#music-services-in-scope) defers Spotify integration until after 1.0. Approval to investigate grants no access to accounts or media.
+
+A catalog result does not confer playback, sharing or persistence rights. Make catalog reads, account authorization, library reads, stream resolution, lyric display, external sharing and writes separate capabilities, scoped to provider, account and resource. Fail closed on missing evidence. Use fake adapters in Phase 1 and authorized audio in Phase 2.
+
+Prefer direct documented HTTPS endpoints over a permanent helper. Reject implicit extraction, copied browser credentials and background fallback. A future adapter must pass a separate terms, secret handling, supply-chain and combined resource review.
+
+The owner approved an interim handoff to the official YouTube Music player on 2026-12-12. Preserve the registered read-only client. The adapter handles pagination internally and presents one continuous list. Only a selected entry can supply a validated track ID. The desktop receives a fixed music page URL. Keep browser sign-in independent and use desktop media controls only for an unambiguous match. No browser extensions, automation or direct streams. Closing vibes leaves the external player alone. Review this boundary again before release.
+
+Use native secret storage with an explicit ephemeral option and SQLite for permitted nonsecret state. Flat files are simpler for configuration but lack multi-record transactions and rich pagination. Keep credential material out of both. The cost is migration, account isolation and expiry testing. Remote persistence stays off until its lifecycle is proven. Reconsider per [capability gate](../feasibility.md).
+
+### Private adapter · 2026-12-12
+
+The owner requested an independent resolver for private listening. [Revision 8](../../BRIEF.md#playback) keeps the external default. An explicit option and permission confirmation isolate the private experiment. Keep account tokens in the API client, send only a selected track link to a short-lived anonymous resolver and pipe bounded audio into mpv. No browser cookies or implicit fallback. No permission inferred from noncommercial use. The [live and distribution gates](../feasibility.md#capability-gates) remain open.
+
+### Phase 5.5 · Spotify exploration · 2026-12-12
+
+The owner moved a [standalone experiment](../spotify.md) before Phase 6. Keep shipping integration after 1.0. Use a Cargo example with a fictional terminal controller and separate opt-in read-only checks. Spotify owns device selection and real audio. The [provider review](../feasibility.md#spotify-feasibility) leaves combined services, required branding and cover display, secret delivery to Soloist and unauthenticated control unresolved. No automatic download, local control socket, token sharing, cross-service transfer or permission to publish.
+
+### Phase 6 · Catalog queries and comments · 2026-12-13
+
+The owner requested working song search, Top Picks, Radio, Discovery and comments. Keep local filters separate. The [private catalog experiment](../authentication.md#youtube-music-catalog) uses the anonymous ytmusicapi client only with express permission. Do not import browser state or forward OAuth credentials. Recommendations use public shelves or a selected track. There is no personalized account feed or implicit autoplay. Validate live service availability and permission separately before release.
+
+**Revision 30** — The owner chose the [public comments grant](../authentication.md#public-comments) for normal login. This supersedes the earlier read-only default. Show the scope warning before authorization and request only `youtube.force-ssl`. Keep `--read-only` for `youtube.readonly` and private session notes. Check the returned scope exactly. Limit writes to individually reviewed posts and leave playlist changes local. No permission for live test posts or public distribution follows from implementation.
+
+Visible Lyrics uses the anonymous catalog helper after private audio consent or catalog consent. Send only the current song ID, discard stale replies and keep up to eight results in session memory. Prefer timed lines, accept plain text and leave local files available without authorizing the helper.
+
+### Phase 6 · Open Playlists on sign-in · 2026-12-13
+
+The owner requested direct access to playlists and faster browsing. The [consent notice](../../src/youtube/session.rs) now covers loading the collection on sign-in and preloading a first batch for the highlighted playlist. This replaces the extra confirmation on Home. Reuse complete lists for the session and recent catalog results for five minutes. The [preload limits](../architecture.md#phase-3-sign-in-preview) bound quota and memory use. The later private cache decision below supersedes session-only playlist storage. Credentials, playback state, search and edits remain session-only.
+
+### Phase 6 · Private cache and continuous playback · 2026-12-13
+
+The owner requested quick returns to Playlists, gradual updates and related songs after the queue ends. This private preview permits one replaceable metadata snapshot after disclosure and a fresh channel lookup. [Storage and deletion](../authentication.md#playlist-cache) cover account switches, local removal and expiry. The [YouTube API data policies](https://developers.google.com/youtube/terms/developer-policies) require lifecycle review before distribution, including revocation outside the app and inactive installations. Expired snapshots are discarded at access. No background service runs while the app is closed.
+
+Use a single atomic JSON file for the bounded snapshot. Reading all saved metadata at once and rewriting it on checkpoint trades some I/O for a simple replace and clear operation. Serialization and file operations run off the UI thread. The 24 MiB file limit allows a temporary replacement within the 50 MiB metadata budget. Keep SQLite as the intended storage for indexed queries and durable multi-record state. Measure peak memory and write amplification on large libraries before expanding storage.
+
+[Playlist metadata](https://developers.google.com/youtube/v3/docs/playlists) provides count and ETag hints. The [entry list API](https://developers.google.com/youtube/v3/docs/playlistItems/list) accepts page tokens or specific item IDs and has no changes-since filter. Use a five-minute collection cooldown and avoid rescanning unchanged lists on every login. Compare ordered occurrence IDs in changed lists and request missing snippets in groups of up to 50. Check for same-size changes on open after a day. An ID scan still costs API calls. Stop on quota errors and publish only complete results.
+
+The local ytm-player comparison covered `ui/pages/library.py`, `services/cache.py`, `services/stream.py`, `app/_playback.py`, `services/ytmusic.py` and `services/queue.py` under `src/ytm_player`. It loads more rows in the background, reuses stream lookups and also has an audio file cache. Keep vibes storage limited to playlist metadata. Adopt its early radio lookup, recent queue seeds and duplicate suppression. Use the existing anonymous helper under the private preview consent. Only natural completion advances to a prepared song. Failure or Stop cannot trigger resumption. Revision 17 resolved each stream when its song became current.
+
+### Phase 6 · Responsive playlists and playback · 2026-12-13
+
+Revision 18 adopts two more behaviors from the local ytm-player checkout. Its `src/ytm_player/ui/pages/library.py:176–279,337–362` displays a first batch of up to 300 and appends the remaining songs in a worker. Its `app/_playback.py:164–211,740–907` prepares upcoming audio and can reuse downloaded tracks. Its `services/stream.py:310–354,485–690` reuses a resolver instance, shares lookups and checks expiry.
+
+Show the first available batch of up to 50 entries from the signed-in API. Keep the player interactive and extend only a matching, unedited queue. Abandon stale navigation, keep partial lists in session memory and retry failed continuations only on explicit reopen. The initial collection on a cache miss and an unopened Add destination still need a complete read.
+
+Keep the resolver isolated. Recheck the protected executable on each fresh lookup and reuse version verification for the same installation during one login. After private preview consent and actual playback, prepare at most one next link. Share work on skip or advance, bound the memory cache and discard it at sign-out. No credentials enter the resolver. No audio files or signed links go to disk. A cold selection still pays for process startup, service response and buffering.
+
+### Phase 6 · Manual mix refresh · 2026-12-13
+
+Revision 20 limits the earlier five-minute catalog rule to song searches. Switching sections changes the selected song, which previously caused repeated helper calls. Reuse the newest successful manual list for each section within one signed-in session. Keep the existing list, row and text limits. The playlist snapshot excludes these results.
+
+Refresh is explicit and cancellable. Reuse the original seed unless the listener entered from a playlist or search with an available song selected. Switching mixes never triggers a new fetch of an already loaded section. Automatic queue continuation keeps its own request and result path.
+
+### Phase 6 · Interrupted audio · 2026-12-13
+
+Revision 22 follows a review of the local ytm-player checkout at `bcde51a`. Paths here start at `src/ytm_player/`. Its library uses browser authentication (`services/auth.py` and `services/ytmusic.py`). Streaming defaults to anonymous resolution, with optional cookies (`services/stream.py:46–89,247–275`). Its player hands the URL to libmpv, configures persistent requests of up to 10 MiB and matches the signed IP family (`services/player.py:143–166,296–331,718–753`). On a stream failure it checks ownership, clears cached links and retries the current song once (`app/_ownership.py:176–217` and `app/_playback.py:402–457`).
+
+In vibes the former “Audio stream interrupted” message covered read errors, a short response, timeout and pipe failures. Google session expiry has its own exit path in `src/youtube/session.rs`. Keep the existing Google consent for playlists and optional comments and anonymous resolution for the private audio preview. Changing sign-in would leave the reader's first-error behavior intact.
+
+Use bounded requests and connection reuse in the [Rust reader](../../src/youtube/direct/transfer.rs). Retain the file-only decoder and existing memory limits. Continue the same stream once at the first missing byte. For a moved or expired link or failed continuation, ignore any redirect destination, evict the affected song's link, close the previous decoder and allow one fresh resolution. A new stream always starts at byte zero and uses the existing forward seek to restore the position. This can take time and repeat data transfer. Another user selection cancels recovery. Keep the queue stopped on terminal failure. See the [verification record](../phase-6.md#interrupted-audio).
+
+### Phase 6 · One streaming provider at setup · 2026-12-13
+
+[Revision 23](../../BRIEF.md#roadmap) keeps YouTube Music as the sole streaming service through 1.0. Spotify is the only planned alternative. Once available, setup should let the listener choose one provider. Only that provider may start a session, access its cache, load the library, search, fill the queue or control streaming playback. Keep local audio and the offline demo independent.
+
+The [standalone Spotify experiment](../spotify.md) stays separate. The proposed setup still needs [provider review](../feasibility.md#spotify-feasibility) before release. Evaluate playlist import separately from playback. The reference player's `services/spotify_import.py` searches YouTube Music for matches and creates a playlist there. It does not play Spotify audio.
+
+### Phase 6.1 · Related and public replies · 2026-12-13
+
+With catalog permission, the visible Related tab requests anonymous recommendations for the active song. Ignore the seed track, cache successful lists for this session and match queued recordings by provider ID. Never replace the listener’s current playlist or manual mixes.
+
+[Revision 33](../../BRIEF.md#playback) supersedes the separate public posting confirmation. The owner chose one explicit **Submit ›** action for comments and replies. Verify the posting channel before opening the draft and bind it to the song and optional top-level comment. Reject changed destinations. Attempt a submission only once. Keep `--read-only` notes private. Use fixtures to test writes. A live test would publish under the listener’s channel and requires separate permission.
+
+### Phase 6.1 · Public sections and remembered sign-in · 2026-12-13
+
+YouTube Music supplies Home, Explore and Charts through the anonymous catalog helper. Use returned sections containing supported songs or collections. Avoid invented personalized rows or sharing the Google grant with the helper. Cache public groups for up to 24 hours in the existing channel-bound seven-day snapshot. Keep open folders session-local.
+
+Only explicit `login --remember` requests offline access. Check the saved grant in Secret Service or Keychain before rendering sign-in. Bind the prior agreement to the client, scope, enabled features and notice revision. Resume directly into Playlists only after Google accepts the grant. Limit reuse to seven days even if rotated. Keep the one-hour foreground boundary. Treat local logout, metadata deletion and provider revocation as separate operations. See [the setup guide](../authentication.md#remember-a-sign-in).

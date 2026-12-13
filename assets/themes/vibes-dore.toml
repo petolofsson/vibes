@@ -1,0 +1,32 @@
+# Vibes Doré
+[colors.primary]
+background = "#211D15"
+foreground = "#DDD5C3"
+
+[colors.cursor]
+cursor = "#CFA962"
+text = "#211D15"
+
+[colors.selection]
+background = "#4D432E"
+text = "#E8E1D3"
+
+[colors.normal]
+black = "#2B261C"
+red = "#C77665"
+green = "#9FA86D"
+yellow = "#CFA962"
+blue = "#8E90B5"
+magenta = "#B88698"
+cyan = "#84A396"
+white = "#CFC6B4"
+
+[colors.bright]
+black = "#6E6554"
+red = "#D98D7D"
+green = "#B4BD84"
+yellow = "#E0BD7B"
+blue = "#A4A6C9"
+magenta = "#CC9CAE"
+cyan = "#9AB8AB"
+white = "#E8E1D3"

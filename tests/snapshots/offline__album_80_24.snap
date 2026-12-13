@@ -1,0 +1,27 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+
+  vibes  ‹ Home / Night Lines            Playlists  Browse  Info  OFFLINE DEMO
+
+ ╭─ › TRACKS ─ 06 / 24 ───────────────────────────────────────── × 2 marked ──╮
+ │  Night Lines  /  North Ferry  /  24 tracks                   [+ Playlist]  │
+ │  ────────────────────────────────────────────────────────────────────────  │
+ │     01  Sleepers                        North Ferry                 02:17  │
+ │     02  East Platform                   North Ferry                 03:21  │
+ │     03  South of Dawn                   North Ferry                 05:03  │
+ │  ⏵  04  Window Seat                     North Ferry                 04:18  │
+ │     05  Railway Glass                   North Ferry                 02:28  │
+ │   × 06  Signal Lights                   North Ferry                 03:46  │
+ │   × 07  Twin Rivers                     North Ferry                 04:01  │
+ │     08  Semaphore                       North Ferry                 03:18  │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │   01:18  ━━━━━━━━━━━━━━━━━•────────────────────────────────────── −03:00   │
+ │                                                                            │
+ │   <     ⏸     >        Window Seat  ·  North Ferry       ▮▮▮▮▮▮▮▮▮▮  64%   │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+  WASD nav   ↵ open   ⌃A append   / filter   Alt+A add        ? help   ⌃C quit

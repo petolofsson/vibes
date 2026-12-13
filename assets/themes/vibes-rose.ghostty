@@ -1,0 +1,24 @@
+# Vibes Rosé
+background = #231717
+foreground = #D8C9BE
+cursor-color = #D46E63
+cursor-text = #231717
+selection-background = #4E3030
+selection-foreground = #E3D6CC
+
+palette = 0=#2C1E1E
+palette = 1=#C75D53
+palette = 2=#8DA382
+palette = 3=#D1A064
+palette = 4=#8C8799
+palette = 5=#BA7B80
+palette = 6=#859C94
+palette = 7=#C9B9AE
+palette = 8=#6B5552
+palette = 9=#DE7568
+palette = 10=#A3B898
+palette = 11=#E0B477
+palette = 12=#A39EB0
+palette = 13=#CF9095
+palette = 14=#9AB0A8
+palette = 15=#E3D6CC

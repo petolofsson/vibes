@@ -1,0 +1,82 @@
+# Diagnostics
+
+## Linux startup errors
+
+- **Missing `libdbus-1.so.3`** — Install the runtime package `libdbus-1-3` on Debian or Ubuntu or `dbus` on Arch. For a terminal-only build, run `cargo build --locked --release --no-default-features` in the checkout. This build shows a manual browser link and has no MPRIS support.
+- **Missing `GLIBC_2.xx`** — Build from source on the target distribution. A newer system may produce an incompatible executable even with desktop support disabled. See the [image results](phase-6.md#linux-images).
+
+## First checks
+
+Run `target/release/vibes doctor` or add `--json`. This reports version, TTY status, the default demo, whether the system mpv path passes ownership checks, and which services are unused. It leaves the audio device and network untouched. The demo is silent. If the demo cannot start, run it directly in an interactive terminal with both input and output attached. Use `--no-config` to recover defaults for this session. Use `NO_COLOR=1 vibes --plain` for a basic display. Exit with Ctrl+C then Enter. Press Esc at the quit prompt to stay in the player.
+
+If selection or scrolling behaves differently in your terminal, try `vibes --no-mouse`. The mouse controls use terminal button reports. Local pseudo-terminal tests inject those reports directly. Actual emulator, multiplexer and SSH behavior still needs verification.
+
+If shortcuts stay unchanged, verify the [selected file](configuration.md) with `vibes config check`, check for a leading `#` on the action and use **Reload config** (Shift+R by default). Check both actions named by any conflict. Use `vibes --config PATH config check` for a custom path and pass the same `--keymap` as the running app.
+
+## Service availability
+
+`vibes setup` runs offline and [installs terminal themes](themes.md#install-terminal-themes). Use `vibes setup --check` to skip installation. It shows the first binding for each of Help, Filter, Pause and Quit. The mpv path check is local. The version and actual decoder are checked only when you play a file. If you have an invalid configuration, try `vibes --no-config setup --check`, then use `vibes config check` to diagnose your settings.
+
+`vibes setup --check --json` and `vibes doctor --json` report the same list of limitations in `data.youtube_music`. Exit 0 means the check ran successfully. Read each `capability` and `reason` to determine what is blocked. CLI search returns `data.source` set to `demo`.
+
+| Reason | What it means |
+|---|---|
+| `registration_unchecked` | Setup never looks for credentials. Follow [the sign-in guide](authentication.md), then run `vibes login --check`. |
+| `catalog_unverified` | `vibes search night` uses the demo. In `vibes login`, `/` filters the focused list. Choose **Search songs** in Browse for [YouTube Music search](authentication.md#youtube-music-catalog). Check the optional environment, version and provider permission. The offline check cannot verify service availability. |
+| `library_unverified` | Sign-in opens owned playlists. Liked songs remain unavailable. Check the selected channel, enabled API and [quota](https://developers.google.com/youtube/v3/getting-started). If a connection fails or a response is unreadable, press Enter to retry or Esc to return. Wait before trying again if YouTube is busy. |
+| `stream_authorization_missing` | Press `i` for details. Enter opens the [external player](#external-player) during ordinary `vibes login`. The playlist API supplies no playable stream for mpv. [Direct audio requires a separate source](feasibility.md#capability-gates). Local files work independently. |
+| `renewal_unverified` | Readiness still flags end-to-end renewal as unverified. A foreground session lasts up to one hour. Reopen with the same `--remember` flags to try the saved grant. |
+
+These [release checks](feasibility.md#phase-3-findings) remain open during the private preview.
+
+### Remembered sign-in
+
+- **Repeated consent** — Use `--remember` every time. Check the client, permission scope, playback mode, automatic radio, cache setting and desktop capabilities. A changed agreement or expired grant needs new consent. Google may reject a grant before the seven-day limit.
+- **`keyring_unavailable`** — Unlock Secret Service and check for `/usr/bin/secret-tool` on Linux. On macOS check the login Keychain. Omit `--remember` for a session in memory. The offline `--check` reports the selected mode and skips keyring access.
+- **Network error during renewal** — Retry the same launch when connectivity returns. The saved grant survives a transient failure. See [account switching and logout](authentication.md#remember-a-sign-in) before changing local data.
+
+### Sign-in browser
+
+**Agree & sign in** asks the local Linux desktop portal to open your default browser. If no tab appears, use the private link that appears in vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
+
+### Signed-in music
+
+- If Radio asks for a song, select a playable row and then select **Radio** in Browse. The station opens as a list. A selection starts playback.
+- If the catalog is unavailable, check your connection and [catalog installation](authentication.md#youtube-music-catalog). The service can change, rate-limit requests or omit a shelf in your region. No general YouTube fallback runs.
+- If lyrics are missing, check the [catalog environment](authentication.md#youtube-music-catalog), reopen Lyrics or load a local file. Availability varies by song.
+- Private notes mean you used `--read-only`. Sign in again without that flag and review [public comments](authentication.md#public-comments). If a thread is unavailable, try another song. To refresh, switch tabs and return. After an uncertain post, check YouTube before trying again.
+
+## Desktop controls
+
+If desktop controls are unavailable, start `vibes play` without `--mpris`. The optional service requires a local Linux graphical session with a private runtime directory and the user's Unix session bus. SSH is excluded. Select the correct vibes instance if other players are running. Foreground playback remains available with the keyboard if registration fails. A background job that explicitly requests `--mpris` exits with code 4 on connection failure or loss. Use your shell's job controls to terminate a background job without desktop controls.
+
+## External player
+
+- **No sound** — In `vibes login` open an owned playlist, select a known song and press Enter. Check the YouTube Music tab. Select the intended browser account, press Play if needed and check tab mute and your audio output. Mixed playlists may include entries unavailable in Music. Try a different song if the service declines one.
+- **A link appears** — Open the displayed private link manually. Automatic opening requires a local graphical Linux session, a standard user bus, a working XDG desktop portal with its backend and a default HTTPS handler. SSH, headless sessions and macOS use the link. Audio comes from the device running the browser. If opening was unconfirmed, check for an existing tab first.
+- **Playback keys unavailable** — Some browsers omit the track URL. Two players reporting the same URL or a change of track also prevent safe control. Use YouTube Music directly. Previous and Next use its queue. To choose another playlist entry, press Esc, move to the row and press Space. Closing vibes never closes a tab.
+
+## Local playback
+
+From the checkout run `cargo run --release -- play examples/first-light.ogg` for the [included sample](../examples/first-light.ogg). To check decoding without opening the audio device, add `--silent` after `play` and watch the clock. Check the active PipeWire or PulseAudio output and mute settings. Existing mpv windows have their own sessions and can stay open.
+
+- Missing or unverified system path — use a maintained Linux package at `/usr/bin/mpv` with root-owned, non-writable-by-others ancestors. Check the [dependency guide](dependencies.md) and procfs availability. The player ignores PATH overrides and checks the version on launch. Stay with `vibes --demo` on unverified systems.
+- File not found — check that the path exists relative to the directory you started in, or use an absolute path. Quote paths containing spaces. The earlier `song.flac` example was a placeholder. This error happens before the decoder opens the file.
+- File access or format error — choose a readable regular WAV, FLAC, MP3 or Ogg file via a direct path. Avoid playlists, symlinks, parent traversal and network mounts. A recognized header alone cannot guarantee valid audio.
+- Recovering — the child gets one restart for this playback attempt at the last confirmed second. Pause remains effective. If playback fails, press Space to retry or `⇧E` to skip, or use the displayed remapped keys. A new session starts fresh.
+
+## Planned checks
+
+Later versions will report detailed statuses, reason codes and remedies. No account IDs, paths, query strings, media names, tokens, raw errors or network probes by default. No automatic installs.
+
+| Check | Local evidence | Recovery |
+|---|---|---|
+| Terminal | TTY, dimensions, encoding, basic color and input capabilities | Plain mode, compact layout, remappable shortcuts, no special fonts |
+| mpv | Trusted package identity, version, required private IPC and audio support | Follow the [package matrix](platforms.md), use demo until verified |
+| Resolver | yt-dlp, matching EJS and JS runtime only if relevant. Distinguish unused, missing and unsupported | No implicit extraction. Explain a disabled provider |
+| Database | SQLite version, schema, ownership, writeability and bounded health check | Preserve original, offer read-only session or restore into a new path |
+| Keyring | Keychain or Secret Service availability without reading secrets | Unlock explicitly or opt into session-only sign-in |
+| Audio | Compiled outputs, separately report actual device status if accessible | Check host output, PipeWire or PulseAudio and Core Audio. SSH plays on the remote host |
+| Network | Skipped unless opt-in and destination disclosed | Time-limited checks to approved hosts only, no private queries or credentials |
+
+After an abnormal terminal exit use the shell's terminal reset facility if needed. If a session is stale, check ownership and liveness through diagnostics before removing anything. Do not paste raw logs or account details into reports.

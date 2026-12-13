@@ -1,0 +1,20 @@
+schema_version = 1
+
+[ui]
+theme = "rose"
+follow_terminal = false
+plain = false
+nerd_font = false
+mouse = true
+padding = true
+keymap = "left"
+
+[roles]
+focus = "red"
+selection = "magenta"
+playing = "green"
+marked = "yellow"
+
+[keys]
+filter = ["/", "f"]
+help = ["F1", "?"]

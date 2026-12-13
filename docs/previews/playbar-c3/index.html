@@ -1,0 +1,1547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>vibes · Playbar C3</title>
+<style>
+#side[hidden]{display:none} .compare .terminal{border:0} 
+*{box-sizing:border-box}
+:root{--ground:#171010;--term:#231717;--muted:#c0aaa1;--ink:#f2e7df;--line:#473230;--red:#fa9a89;--cream:#ead5c7}
+body{margin:0 auto;width:min(94%,1490px);background:var(--ground);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,footer,.row,.buttons,.logo,.meta,.name,.setting,.right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,footer,.meta{justify-content:space-between}
+header{height:68px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.logo,b,small,.count,button,.letter{font-family:ui-monospace,"DejaVu Sans Mono",monospace}
+.logo{font-size:25px;line-height:1;font-weight:650;letter-spacing:-.05em}
+.bars{display:inline-flex;align-items:flex-end;gap:3px;height:20px}
+.bars i{display:block;width:4px;background:var(--red);height:9px}
+.bars i:nth-child(2){height:15px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:20px}.bars i:nth-child(5){height:13px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,2.4vw,36px);letter-spacing:-.04em;line-height:1.28;font-weight:620}
+h2{font-size:19px;font-weight:600;letter-spacing:-.02em}p,small,footer{color:var(--muted)}
+small{font-size:12px;letter-spacing:.085em}
+.controls{margin:20px 0 25px;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center}
+.buttons{border:1px solid var(--line);background:#201616;border-radius:8px;gap:2px;flex-wrap:nowrap;padding:3px}
+button{color:var(--muted);background:transparent;border:0;padding:8px 13px;border-radius:5px;font:550 13px/1.3 ui-monospace,"DejaVu Sans Mono",monospace;cursor:pointer}
+button:hover{color:var(--ink);background:#382422}
+button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+button[aria-pressed=true]{color:#fff3e8;background:#4e3030;box-shadow:inset 0 0 0 1px #70463f}
+button[aria-pressed=true]{text-decoration:underline;text-decoration-color:var(--red);text-underline-offset:4px}
+#state{display:grid;grid-template-columns:repeat(2,1fr)}
+#show{display:grid;grid-template-columns:repeat(4,auto)}
+#stage{margin:0 auto;max-width:1440px}#stage.short{max-width:960px}
+article{margin:0 auto 23px}article[hidden],img[hidden],span[hidden],button[hidden]{display:none}
+.meta{margin-bottom:9px;min-height:32px}
+.letter{font-size:16px;color:var(--red);font-weight:bold}
+.name{gap:10px}
+.meta p{font-size:14px}.more{font-size:12px;padding:7px 10px;color:var(--cream);border:1px solid var(--line)}
+.terminal{background:var(--term);border:1px solid #513534;border-radius:8px;overflow:hidden;padding:0}
+footer{margin:10px 0 20px;border-top:1px solid var(--line);padding:16px 0;font-size:13px}
+footer b{font-weight:550;color:var(--cream)}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:980px){
+ .meta p{order:3;flex:0 0 100%}
+ .meta{gap:5px}button{padding:8px 10px}.controls{gap:10px}.row{align-items:flex-start}
+}
+@media (max-width:680px){
+ body{width:93%}header{height:54px;margin-bottom:16px}.logo{font-size:22px}
+ small{font-size:11px}.meta p{font-size:14px}.controls{gap:7px 8px}article{margin:0 0 20px}
+ button{padding:7px 8px;font-size:12px}h2{font-size:17px}
+ .more{padding:5px 8px}.terminal{overflow:auto}
+ .controls{margin:12px 0 22px}.buttons{padding:2px}
+}
+.terminal{overflow:auto;user-select:none;scrollbar-color:#70463f #231717}
+.terminal svg{display:block;width:100%;height:auto;overflow:hidden}
+.terminal [data-act="seek"]{touch-action:none;cursor:ew-resize!important}
+.big .terminal svg{width:var(--actual)}
+.terminal [data-act]:hover{fill:#fff0df;fill-opacity:.05}
+button:disabled,button:disabled:hover{opacity:.52;text-decoration:none;background:none;box-shadow:none;cursor:default}
+article{margin-bottom:18px}
+.sub{font-size:14px;color:var(--muted);margin:7px 0 0}
+#stage.short .meta{gap:6px}
+#stage.short .meta p{order:3;flex:0 0 100%}
+#stage{scroll-margin:20px}
+@media(min-width:1250px){.controls{gap:10px 15px}#reading{margin-left:auto}}
+@media(min-width:1480px){#reading{display:none}}
+</style>
+</head>
+<body>
+<header><div class="logo"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>vibes</div><small>PLAYBAR &nbsp; / &nbsp; STUDY C3</small></header>
+<main>
+<div class="row"><h1>One frame, three playbars</h1>
+<div class="buttons" role="group" id="show" aria-label="View a layout"><button>Compare</button><button>C3a</button><button>C3b</button><button>C3c</button></div>
+</div>
+<p class="sub">Each bar leaves one empty row between the timeline and the controls. Click pause or drag the dot to compare all three together.</p>
+<div class="controls">
+<div class="buttons" role="group" id="size" aria-label="Terminal size"><button>120 × 35</button><button>80 × 24</button></div>
+<div class="buttons" role="group" id="state" aria-label="Playback"><button>Playing</button><button>Paused</button></div>
+<div class="buttons" role="group" id="side" aria-label="Sidebars at 120 columns"><button>Browse</button><button>Info</button></div>
+<div class="buttons" role="group" id="reading" aria-label="Image size"><button>Fit</button><button>Actual size</button></div>
+<button id="reset">Reset</button>
+</div>
+<div id="live" role="status"></div>
+<section id="stage" aria-label="Playbar designs"></section>
+</main>
+<footer><span><b>1</b> <b>2</b> <b>3</b> full player &nbsp; · &nbsp; <b>Esc</b> compare &nbsp; · &nbsp; <b>Space</b> play or pause &nbsp; · &nbsp; <b>← →</b> seek</span><span>Rosé &nbsp; · &nbsp; Vibes Mono Nerd Font &nbsp; · &nbsp; Silent preview</span></footer>
+<template id="font-licenses">Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+# Nerd Fonts Licensing
+
+There are various sources used under various licenses:
+
+* Nerd Fonts source fonts, patched fonts, and folders with explict OFL SIL files are licensed under SIL OPEN FONT LICENSE Version 1.1 (see below).
+* Nerd Fonts original source code files (such as `.sh`, `.py`, `font-patcher` and others) are licensed under the MIT License (MIT) (see below).
+* Many other licenses are present in this project for even more detailed breakdown see: [License Audit](https://github.com/ryanoasis/nerd-fonts/blob/-/license-audit.md).
+
+## Source files not in folders containing an explicit license are using the MIT License (MIT)
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Ryan L McIntyre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Various Fonts, Patched Fonts, SVGs, Glyph Fonts, and any files in a folder with explicit SIL OFL 1.1 License
+
+Copyright (c) 2014, Ryan L McIntyre (https://ryanlmcintyre.com).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+materialdesign/LICENSE
+Pictogrammers Free License
+--------------------------
+
+This icon collection is released as free, open source, and GPL friendly by
+the [Pictogrammers](http://pictogrammers.com/) icon group. You may use it
+for commercial projects, open source projects, or anything really.
+
+# Icons: Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+Some of the icons are redistributed under the Apache 2.0 license. All other
+icons are either redistributed under their respective licenses or are
+distributed under the Apache 2.0 license.
+
+# Fonts: Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+All web and desktop fonts are distributed under the Apache 2.0 license. Web
+and desktop fonts contain some icons that are redistributed under the Apache
+2.0 license. All other icons are either redistributed under their respective
+licenses or are distributed under the Apache 2.0 license.
+
+# Code: MIT (https://opensource.org/licenses/MIT)
+The MIT license applies to all non-font and non-icon files.
+
+
+octicons/LICENSE
+MIT License
+
+Copyright (c) 2023 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+pomicons/LICENSE
+Copyright (c) 2021, Gabriele Lana gabriele.lana@gmail.com
+with Reserved Font Name Pomicons.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+powerline-extra/LICENSE
+MIT License
+
+Copyright (c) 2016 Ryan L McIntyre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+codicons/LICENSE.txt
+﻿Attribution 4.0 International
+
+=======================================================================
+
+Creative Commons Corporation ("Creative Commons") is not a law firm and
+does not provide legal services or legal advice. Distribution of
+Creative Commons public licenses does not create a lawyer-client or
+other relationship. Creative Commons makes its licenses and related
+information available on an "as-is" basis. Creative Commons gives no
+warranties regarding its licenses, any material licensed under their
+terms and conditions, or any related information. Creative Commons
+disclaims all liability for damages resulting from their use to the
+fullest extent possible.
+
+Using Creative Commons Public Licenses
+
+Creative Commons public licenses provide a standard set of terms and
+conditions that creators and other rights holders may use to share
+original works of authorship and other material subject to copyright
+and certain other rights specified in the public license below. The
+following considerations are for informational purposes only, are not
+exhaustive, and do not form part of our licenses.
+
+     Considerations for licensors: Our public licenses are
+     intended for use by those authorized to give the public
+     permission to use material in ways otherwise restricted by
+     copyright and certain other rights. Our licenses are
+     irrevocable. Licensors should read and understand the terms
+     and conditions of the license they choose before applying it.
+     Licensors should also secure all rights necessary before
+     applying our licenses so that the public can reuse the
+     material as expected. Licensors should clearly mark any
+     material not subject to the license. This includes other CC-
+     licensed material, or material used under an exception or
+     limitation to copyright. More considerations for licensors:
+	wiki.creativecommons.org/Considerations_for_licensors
+
+     Considerations for the public: By using one of our public
+     licenses, a licensor grants the public permission to use the
+     licensed material under specified terms and conditions. If
+     the licensor's permission is not necessary for any reason--for
+     example, because of any applicable exception or limitation to
+     copyright--then that use is not regulated by the license. Our
+     licenses grant only permissions under copyright and certain
+     other rights that a licensor has authority to grant. Use of
+     the licensed material may still be restricted for other
+     reasons, including because others have copyright or other
+     rights in the material. A licensor may make special requests,
+     such as asking that all changes be marked or described.
+     Although not required by our licenses, you are encouraged to
+     respect those requests where reasonable. More_considerations
+     for the public: 
+	wiki.creativecommons.org/Considerations_for_licensees
+
+=======================================================================
+
+Creative Commons Attribution 4.0 International Public License
+
+By exercising the Licensed Rights (defined below), You accept and agree
+to be bound by the terms and conditions of this Creative Commons
+Attribution 4.0 International Public License ("Public License"). To the
+extent this Public License may be interpreted as a contract, You are
+granted the Licensed Rights in consideration of Your acceptance of
+these terms and conditions, and the Licensor grants You such rights in
+consideration of benefits the Licensor receives from making the
+Licensed Material available under these terms and conditions.
+
+
+Section 1 -- Definitions.
+
+  a. Adapted Material means material subject to Copyright and Similar
+     Rights that is derived from or based upon the Licensed Material
+     and in which the Licensed Material is translated, altered,
+     arranged, transformed, or otherwise modified in a manner requiring
+     permission under the Copyright and Similar Rights held by the
+     Licensor. For purposes of this Public License, where the Licensed
+     Material is a musical work, performance, or sound recording,
+     Adapted Material is always produced where the Licensed Material is
+     synched in timed relation with a moving image.
+
+  b. Adapter's License means the license You apply to Your Copyright
+     and Similar Rights in Your contributions to Adapted Material in
+     accordance with the terms and conditions of this Public License.
+
+  c. Copyright and Similar Rights means copyright and/or similar rights
+     closely related to copyright including, without limitation,
+     performance, broadcast, sound recording, and Sui Generis Database
+     Rights, without regard to how the rights are labeled or
+     categorized. For purposes of this Public License, the rights
+     specified in Section 2(b)(1)-(2) are not Copyright and Similar
+     Rights.
+
+  d. Effective Technological Measures means those measures that, in the
+     absence of proper authority, may not be circumvented under laws
+     fulfilling obligations under Article 11 of the WIPO Copyright
+     Treaty adopted on December 20, 1996, and/or similar international
+     agreements.
+
+  e. Exceptions and Limitations means fair use, fair dealing, and/or
+     any other exception or limitation to Copyright and Similar Rights
+     that applies to Your use of the Licensed Material.
+
+  f. Licensed Material means the artistic or literary work, database,
+     or other material to which the Licensor applied this Public
+     License.
+
+  g. Licensed Rights means the rights granted to You subject to the
+     terms and conditions of this Public License, which are limited to
+     all Copyright and Similar Rights that apply to Your use of the
+     Licensed Material and that the Licensor has authority to license.
+
+  h. Licensor means the individual(s) or entity(ies) granting rights
+     under this Public License.
+
+  i. Share means to provide material to the public by any means or
+     process that requires permission under the Licensed Rights, such
+     as reproduction, public display, public performance, distribution,
+     dissemination, communication, or importation, and to make material
+     available to the public including in ways that members of the
+     public may access the material from a place and at a time
+     individually chosen by them.
+
+  j. Sui Generis Database Rights means rights other than copyright
+     resulting from Directive 96/9/EC of the European Parliament and of
+     the Council of 11 March 1996 on the legal protection of databases,
+     as amended and/or succeeded, as well as other essentially
+     equivalent rights anywhere in the world.
+
+  k. You means the individual or entity exercising the Licensed Rights
+     under this Public License. Your has a corresponding meaning.
+
+
+Section 2 -- Scope.
+
+  a. License grant.
+
+       1. Subject to the terms and conditions of this Public License,
+          the Licensor hereby grants You a worldwide, royalty-free,
+          non-sublicensable, non-exclusive, irrevocable license to
+          exercise the Licensed Rights in the Licensed Material to:
+
+            a. reproduce and Share the Licensed Material, in whole or
+               in part; and
+
+            b. produce, reproduce, and Share Adapted Material.
+
+       2. Exceptions and Limitations. For the avoidance of doubt, where
+          Exceptions and Limitations apply to Your use, this Public
+          License does not apply, and You do not need to comply with
+          its terms and conditions.
+
+       3. Term. The term of this Public License is specified in Section
+          6(a).
+
+       4. Media and formats; technical modifications allowed. The
+          Licensor authorizes You to exercise the Licensed Rights in
+          all media and formats whether now known or hereafter created,
+          and to make technical modifications necessary to do so. The
+          Licensor waives and/or agrees not to assert any right or
+          authority to forbid You from making technical modifications
+          necessary to exercise the Licensed Rights, including
+          technical modifications necessary to circumvent Effective
+          Technological Measures. For purposes of this Public License,
+          simply making modifications authorized by this Section 2(a)
+          (4) never produces Adapted Material.
+
+       5. Downstream recipients.
+
+            a. Offer from the Licensor -- Licensed Material. Every
+               recipient of the Licensed Material automatically
+               receives an offer from the Licensor to exercise the
+               Licensed Rights under the terms and conditions of this
+               Public License.
+
+            b. No downstream restrictions. You may not offer or impose
+               any additional or different terms or conditions on, or
+               apply any Effective Technological Measures to, the
+               Licensed Material if doing so restricts exercise of the
+               Licensed Rights by any recipient of the Licensed
+               Material.
+
+       6. No endorsement. Nothing in this Public License constitutes or
+          may be construed as permission to assert or imply that You
+          are, or that Your use of the Licensed Material is, connected
+          with, or sponsored, endorsed, or granted official status by,
+          the Licensor or others designated to receive attribution as
+          provided in Section 3(a)(1)(A)(i).
+
+  b. Other rights.
+
+       1. Moral rights, such as the right of integrity, are not
+          licensed under this Public License, nor are publicity,
+          privacy, and/or other similar personality rights; however, to
+          the extent possible, the Licensor waives and/or agrees not to
+          assert any such rights held by the Licensor to the limited
+          extent necessary to allow You to exercise the Licensed
+          Rights, but not otherwise.
+
+       2. Patent and trademark rights are not licensed under this
+          Public License.
+
+       3. To the extent possible, the Licensor waives any right to
+          collect royalties from You for the exercise of the Licensed
+          Rights, whether directly or through a collecting society
+          under any voluntary or waivable statutory or compulsory
+          licensing scheme. In all other cases the Licensor expressly
+          reserves any right to collect such royalties.
+
+
+Section 3 -- License Conditions.
+
+Your exercise of the Licensed Rights is expressly made subject to the
+following conditions.
+
+  a. Attribution.
+
+       1. If You Share the Licensed Material (including in modified
+          form), You must:
+
+            a. retain the following if it is supplied by the Licensor
+               with the Licensed Material:
+
+                 i. identification of the creator(s) of the Licensed
+                    Material and any others designated to receive
+                    attribution, in any reasonable manner requested by
+                    the Licensor (including by pseudonym if
+                    designated);
+
+                ii. a copyright notice;
+
+               iii. a notice that refers to this Public License;
+
+                iv. a notice that refers to the disclaimer of
+                    warranties;
+
+                 v. a URI or hyperlink to the Licensed Material to the
+                    extent reasonably practicable;
+
+            b. indicate if You modified the Licensed Material and
+               retain an indication of any previous modifications; and
+
+            c. indicate the Licensed Material is licensed under this
+               Public License, and include the text of, or the URI or
+               hyperlink to, this Public License.
+
+       2. You may satisfy the conditions in Section 3(a)(1) in any
+          reasonable manner based on the medium, means, and context in
+          which You Share the Licensed Material. For example, it may be
+          reasonable to satisfy the conditions by providing a URI or
+          hyperlink to a resource that includes the required
+          information.
+
+       3. If requested by the Licensor, You must remove any of the
+          information required by Section 3(a)(1)(A) to the extent
+          reasonably practicable.
+
+       4. If You Share Adapted Material You produce, the Adapter's
+          License You apply must not prevent recipients of the Adapted
+          Material from complying with this Public License.
+
+
+Section 4 -- Sui Generis Database Rights.
+
+Where the Licensed Rights include Sui Generis Database Rights that
+apply to Your use of the Licensed Material:
+
+  a. for the avoidance of doubt, Section 2(a)(1) grants You the right
+     to extract, reuse, reproduce, and Share all or a substantial
+     portion of the contents of the database;
+
+  b. if You include all or a substantial portion of the database
+     contents in a database in which You have Sui Generis Database
+     Rights, then the database in which You have Sui Generis Database
+     Rights (but not its individual contents) is Adapted Material; and
+
+  c. You must comply with the conditions in Section 3(a) if You Share
+     all or a substantial portion of the contents of the database.
+
+For the avoidance of doubt, this Section 4 supplements and does not
+replace Your obligations under this Public License where the Licensed
+Rights include other Copyright and Similar Rights.
+
+
+Section 5 -- Disclaimer of Warranties and Limitation of Liability.
+
+  a. UNLESS OTHERWISE SEPARATELY UNDERTAKEN BY THE LICENSOR, TO THE
+     EXTENT POSSIBLE, THE LICENSOR OFFERS THE LICENSED MATERIAL AS-IS
+     AND AS-AVAILABLE, AND MAKES NO REPRESENTATIONS OR WARRANTIES OF
+     ANY KIND CONCERNING THE LICENSED MATERIAL, WHETHER EXPRESS,
+     IMPLIED, STATUTORY, OR OTHER. THIS INCLUDES, WITHOUT LIMITATION,
+     WARRANTIES OF TITLE, MERCHANTABILITY, FITNESS FOR A PARTICULAR
+     PURPOSE, NON-INFRINGEMENT, ABSENCE OF LATENT OR OTHER DEFECTS,
+     ACCURACY, OR THE PRESENCE OR ABSENCE OF ERRORS, WHETHER OR NOT
+     KNOWN OR DISCOVERABLE. WHERE DISCLAIMERS OF WARRANTIES ARE NOT
+     ALLOWED IN FULL OR IN PART, THIS DISCLAIMER MAY NOT APPLY TO YOU.
+
+  b. TO THE EXTENT POSSIBLE, IN NO EVENT WILL THE LICENSOR BE LIABLE
+     TO YOU ON ANY LEGAL THEORY (INCLUDING, WITHOUT LIMITATION,
+     NEGLIGENCE) OR OTHERWISE FOR ANY DIRECT, SPECIAL, INDIRECT,
+     INCIDENTAL, CONSEQUENTIAL, PUNITIVE, EXEMPLARY, OR OTHER LOSSES,
+     COSTS, EXPENSES, OR DAMAGES ARISING OUT OF THIS PUBLIC LICENSE OR
+     USE OF THE LICENSED MATERIAL, EVEN IF THE LICENSOR HAS BEEN
+     ADVISED OF THE POSSIBILITY OF SUCH LOSSES, COSTS, EXPENSES, OR
+     DAMAGES. WHERE A LIMITATION OF LIABILITY IS NOT ALLOWED IN FULL OR
+     IN PART, THIS LIMITATION MAY NOT APPLY TO YOU.
+
+  c. The disclaimer of warranties and limitation of liability provided
+     above shall be interpreted in a manner that, to the extent
+     possible, most closely approximates an absolute disclaimer and
+     waiver of all liability.
+
+
+Section 6 -- Term and Termination.
+
+  a. This Public License applies for the term of the Copyright and
+     Similar Rights licensed here. However, if You fail to comply with
+     this Public License, then Your rights under this Public License
+     terminate automatically.
+
+  b. Where Your right to use the Licensed Material has terminated under
+     Section 6(a), it reinstates:
+
+       1. automatically as of the date the violation is cured, provided
+          it is cured within 30 days of Your discovery of the
+          violation; or
+
+       2. upon express reinstatement by the Licensor.
+
+     For the avoidance of doubt, this Section 6(b) does not affect any
+     right the Licensor may have to seek remedies for Your violations
+     of this Public License.
+
+  c. For the avoidance of doubt, the Licensor may also offer the
+     Licensed Material under separate terms or conditions or stop
+     distributing the Licensed Material at any time; however, doing so
+     will not terminate this Public License.
+
+  d. Sections 1, 5, 6, 7, and 8 survive termination of this Public
+     License.
+
+
+Section 7 -- Other Terms and Conditions.
+
+  a. The Licensor shall not be bound by any additional or different
+     terms or conditions communicated by You unless expressly agreed.
+
+  b. Any arrangements, understandings, or agreements regarding the
+     Licensed Material not stated herein are separate from and
+     independent of the terms and conditions of this Public License.
+
+
+Section 8 -- Interpretation.
+
+  a. For the avoidance of doubt, this Public License does not, and
+     shall not be interpreted to, reduce, limit, restrict, or impose
+     conditions on any use of the Licensed Material that could lawfully
+     be made without permission under this Public License.
+
+  b. To the extent possible, if any provision of this Public License is
+     deemed unenforceable, it shall be automatically reformed to the
+     minimum extent necessary to make it enforceable. If the provision
+     cannot be reformed, it shall be severed from this Public License
+     without affecting the enforceability of the remaining terms and
+     conditions.
+
+  c. No term or condition of this Public License will be waived and no
+     failure to comply consented to unless expressly agreed to by the
+     Licensor.
+
+  d. Nothing in this Public License constitutes or may be interpreted
+     as a limitation upon, or waiver of, any privileges and immunities
+     that apply to the Licensor or You, including from the legal
+     processes of any jurisdiction or authority.
+
+
+=======================================================================
+
+Creative Commons is not a party to its public
+licenses. Notwithstanding, Creative Commons may elect to apply one of
+its public licenses to material it publishes and in those instances
+will be considered the “Licensor.” The text of the Creative Commons
+public licenses is dedicated to the public domain under the CC0 Public
+Domain Dedication. Except for the limited purpose of indicating that
+material is shared under a Creative Commons public license or as
+otherwise permitted by the Creative Commons policies published at
+creativecommons.org/policies, Creative Commons does not authorize the
+use of the trademark "Creative Commons" or any other trademark or logo
+of Creative Commons without its prior written consent including,
+without limitation, in connection with any unauthorized modifications
+to any of its public licenses or any other arrangements,
+understandings, or agreements concerning use of licensed material. For
+the avoidance of doubt, this paragraph does not form part of the
+public licenses.
+
+Creative Commons may be contacted at creativecommons.org.
+
+font-awesome/LICENSE.txt
+Fonticons, Inc. (https://fontawesome.com)
+
+--------------------------------------------------------------------------------
+
+Font Awesome Free License
+
+Font Awesome Free is free, open source, and GPL friendly. You can use it for
+commercial projects, open source projects, or really almost whatever you want.
+Full Font Awesome Free license: https://fontawesome.com/license/free.
+
+--------------------------------------------------------------------------------
+
+# Icons: CC BY 4.0 License (https://creativecommons.org/licenses/by/4.0/)
+
+The Font Awesome Free download is licensed under a Creative Commons
+Attribution 4.0 International License and applies to all icons packaged
+as SVG and JS file types.
+
+--------------------------------------------------------------------------------
+
+# Fonts: SIL OFL 1.1 License
+
+In the Font Awesome Free download, the SIL OFL license applies to all icons
+packaged as web and desktop font files.
+
+Copyright (c) 2022 Fonticons, Inc. (https://fontawesome.com)
+with Reserved Font Name: "Font Awesome".
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+SIL OPEN FONT LICENSE
+Version 1.1 - 26 February 2007
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting — in part or in whole — any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+# Code: MIT License (https://opensource.org/licenses/MIT)
+
+In the Font Awesome Free download, the MIT license applies to all non-font and
+non-icon files.
+
+Copyright 2022 Fonticons, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in the
+Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+# Attribution
+
+Attribution is required by MIT, SIL OFL, and CC BY licenses. Downloaded Font
+Awesome Free files already contain embedded comments with sufficient
+attribution, so you shouldn't need to do anything additional when using these
+files normally.
+
+We've kept attribution comments terse, so we ask that you do not actively work
+to remove them from files, especially code. They're a great way for folks to
+learn about Font Awesome.
+
+--------------------------------------------------------------------------------
+
+# Brand Icons
+
+All brand icons are trademarks of their respective owners. The use of these
+trademarks does not indicate endorsement of the trademark holder by Font
+Awesome, nor vice versa. **Please do not use brand logos for any purpose except
+to represent the company, product, or service to which they refer.**
+
+
+powerline-symbols/LICENSE.txt
+Copyright 2013 Kim Silkebækken and other contributors
+https://github.com/powerline/powerline
+
+Permission is hereby granted, free of charge, to any person obtaining 
+a copy of this software and associated documentation files (the 
+"Software"), to deal in the Software without restriction, including 
+without limitation the rights to use, copy, modify, merge, publish, 
+distribute, sublicense, and/or sell copies of the Software, and to 
+permit persons to whom the Software is furnished to do so, subject to 
+the following conditions:
+
+The above copyright notice and this permission notice shall be 
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, 
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF 
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY 
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, 
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+weather-icons/OFL.txt
+Copyright (c) &lt;dates>, &lt;Erik Flowers> (&lt;URL|email>),
+with Reserved Font Name &lt;Reserved Font Name>.
+Copyright (c) &lt;dates>, &lt;additional Copyright Holder> (&lt;URL|email>),
+with Reserved Font Name &lt;additional Reserved Font Name>.
+Copyright (c) &lt;dates>, &lt;additional Copyright Holder> (&lt;URL|email>).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+</template>
+<script>
+'use strict';
+const fixture={"glyphs":[{"0":"M325 -16Q238 -16 174.5 33Q111 82 78 175.5Q45 269 45 401Q45 534 78 627Q111 720 174.5 768.5Q238 817 325 817Q412 817 475.5 768.5Q539 720 572 627Q605 534 605 401Q605 269 572 175.5Q539 82 475.5 33Q412 -16 325 -16ZM325 81Q360 81 390 95.5Q420 110 440 138L172 584Q163 559 156.5 511Q150 463 150 401Q150 285 173.5 214Q197 143 236 112Q275 81 325 81ZM211 665 479 219Q487 245 493.5 292.5Q500 340 500 401Q500 481 488 540.5Q476 600 453 640.5Q430 681 398 701Q366 721 325 721Q291 721 261 706.5Q231 692 211 665Z","1":"M75 0V100H285V595H72V687Q144 687 190.5 695Q237 703 267 726Q297 749 315 800H388V100H578V0Z","2":"M470 565Q470 632 433.5 670.5Q397 709 333 709Q271 709 233 670Q195 631 180 556H75Q79 636 113.5 694.5Q148 753 205 784.5Q262 816 333 816Q407 816 462.5 785Q518 754 548.5 697Q579 640 579 565Q579 487 541 420Q503 353 425 294L188 117V107H564V0H95V169L362 378Q417 422 443.5 467Q470 512 470 565Z","3":"M331 -16Q213 -16 144.5 50Q76 116 72 234H177Q186 165 226 128Q266 91 330 91Q393 91 431 127Q469 163 469 221Q469 280 432.5 317Q396 354 337 354H247V460H337Q398 460 435.5 494Q473 528 473 582Q473 639 435 674Q397 709 334 709Q268 709 226.5 670Q185 631 172 556H67Q73 679 144 747.5Q215 816 335 816Q408 816 464.5 788Q521 760 551.5 709Q582 658 582 590Q582 525 549.5 479Q517 433 461 418V402Q515 387 547 336Q579 285 579 213Q579 146 547.5 94Q516 42 459 13Q402 -16 331 -16Z","4":"M488 339H601V232H488V0H374V232H54V382L294 800H488ZM152 339H374V730L152 349Z","5":"M571 800V693H212V487H241Q259 508 291.5 520Q324 532 361 532Q426 532 476.5 498.5Q527 465 556 404.5Q585 344 585 265Q585 184 553 120Q521 56 463.5 20Q406 -16 333 -16Q223 -16 155.5 44.5Q88 105 76 214H183Q214 91 331 91Q397 91 436.5 138.5Q476 186 476 265Q476 342 438 386.5Q400 431 334 431Q288 431 254 409Q220 387 203 346H103V800Z","6":"M329 -14Q242 -14 182.5 32Q123 78 94 161.5Q65 245 65 357Q65 444 78.5 526.5Q92 609 125 673.5Q158 738 213 776Q268 814 346 814Q427 814 478.5 776.5Q530 739 556 676L459 636Q443 678 412.5 698.5Q382 719 341 719Q289 719 251.5 679.5Q214 640 193 570.5Q172 501 163 417Q178 465 227.5 499.5Q277 534 348 534Q417 534 470.5 499.5Q524 465 554.5 404Q585 343 585 262Q585 188 554 125Q523 62 465.5 24Q408 -14 329 -14ZM329 81Q396 81 436.5 130Q477 179 477 258Q477 338 436.5 388Q396 438 330 438Q261 438 220.5 388Q180 338 180 258Q180 179 220.5 130Q261 81 329 81Z","7":"M276 0H156L471 683V693H79V800H557V625Z","8":"M325 -13Q249 -13 191 18.5Q133 50 100 105.5Q67 161 67 233Q67 306 103.5 363Q140 420 191 443Q169 463 151.5 505.5Q134 548 134 597Q134 658 158.5 707.5Q183 757 226.5 787Q270 817 325 817Q380 817 423.5 787Q467 757 491.5 707.5Q516 658 516 597Q516 548 498.5 505.5Q481 463 459 443Q510 420 546.5 363Q583 306 583 233Q583 161 550 105.5Q517 50 459 18.5Q401 -13 325 -13ZM325 88Q372 88 406.5 107Q441 126 460 159Q479 192 479 233Q479 274 460 306.5Q441 339 407 357.5Q373 376 325 376Q278 376 243.5 357.5Q209 339 190 306.5Q171 274 171 233Q171 192 190 159Q209 126 243.5 107Q278 88 325 88ZM325 476Q353 476 375.5 491.5Q398 507 412 534.5Q426 562 426 596Q426 630 412 657Q398 684 375.5 699Q353 714 325 714Q297 714 273.5 699Q250 684 236.5 657Q223 630 223 596Q223 562 236.5 534.5Q250 507 273.5 491.5Q297 476 325 476Z","9":"M585 544Q585 482 562 419Q539 356 489 280L307 0H185L368 275L353 291Q327 282 299 282Q232 282 178.5 315.5Q125 349 95 409Q65 469 65 544Q65 623 98.5 685Q132 747 191 781.5Q250 816 326 816Q401 816 460 781.5Q519 747 552 685Q585 623 585 544ZM325 709Q257 709 215.5 663.5Q174 618 174 544Q174 470 215.5 425.5Q257 381 325 381Q393 381 434.5 425.5Q476 470 476 544Q476 618 434.5 663.5Q393 709 325 709Z","!":"M382 800V230H268V800ZM242 76Q242 115 264 137Q286 159 325 159Q365 159 387 137Q409 115 409 76Q409 37 387 15Q365 -7 325 -7Q286 -7 264 15Q242 37 242 76Z","\"":"M278 848 258 458H176L156 848ZM494 848 474 458H392L372 848Z","#":"M308 600H421L460 800H550L511 600H606V504H492L451 296H552V200H432L393 0H303L342 200H229L190 0H100L139 200H44V296H158L199 504H98V600H218L257 800H347ZM361 296 402 504H289L248 296Z","$":"M295 95V347L287 349Q190 369 140.5 427Q91 485 91 578Q91 676 146 738Q201 800 295 813V900H375V814Q471 804 529 741Q587 678 591 576H487Q473 631 445 664Q417 697 375 706V450L380 449Q477 429 526 371Q575 313 575 221Q575 124 521 61.5Q467 -1 375 -13V-100H295V-14Q200 -4 143.5 54Q87 112 83 204H189Q215 111 295 95ZM295 467V704Q251 693 227 660.5Q203 628 203 578Q203 537 228 507.5Q253 478 295 467ZM463 221Q463 261 439.5 290Q416 319 375 331V96Q416 107 439.5 139.5Q463 172 463 221Z","%":"M40 248 610 650V552L40 150ZM311 157Q311 242 347.5 286Q384 330 452 330Q521 330 557 286Q593 242 593 157Q593 72 557 28Q521 -16 452 -16Q384 -16 347.5 28Q311 72 311 157ZM495 157Q495 234 452 234Q409 234 409 157Q409 80 452 80Q495 80 495 157ZM339 643Q339 558 302.5 514Q266 470 198 470Q129 470 93 514Q57 558 57 643Q57 728 93 772Q129 816 198 816Q266 816 302.5 772Q339 728 339 643ZM155 643Q155 566 198 566Q241 566 241 643Q241 720 198 720Q155 720 155 643Z","&":"M70 192Q70 299 166 387L229 445L195 504Q154 572 154 633Q154 684 176.5 725Q199 766 239 789Q279 812 329 812Q376 812 414 789.5Q452 767 473.5 728Q495 689 495 641Q495 603 476 563.5Q457 524 422 489L364 431L440 299L491 396H603L498 198L613 0H486L437 86Q371 -10 265 -10Q211 -10 166.5 17Q122 44 96 90Q70 136 70 192ZM271 98Q305 98 331.5 119Q358 140 380 184L284 350L243 309Q184 248 184 194Q184 153 209 125.5Q234 98 271 98ZM293 553 311 522 350 558Q393 598 393 644Q393 671 375.5 689.5Q358 708 332 708Q303 708 284 687.5Q265 667 265 635Q265 598 293 553Z","'":"M386 848 366 458H284L264 848Z","(":"M390 -160Q267 -44 199.5 95.5Q132 235 132 380Q132 525 199.5 664.5Q267 804 390 920L518 916Q383 789 310 652.5Q237 516 237 380Q237 244 310 107.5Q383 -29 518 -156Z",")":"M132 -156Q267 -29 340 107.5Q413 244 413 380Q413 516 340 652.5Q267 789 132 916L260 920Q385 804 451.5 664.5Q518 525 518 380Q518 235 451.5 95.5Q385 -44 260 -160Z","*":"M325 273 219 101 128 168 259 321 62 369 97 477 284 399 268 601H382L366 399L553 477L588 369L391 321L522 168L431 101Z","+":"M275 300H63V400H275V612H375V400H587V300H375V88H275Z",",":"M324 -8Q283 -7 261 18Q239 43 239 89Q239 135 261.5 161Q284 187 325 187Q374 187 397.5 157Q421 127 421 66Q421 -4 404.5 -70Q388 -136 359 -180H229Q264 -149 289.5 -103Q315 -57 324 -8Z","-":"M83 400H567V300H83Z",".":"M325 -8Q300 -8 279 4.5Q258 17 245.5 38Q233 59 233 84Q233 110 245.5 130.5Q258 151 279 163.5Q300 176 325 176Q351 176 371.5 163.5Q392 151 404.5 130.5Q417 110 417 84Q417 59 404.5 38Q392 17 371.5 4.5Q351 -8 325 -8Z","/":"M429 848H537L221 -148H113Z",":":"M325 -8Q300 -8 279 4.5Q258 17 245.5 38Q233 59 233 84Q233 110 245.5 130.5Q258 151 279 163.5Q300 176 325 176Q351 176 371.5 163.5Q392 151 404.5 130.5Q417 110 417 84Q417 59 404.5 38Q392 17 371.5 4.5Q351 -8 325 -8ZM325 413Q300 413 279 425.5Q258 438 245.5 459Q233 480 233 505Q233 531 245.5 551.5Q258 572 279 584.5Q300 597 325 597Q351 597 371.5 584.5Q392 572 404.5 551.5Q417 531 417 505Q417 480 404.5 459Q392 438 371.5 425.5Q351 413 325 413Z",";":"M325 413Q300 413 279 425.5Q258 438 245.5 459Q233 480 233 505Q233 531 245.5 551.5Q258 572 279 584.5Q300 597 325 597Q351 597 371.5 584.5Q392 572 404.5 551.5Q417 531 417 505Q417 480 404.5 459Q392 438 371.5 425.5Q351 413 325 413ZM324 -8Q283 -7 261 18Q239 43 239 89Q239 135 261.5 161Q284 187 325 187Q374 187 397.5 157Q421 127 421 66Q421 -4 404.5 -70Q388 -136 359 -180H229Q264 -149 289.5 -103Q315 -57 324 -8Z","\u003c":"M107 272V428L543 644V531L180 355V345L543 169V56Z","=":"M83 533H567V433H83ZM83 267H567V167H83Z",">":"M107 169 470 345V355L107 531V644L543 428V272L107 56Z","?":"M251 230V246Q251 290 264.5 324.5Q278 359 298 384Q318 409 350 441Q394 486 415.5 520.5Q437 555 437 604Q437 651 408 680Q379 709 333 709Q226 709 201 576H95Q106 692 168.5 754Q231 816 334 816Q397 816 446.5 789Q496 762 523.5 713.5Q551 665 551 604Q551 553 536 514.5Q521 476 499.5 449.5Q478 423 443 389Q400 347 379.5 316Q359 285 359 240V230ZM225 76Q225 115 247 137Q269 159 308 159Q348 159 370 137Q392 115 392 76Q392 37 370 15Q348 -7 308 -7Q269 -7 247 15Q225 37 225 76Z","@":"M49 300Q49 550 127.5 683Q206 816 353 816Q469 816 530 742Q591 668 591 526V40H483V74H453Q431 25 377 25Q247 25 247 300Q247 575 377 575Q431 575 453 526H483Q483 617 450 663.5Q417 710 353 710Q254 710 202.5 605.5Q151 501 151 300Q151 94 204 -13Q257 -120 359 -120Q391 -120 419.5 -112Q448 -104 469 -89V-185Q448 -200 419.5 -208Q391 -216 359 -216Q209 -216 129 -83Q49 50 49 300ZM487 300Q487 391 472 430Q457 469 422 469Q387 469 372 430Q357 391 357 300Q357 209 372 170Q387 131 422 131Q457 131 472 170Q487 209 487 300Z","A":"M233 800H417L601 0H484L424 272H219L159 0H49ZM401 378 327 717H317L242 378Z","B":"M77 0V800H330Q403 800 450 774Q497 748 521 700Q545 652 545 590Q545 555 535 520.5Q525 486 504 457.5Q483 429 458 420Q488 412 516 384Q544 356 558 317Q572 278 572 228Q572 162 548 110Q524 58 474 29Q424 0 348 0ZM179 100H340Q387 100 415 118.5Q443 137 456 167.5Q469 198 469 234Q469 289 438 326Q407 363 340 363H179ZM179 463H335Q391 463 416.5 495.5Q442 528 442 578Q442 630 413.5 665Q385 700 323 700H179Z","C":"M68 400Q68 816 350 816Q465 816 532 740Q599 664 608 523H507Q494 614 454 661.5Q414 709 350 709Q261 709 219 634Q177 559 177 400Q177 241 217 166Q257 91 342 91Q402 91 439.5 135Q477 179 490 263H591Q582 129 517.5 56.5Q453 -16 342 -16Q68 -16 68 400Z","D":"M78 800H293Q448 800 527 699.5Q606 599 606 400Q606 201 527 100.5Q448 0 293 0H78ZM496 400Q496 548 445.5 620.5Q395 693 293 693H188V107H293Q395 107 445.5 179.5Q496 252 496 400Z","E":"M124 800H579V693H234V453H531V353H234V107H569V0H124Z","F":"M144 800H599V693H254V441H551V341H254V0H144Z","G":"M58 400Q58 816 341 816Q454 816 520.5 744.5Q587 673 598 543H496Q466 709 341 709Q252 709 209.5 634Q167 559 167 400Q167 238 209.5 161.5Q252 85 340 85Q379 85 413 113Q447 141 467.5 189.5Q488 238 488 294H325V400H581V0H488V63H459Q442 26 403 5.5Q364 -15 310 -15Q190 -15 124 91.5Q58 198 58 400Z","H":"M78 800H188V457H463V800H573V0H463V349H188V0H78Z","I":"M104 0V99H272V701H104V800H546V701H378V99H546V0Z","J":"M61 237V350H169V247Q169 173 205.5 132Q242 91 307 91Q373 91 409.5 132Q446 173 446 247V690H117V800H556V237Q556 119 490 51.5Q424 -16 307 -16Q192 -16 126.5 51.5Q61 119 61 237Z","K":"M228 800V434L483 800H610L325 392L599 0H466L228 340V0H118V800Z","L":"M164 800H273V107H599V0H164Z","M":"M58 800H233L324 337H334L424 800H593V0H493V460L496 720H485L399 270H253L166 720H155L158 460V0H58Z","N":"M71 800H258L472 73H483L479 303V800H580V0H393L179 727H168L172 497V0H71Z","O":"M45 400Q45 816 325 816Q605 816 605 400Q605 -16 325 -16Q45 -16 45 400ZM496 400Q496 559 454.5 634Q413 709 325 709Q237 709 195.5 634Q154 559 154 400Q154 241 195.5 166Q237 91 325 91Q413 91 454.5 166Q496 241 496 400Z","P":"M105 800H369Q441 800 495.5 771Q550 742 580 689Q610 636 610 565Q610 494 580 441Q550 388 495.5 359.5Q441 331 369 331H215V0H105ZM500 563Q500 623 466 658Q432 693 373 693H215V433H373Q432 433 466 468Q500 503 500 563Z","Q":"M304 -10Q216 -10 153 43Q90 96 57.5 189Q25 282 25 402Q25 523 57.5 615.5Q90 708 153 761Q216 814 304 814Q393 814 456 761Q519 708 551 615.5Q583 523 583 402Q583 330 571 267Q559 204 538 157L625 59L566 -16L485 74Q458 37 409.5 13.5Q361 -10 304 -10ZM304 91Q375 91 418 149L266 320L325 395L460 244Q468 265 475 308Q482 351 482 402Q482 505 458.5 575Q435 645 395 679Q355 713 304 713Q254 713 213.5 678.5Q173 644 149.5 574.5Q126 505 126 402Q126 299 149.5 229.5Q173 160 213.5 125.5Q254 91 304 91Z","R":"M84 800H346Q419 800 474.5 772Q530 744 560.5 691.5Q591 639 591 569Q591 483 540 424.5Q489 366 403 350L610 0H485L288 345H194V0H84ZM481 568Q481 624 444 658.5Q407 693 347 693H194V444H347Q407 444 444 478Q481 512 481 568Z","S":"M332 91Q399 91 437.5 126Q476 161 476 223Q476 268 448 297Q420 326 367 335L282 348Q81 383 81 576Q81 648 112.5 702.5Q144 757 202.5 786.5Q261 816 338 816Q453 816 523.5 752Q594 688 601 576H497Q481 640 440.5 674.5Q400 709 338 709Q268 709 228 673.5Q188 638 188 576Q188 530 216 501Q244 472 297 463L381 450Q482 433 533 375.5Q584 318 584 223Q584 151 552.5 97Q521 43 464 13.5Q407 -16 332 -16Q217 -16 147 43Q77 102 71 204H176Q191 150 231.5 120.5Q272 91 332 91Z","T":"M268 693H53V800H597V693H382V0H268Z","U":"M180 800V273Q180 187 218.5 139Q257 91 327 91Q398 91 436.5 139Q475 187 475 273V800H581V263Q581 128 515.5 56Q450 -16 326 -16Q201 -16 135.5 56Q70 128 70 263V800Z","V":"M323 83H333L491 800H601L417 0H233L49 800H166Z","W":"M176 328 189 80H202L257 600H400L452 80H465L481 328L531 800H629L542 0H385L333 527H320L264 0H108L21 800H126Z","X":"M236 385 48 800H173L311 493L321 441H332L343 493L482 800H602L414 390L588 0H462L340 276L329 331H319L307 276L183 0H62Z","Y":"M312 486 322 445H333L344 486L498 800H612L382 339V0H268V339L38 800H159Z","Z":"M88 193 490 683V693H88V800H563V607L161 117V107H563V0H88Z","[":"M150 -140V900H500V808H249V-48H500V-140Z","\\":"M429 -148 113 848H221L537 -148Z","]":"M150 -140V-48H401V808H150V900H500V-140Z","^":"M264 816H386L585 460H470L325 727L180 460H65Z","_":"M83 -50H567V-150H83Z","`":"M307 848 487 572H383L163 848Z","a":"M321 616Q430 616 488.5 559Q547 502 547 397V0H444V55H415Q368 -15 265 -15Q186 -15 138.5 32.5Q91 80 91 158Q91 233 137 281.5Q183 330 268 344L444 373V390Q444 448 410 481Q376 514 318 514Q256 514 215.5 482.5Q175 451 163 393H62Q69 496 138.5 556Q208 616 321 616ZM290 87Q331 87 366.5 108Q402 129 423 164.5Q444 200 444 243V276L282 250Q243 243 222.5 221Q202 199 202 163Q202 129 226.5 108Q251 87 290 87Z","b":"M224 55H195V0H90V848H195V545H224Q242 578 280.5 597Q319 616 366 616Q437 616 490 577.5Q543 539 572 467.5Q601 396 601 300Q601 204 572 132.5Q543 61 490 22.5Q437 -16 366 -16Q319 -16 280.5 3Q242 22 224 55ZM496 300Q496 401 456 457Q416 513 344 513Q271 513 231.5 457Q192 401 192 300Q192 199 231.5 143Q271 87 344 87Q416 87 456 143Q496 199 496 300Z","c":"M83 297Q83 394 115.5 466Q148 538 208.5 577Q269 616 349 616Q420 616 473.5 585.5Q527 555 557.5 499Q588 443 591 368H494Q482 436 442.5 474.5Q403 513 345 513Q270 513 228.5 456Q187 399 187 297Q187 197 227.5 142Q268 87 339 87Q392 87 429 120Q466 153 481 214H578Q573 145 541.5 93Q510 41 457.5 12.5Q405 -16 339 -16Q262 -16 204 22Q146 60 114.5 131Q83 202 83 297Z","d":"M301 -15Q233 -15 180.5 23Q128 61 99 132.5Q70 204 70 303Q70 401 99.5 472Q129 543 181 580Q233 617 301 617Q362 617 407.5 585Q453 553 471 506L465 848H562V228Q562 200 564.5 143.5Q567 87 580 0H488L471 88Q450 47 406 16Q362 -15 301 -15ZM320 84Q363 84 395.5 109.5Q428 135 447.5 183.5Q467 232 467 302Q467 407 425.5 463Q384 519 320 519Q254 519 212 463.5Q170 408 170 303Q170 198 212 141Q254 84 320 84Z","e":"M337 616Q447 616 508.5 535.5Q570 455 570 310L568 264H186Q194 176 233 130Q272 84 340 84Q436 84 486 184H585Q564 91 498.5 37.5Q433 -16 340 -16Q217 -16 149.5 68.5Q82 153 82 305Q82 400 113 470Q144 540 201.5 578Q259 616 337 616ZM469 361Q460 437 426.5 476.5Q393 516 337 516Q276 516 237.5 475.5Q199 435 188 361Z","f":"M228 0V497H106V600H228V671Q228 761 278.5 812.5Q329 864 418 864Q503 864 554 818Q605 772 610 690H511Q485 762 418 762Q380 762 359 737.5Q338 713 338 668V600H538V497H338V0Z","g":"M336 -216Q291 -216 246.5 -203Q202 -190 168 -161.5Q134 -133 117 -78L207 -43Q220 -84 253 -104Q286 -124 338 -124Q377 -124 408 -110.5Q439 -97 456.5 -68Q474 -39 474 8L480 110Q460 66 414 36.5Q368 7 308 7Q242 7 189.5 42.5Q137 78 106 145.5Q75 213 75 308Q75 406 106 474Q137 542 189 577.5Q241 613 306 613Q368 613 415 581Q462 549 480 504L492 600H575V15Q575 -60 545.5 -112Q516 -164 462 -190Q408 -216 336 -216ZM329 106Q373 106 406 129Q439 152 457.5 197.5Q476 243 476 308Q476 407 435 461Q394 515 329 515Q263 515 220.5 462.5Q178 410 178 310Q178 210 220.5 158Q263 106 329 106Z","h":"M98 848H204V555H233Q254 584 288.5 600Q323 616 365 616Q425 616 470 588Q515 560 539.5 508.5Q564 457 564 389V0H458V359Q458 433 425.5 472Q393 511 331 511Q269 511 236.5 472Q204 433 204 359V0H98Z","i":"M447 600V0H337V497H110V600ZM384 689Q351 689 327 713Q303 737 303 770Q303 803 327 827Q351 851 384 851Q419 851 442 827Q465 803 465 770Q465 737 442 713Q419 689 384 689Z","j":"M470 600V-23Q470 -114 419 -165Q368 -216 278 -216Q193 -216 142 -171Q91 -126 86 -46H188Q212 -115 278 -115Q317 -115 338.5 -90Q360 -65 360 -19V497H120V600ZM415 689Q382 689 358 713Q334 737 334 770Q334 803 358 827Q382 851 415 851Q450 851 473 827Q496 803 496 770Q496 737 473 713Q450 689 415 689Z","k":"M249 255V0H143V848H249V330L475 600H609L353 296L606 0H466Z","l":"M342 0Q294 0 265.5 12Q237 24 225.5 54Q214 84 214 136V754H98V848H314V155Q314 119 322 109Q330 99 363 99H552V0Z","m":"M167 600V552H192Q202 583 224 599.5Q246 616 278 616Q307 616 329 598Q351 580 363 547H388Q398 579 422.5 597.5Q447 616 482 616Q532 616 562.5 572.5Q593 529 593 456V0H492V413Q492 495 434 495Q377 495 377 413V0H277V413Q277 495 220 495Q162 495 162 413V0H61V600Z","n":"M98 600H204V555H233Q254 584 288.5 600Q323 616 365 616Q425 616 470 588Q515 560 539.5 508.5Q564 457 564 389V0H458V359Q458 433 425.5 472Q393 511 331 511Q269 511 236.5 472Q204 433 204 359V0H98Z","o":"M65 300Q65 396 97 467.5Q129 539 188 577.5Q247 616 325 616Q404 616 463 577.5Q522 539 554 467.5Q586 396 586 300Q586 204 554 132.5Q522 61 463 22.5Q404 -16 325 -16Q247 -16 188 22.5Q129 61 97 132.5Q65 204 65 300ZM482 300Q482 401 440.5 457Q399 513 325 513Q252 513 210.5 457Q169 401 169 300Q169 199 210.5 143Q252 87 325 87Q399 87 440.5 143Q482 199 482 300Z","p":"M69 -200V600H154L166 505Q175 534 203 559Q231 584 265.5 598.5Q300 613 340 613Q412 613 466 576Q520 539 550 467.5Q580 396 580 297Q580 200 550 128.5Q520 57 466 19Q412 -19 340 -19Q299 -19 263.5 -3.5Q228 12 200.5 37.5Q173 63 165 92L171 -200ZM321 80Q390 80 433.5 136Q477 192 477 297Q477 402 433.5 458.5Q390 515 321 515Q254 515 211.5 458Q169 401 169 298Q169 194 211.5 137Q254 80 321 80Z","q":"M537 -200Q505 -200 477.5 -186Q450 -172 435 -137.5Q420 -103 420 -43L426 93Q409 46 365 14Q321 -18 263 -18Q197 -18 147 19.5Q97 57 68.5 128.5Q40 200 40 297Q40 396 68.5 467.5Q97 539 147.5 576Q198 613 264 613Q322 613 366 581Q410 549 427 504L436 600H518V-26Q518 -64 526 -82Q534 -100 557 -100Q568 -100 577.5 -97Q587 -94 609 -80L610 -180Q593 -190 576 -195Q559 -200 537 -200ZM282 80Q344 80 383 137Q422 194 422 298Q422 403 382.5 459Q343 515 282 515Q219 515 179 459.5Q139 404 139 298Q139 192 179 136Q219 80 282 80Z","r":"M305 600V556H334Q351 585 381 600.5Q411 616 450 616Q520 616 560 565.5Q600 515 600 427V340H490V411Q490 512 411 512Q312 512 312 327V103H491V0H97V103H206V497H80V600Z","s":"M332 87Q390 87 420.5 108.5Q451 130 451 170Q451 197 425.5 214.5Q400 232 352 240L282 251Q187 266 142.5 309Q98 352 98 429Q98 516 160 566Q222 616 330 616Q441 616 504.5 560Q568 504 573 404H477Q464 458 426.5 485.5Q389 513 328 513Q268 513 235 491.5Q202 470 202 430Q202 403 227.5 385.5Q253 368 301 360L371 349Q466 334 511 291Q556 248 556 171Q556 84 496 34Q436 -16 331 -16Q224 -16 161.5 36.5Q99 89 94 184H192Q205 137 240.5 112Q276 87 332 87Z","t":"M299 600H559V497H299V197Q299 144 320 115.5Q341 87 382 87Q423 87 447 117Q471 147 483 210H576Q572 101 520.5 42.5Q469 -16 378 -16Q289 -16 241 38.5Q193 93 193 193V497H66V600H193V756H299Z","u":"M288 -15Q182 -15 137 49Q92 113 92 217V600H200V245Q200 198 210 161Q220 124 243 103.5Q266 83 312 83Q375 83 413 131Q451 179 451 273V600H558V0H469L459 88Q446 53 404 19Q362 -15 288 -15Z","v":"M52 600H165L324 99H333L491 600H597L405 0H244Z","w":"M27 600H130L174 310L198 80H208L259 600H399L453 80H463L484 310L529 600H623L526 0H386L331 521H321L270 0H124Z","x":"M237 285 57 600H181L312 369L321 340H330L339 369L478 600H594L410 295L583 0H457L335 208L326 237H317L308 208L185 0H68Z","y":"M167 600 315 151H354L492 600H597L384 -87Q366 -148 327 -182Q288 -216 237 -216Q163 -216 121 -174Q79 -132 73 -52H170Q181 -86 195.5 -100.5Q210 -115 233 -115Q253 -115 266.5 -101Q280 -87 291 -55L324 50H237L53 600Z","z":"M542 600V409L173 113V103H542V0H107V191L476 487V497H107V600Z","{":"M385 -152Q320 -152 284 -137Q248 -122 234.5 -89Q221 -56 221 -7V225Q221 285 197 307Q173 329 98 331V429Q173 431 197 453Q221 475 221 535V767Q221 816 234.5 849Q248 882 284 897Q320 912 385 912H552V815H393Q357 815 343.5 806.5Q330 798 330 774V539Q330 463 306 427Q282 391 231 378V382Q282 369 306 333.5Q330 298 330 221V-14Q330 -38 343.5 -46.5Q357 -55 393 -55H552V-152Z","|":"M275 800H375V-100H275Z","}":"M98 -152V-55H257Q293 -55 306.5 -46.5Q320 -38 320 -14V221Q320 298 344 333.5Q368 369 419 382V378Q368 391 344 427Q320 463 320 539V774Q320 798 306.5 806.5Q293 815 257 815H98V912H265Q332 912 367 897Q402 882 415.5 849Q429 816 429 767V535Q429 475 453 453Q477 431 552 429V331Q477 329 453 307Q429 285 429 225V-7Q429 -56 415.5 -89Q402 -122 367 -137Q332 -152 265 -152Z","~":"M286 320Q263 348 249 360Q235 372 217 372Q195 372 179.5 347Q164 322 158 278H63Q72 367 112.5 417.5Q153 468 215 468Q252 468 279 455.5Q306 443 324 425.5Q342 408 364 380Q387 352 401 340Q415 328 433 328Q455 328 470.5 353Q486 378 492 422H587Q578 333 537.5 282.5Q497 232 435 232Q398 232 371 244.5Q344 257 326 274.5Q308 292 286 320Z","é":"M337 616Q447 616 508.5 535.5Q570 455 570 310L568 264H186Q194 176 233 130Q272 84 340 84Q436 84 486 184H585Q564 91 498.5 37.5Q433 -16 340 -16Q217 -16 149.5 68.5Q82 153 82 305Q82 400 113 470Q144 540 201.5 578Q259 616 337 616ZM469 361Q460 437 426.5 476.5Q393 516 337 516Q276 516 237.5 475.5Q199 435 188 361ZM351 840H477L353 690H257Z","à":"M321 616Q430 616 488.5 559Q547 502 547 397V0H444V55H415Q368 -15 265 -15Q186 -15 138.5 32.5Q91 80 91 158Q91 233 137 281.5Q183 330 268 344L444 373V390Q444 448 410 481Q376 514 318 514Q256 514 215.5 482.5Q175 451 163 393H62Q69 496 138.5 556Q208 616 321 616ZM290 87Q331 87 366.5 108Q402 129 423 164.5Q444 200 444 243V276L282 250Q243 243 222.5 221Q202 199 202 163Q202 129 226.5 108Q251 87 290 87ZM296 690 172 840H298L392 690Z","ö":"M65 300Q65 396 97 467.5Q129 539 188 577.5Q247 616 325 616Q404 616 463 577.5Q522 539 554 467.5Q586 396 586 300Q586 204 554 132.5Q522 61 463 22.5Q404 -16 325 -16Q247 -16 188 22.5Q129 61 97 132.5Q65 204 65 300ZM482 300Q482 401 440.5 457Q399 513 325 513Q252 513 210.5 457Q169 401 169 300Q169 199 210.5 143Q252 87 325 87Q399 87 440.5 143Q482 199 482 300ZM145 770Q145 805 163.5 825Q182 845 214 845Q246 845 264.5 825Q283 805 283 770Q283 735 264.5 715Q246 695 214 695Q182 695 163.5 715Q145 735 145 770ZM367 770Q367 805 385.5 825Q404 845 436 845Q468 845 486.5 825Q505 805 505 770Q505 735 486.5 715Q468 695 436 695Q404 695 385.5 715Q367 735 367 770Z","›":"M440 397V273L210 52V180L368 332L210 483V616Z","‹":"M210 271V395L440 616V488L282 336L440 185V52Z","…":"M256 89Q256 137 273.5 162Q291 187 325 187Q359 187 376.5 162Q394 137 394 89Q394 42 376.5 17Q359 -8 325 -8Q291 -8 273.5 17Q256 42 256 89ZM469 89Q469 137 486 162Q503 187 537 187Q571 187 589 162Q607 137 607 89Q607 42 589 17Q571 -8 537 -8Q503 -8 486 17Q469 42 469 89ZM43 89Q43 137 60.5 162Q78 187 112 187Q146 187 163.5 162Q181 137 181 89Q181 42 163.5 17Q146 -8 112 -8Q78 -8 60.5 17Q43 42 43 89Z","":"M462 198 218 400 204 414V228Q204 212 192 200Q180 188 164 188Q146 188 134 200Q122 212 122 228V634Q122 652 134 664Q146 676 163 676Q180 676 192 664Q204 652 204 634V452L218 464L462 666Q482 684 504 672Q528 660 528 634V228Q528 204 504 192Q482 180 462 198Z","":"M175 708 539 484Q568 466 568 432Q568 398 539 380L175 156Q145 138 113 156Q82 172 82 208V656Q82 692 113 708Q144 726 175 708Z","":"M183 676H223Q248 676 266 658Q284 640 284 614V250Q284 224 266 206Q248 188 223 188H183Q158 188 140 206Q122 224 122 250V614Q122 640 140 658Q158 676 183 676ZM426 676H466Q491 676 510 658Q528 640 527 614V250Q527 224 510 206Q492 188 466 188H426Q401 188 383 206Q365 224 365 250V614Q365 640 383 658Q401 676 426 676Z","":"M189 198Q169 180 145 192Q122 204 122 228V634Q122 660 145 672Q168 684 189 666L432 464L447 452V634Q447 652 458 664Q470 676 487 676Q504 676 516 664Q528 652 527 634V228Q527 212 516 200Q504 188 487 188Q470 188 458 200Q446 212 447 228V414L432 400Z","−":"M83 400H567V300H83Z","·":"M325 302Q300 302 279 314.5Q258 327 245.5 348Q233 369 233 394Q233 420 245.5 440.5Q258 461 279 473.5Q300 486 325 486Q351 486 371.5 473.5Q392 461 404.5 440.5Q417 420 417 394Q417 369 404.5 348Q392 327 371.5 314.5Q351 302 325 302Z","–":"M583 400V300H67V400Z","":"M96 202Q0 297 0 432Q0 567 96 661Q190 756 326 757Q460 757 554 661Q650 566 650 432Q650 297 555 202Q460 107 326 107Q192 107 96 202Z","":"M540 658Q591 618 620 559Q649 500 648 432Q648 364 620 306Q591 246 540 204Q532 198 522 199Q512 200 506 208Q500 216 501 226Q502 236 509 242Q551 276 575 326Q599 376 599 432Q599 488 575 538Q551 586 509 622Q501 628 501 638Q500 648 506 656Q512 664 522 664Q532 664 540 658ZM479 582Q513 556 532 517Q551 478 551 432Q551 386 532 348Q513 308 479 280Q471 274 461 275Q451 276 445 284Q439 292 439 302Q440 312 448 318Q502 362 502 431Q502 500 448 546Q440 552 439 562Q438 572 445 580Q451 588 461 589Q471 590 479 584ZM418 508Q454 478 454 432Q454 386 418 356Q410 350 400 351Q390 352 383 360Q377 368 378 378Q379 388 387 394Q405 410 405 432Q405 454 387 470Q379 476 378 486Q377 496 383 504Q389 512 400 512Q410 514 418 508ZM306 656Q325 648 325 626V238Q325 216 306 208Q286 200 271 212L134 334H65Q38 334 19 353Q0 372 0 400V464Q0 492 19 511Q38 530 65 530H134L271 652Q286 664 306 656Z","":"M403 656Q421 648 421 626V238Q421 216 403 208Q383 200 367 212L231 334H161Q135 334 116 353Q97 372 97 400V464Q97 492 116 511Q135 530 161 530H231L367 652Q383 664 403 656ZM515 508Q551 478 551 432Q551 386 515 356Q507 350 497 351Q487 352 481 360Q475 368 476 378Q477 388 485 394Q503 410 503 432Q503 454 485 470Q477 476 475 486Q475 496 481 504Q487 512 497 512Q507 514 515 508Z"},{"0":"M325 -14Q231 -14 164.5 36Q98 86 64 179.5Q30 273 30 401Q30 531 64 623.5Q98 716 164.5 766Q231 816 325 816Q420 816 486 766Q552 716 586 623.5Q620 531 620 401Q620 273 586 179.5Q552 86 486 36Q420 -14 325 -14ZM325 110Q353 110 376 122Q399 134 417 159L193 535Q188 505 184.5 471.5Q181 438 181 402Q181 299 199 234.5Q217 170 250 140Q283 110 325 110ZM236 643 458 268Q462 296 465.5 329Q469 362 469 402Q469 454 462 505.5Q455 557 438 599Q421 641 393.5 666Q366 691 325 691Q298 691 275.5 679Q253 667 236 643Z","1":"M57 0V137H252V549H56V684Q125 684 169.5 691Q214 698 243 722.5Q272 747 293 800H427V137H594V0Z","2":"M445 556Q445 609 415.5 639.5Q386 670 333 670Q282 670 249.5 637.5Q217 605 204 543H55Q62 673 136.5 746Q211 819 333 819Q415 819 475.5 787Q536 755 568.5 695.5Q601 636 601 556Q601 472 558.5 406.5Q516 341 428 288L242 171V154H584V0H75V229L356 414Q402 444 423.5 478.5Q445 513 445 556Z","3":"M334 -19Q202 -19 128.5 50.5Q55 120 50 247H197Q217 129 331 129Q382 129 412.5 157Q443 185 443 231Q443 280 415.5 308Q388 336 338 336H252V477H339Q392 477 420.5 502.5Q449 528 449 573Q449 617 417.5 644Q386 671 336 671Q219 671 193 543H46Q51 674 127.5 746.5Q204 819 338 819Q417 819 477 790.5Q537 762 570.5 709.5Q604 657 604 589Q604 529 573.5 485Q543 441 489 423V402Q540 383 570 333Q600 283 600 213Q600 145 566.5 92Q533 39 472.5 10Q412 -19 334 -19Z","4":"M517 358H627V206H517V0H358V206H37V407L244 800H517ZM180 358H358V703L180 375Z","5":"M590 800V650H231V502H266Q287 520 316 530.5Q345 541 379 541Q446 541 498 507.5Q550 474 578.5 413.5Q607 353 607 273Q607 186 572.5 120Q538 54 476 17.5Q414 -19 333 -19Q206 -19 131.5 49Q57 117 50 241H200Q213 186 246 157.5Q279 129 329 129Q385 129 418 167.5Q451 206 451 273Q451 336 419 372Q387 408 331 408Q248 408 220 333H74V800Z","6":"M329 -14Q234 -14 170 36.5Q106 87 74 174Q42 261 42 368Q42 459 59 539.5Q76 620 112.5 682Q149 744 207.5 779Q266 814 349 814Q439 814 493 778.5Q547 743 576 685L436 630Q424 657 398.5 673.5Q373 690 340 690Q300 690 269 663.5Q238 637 220.5 586Q203 535 200 465Q223 496 266.5 517.5Q310 539 366 539Q434 539 488.5 505Q543 471 575.5 410.5Q608 350 608 271Q608 188 572.5 124Q537 60 474 23Q411 -14 329 -14ZM329 110Q385 110 417 151.5Q449 193 449 262Q449 328 417 370Q385 412 328 412Q274 412 240.5 371.5Q207 331 207 262Q207 193 240 151.5Q273 110 329 110Z","7":"M316 0H144L438 629V646H59V800H569V563Z","8":"M326 -14Q244 -14 181 17Q118 48 81.5 105.5Q45 163 45 246Q45 316 78 369Q111 422 167 451Q148 479 137 514Q126 549 126 587Q126 650 151.5 701.5Q177 753 222 784.5Q267 816 326 816Q385 816 429.5 784.5Q474 753 499 701.5Q524 650 524 587Q524 549 513.5 514Q503 479 484 451Q540 422 572.5 368.5Q605 315 605 244Q605 163 568.5 105.5Q532 48 469.5 17Q407 -14 326 -14ZM326 126Q363 126 391.5 141.5Q420 157 436 183.5Q452 210 452 244Q452 279 436 305Q420 331 391.5 344.5Q363 358 326 358Q288 358 259 344.5Q230 331 214 305Q198 279 198 244Q198 210 214 183Q230 156 259 141Q288 126 326 126ZM326 493Q346 493 363 505Q380 517 389.5 538Q399 559 399 586Q399 612 389.5 632.5Q380 653 363 665Q346 677 326 677Q305 677 287.5 665Q270 653 260 632.5Q250 612 250 586Q250 559 260 538Q270 517 287.5 505Q305 493 326 493Z","9":"M607 531Q607 467 585.5 405Q564 343 516 272L335 0H160L329 246L311 263Q301 260 287 260Q217 260 161.5 295Q106 330 74 392Q42 454 42 531Q42 614 78 680Q114 746 179 782.5Q244 819 325 819Q407 819 471 782.5Q535 746 571 680Q607 614 607 531ZM325 670Q269 670 233.5 632Q198 594 198 531Q198 469 233 430.5Q268 392 324 392Q380 392 415.5 430.5Q451 469 451 531Q451 594 416.5 632Q382 670 325 670Z","!":"M406 800V258H244V800ZM216 96Q216 148 244 174.5Q272 201 325 201Q378 201 405.5 174.5Q433 148 433 96Q433 45 405 18Q377 -9 325 -9Q272 -9 244 18Q216 45 216 96Z","\"":"M280 848 255 432H135L110 848ZM540 848 515 432H395L370 848Z","#":"M323 621H414L449 800H576L541 621H617V483H514L481 317H563V179H454L419 0H292L327 179H236L201 0H74L109 179H33V317H136L169 483H87V621H196L231 800H358ZM354 317 387 483H296L263 317Z","$":"M274 -15Q179 -1 122.5 59.5Q66 120 61 217H215Q241 127 330 127Q377 127 404.5 153.5Q432 180 432 226Q432 258 411.5 280.5Q391 303 356 311L273 327Q173 347 120.5 409Q68 471 68 569Q68 669 122.5 733.5Q177 798 274 814V900H393V814Q489 799 544.5 733.5Q600 668 604 563H455Q428 673 335 673Q285 673 256 646.5Q227 620 227 574Q227 541 247 517.5Q267 494 302 487L386 471Q486 451 538 389.5Q590 328 590 231Q590 133 537.5 68.5Q485 4 393 -13V-100H274Z","%":"M29 266 621 652V534L29 148ZM298 156Q298 238 340 284Q382 330 457 330Q531 330 573 284Q615 238 615 156Q615 74 573 27.5Q531 -19 457 -19Q382 -19 340 27Q298 73 298 156ZM491 156Q491 209 457 209Q422 209 422 156Q422 103 457 103Q491 103 491 156ZM352 644Q352 562 310 516Q268 470 193 470Q119 470 77 516Q35 562 35 644Q35 726 77 772.5Q119 819 193 819Q268 819 310 773Q352 727 352 644ZM159 644Q159 591 193 591Q228 591 228 644Q228 697 193 697Q159 697 159 644Z","&":"M49 195Q49 254 78.5 306.5Q108 359 170 411L202 439L178 480Q155 520 143.5 553.5Q132 587 132 621Q132 677 156.5 721.5Q181 766 225 790.5Q269 815 324 815Q375 815 416.5 791Q458 767 481.5 724.5Q505 682 505 629Q505 583 484.5 540.5Q464 498 423 462L384 425L437 333L481 409H620L507 213L630 0H455L415 69Q380 29 340 10Q300 -9 252 -9Q196 -9 149.5 18Q103 45 76 92Q49 139 49 195ZM278 136Q299 136 316.5 147Q334 158 350 182L270 320L259 309Q209 262 209 209Q209 178 229 157Q249 136 278 136ZM303 565 317 540 338 558Q376 592 376 628Q376 648 364 661Q352 674 333 674Q312 674 298.5 659.5Q285 645 285 622Q285 595 303 565Z","'":"M410 848 385 432H265L240 848Z","(":"M348 -199Q232 -71 171 77.5Q110 226 110 380Q110 534 171 682.5Q232 831 348 959H540Q413 826 343.5 676Q274 526 274 380Q274 234 343.5 84Q413 -66 540 -199Z",")":"M110 -199Q237 -66 306.5 84Q376 234 376 380Q376 526 306.5 676Q237 826 110 959H302Q418 831 479 682.5Q540 534 540 380Q540 226 479 77.5Q418 -71 302 -199Z","*":"M325 248 224 74 100 164 234 314 37 356 85 503 269 421 248 621H402L381 421L565 503L613 356L416 314L550 164L426 74Z","+":"M255 280H39V420H255V636H395V420H611V280H395V64H255Z",",":"M320 -11Q266 -10 238 22.5Q210 55 210 115Q210 177 239.5 209Q269 241 325 241Q453 241 453 83Q453 14 431.5 -59Q410 -132 374 -187H199Q242 -154 274.5 -106.5Q307 -59 320 -11Z","-":"M66 420H584V280H66Z",".":"M324 -11Q292 -11 264 5Q236 21 220 49Q204 77 204 109Q204 143 220 170Q236 197 264 213.5Q292 230 324 230Q358 230 385.5 213.5Q413 197 429 170Q445 143 445 109Q445 77 429 49Q413 21 385.5 5Q358 -11 324 -11Z","/":"M409 848H556L241 -148H94Z",":":"M324 -11Q292 -11 264 5Q236 21 220 49Q204 77 204 109Q204 143 220 170Q236 197 264 213.5Q292 230 324 230Q358 230 385.5 213.5Q413 197 429 170Q445 143 445 109Q445 77 429 49Q413 21 385.5 5Q358 -11 324 -11ZM324 372Q292 372 264 388Q236 404 220 432Q204 460 204 492Q204 526 220 553Q236 580 264 596.5Q292 613 324 613Q358 613 385.5 596.5Q413 580 429 553Q445 526 445 492Q445 460 429 432Q413 404 385.5 388Q358 372 324 372Z",";":"M324 372Q292 372 264 388Q236 404 220 432Q204 460 204 492Q204 526 220 553Q236 580 264 596.5Q292 613 324 613Q358 613 385.5 596.5Q413 580 429 553Q445 526 445 492Q445 460 429 432Q413 404 385.5 388Q358 372 324 372ZM320 -11Q266 -10 238 22.5Q210 55 210 115Q210 177 239.5 209Q269 241 325 241Q453 241 453 83Q453 14 431.5 -59Q410 -132 374 -187H199Q242 -154 274.5 -106.5Q307 -59 320 -11Z","\u003c":"M83 238V462L567 664V514L184 358V342L567 186V36Z","=":"M66 553H584V414H66ZM66 286H584V147H66Z",">":"M83 186 466 342V358L83 514V664L567 462V238L83 36Z","?":"M239 258V280Q239 323 252 356Q265 389 284 411.5Q303 434 333 464Q371 502 388.5 528.5Q406 555 406 593Q406 628 386 650Q366 672 332 672Q258 672 234 563H82Q92 686 157.5 752.5Q223 819 334 819Q405 819 458 791Q511 763 540 711.5Q569 660 569 593Q569 545 554 507.5Q539 470 517.5 443.5Q496 417 462 385Q425 350 407 324Q389 298 389 266V258ZM207 96Q207 148 235 174.5Q263 201 316 201Q369 201 396.5 174.5Q424 148 424 96Q424 45 396 18Q368 -9 316 -9Q263 -9 235 18Q207 45 207 96Z","@":"M35 307Q35 557 115 688Q195 819 348 819Q472 819 538 744.5Q604 670 604 530V40H467V81H435Q415 28 359 28Q297 28 266.5 96.5Q236 165 236 307Q236 448 266.5 516.5Q297 585 359 585Q414 585 435 532H467Q467 688 348 688Q256 688 208.5 591.5Q161 495 161 307Q161 114 209.5 14.5Q258 -85 353 -85Q414 -85 448 -65V-180Q410 -205 346 -205Q194 -205 114.5 -74Q35 57 35 307ZM473 307Q473 389 461.5 422.5Q450 456 424 456Q398 456 387 422.5Q376 389 376 307Q376 224 387 191Q398 158 424 158Q451 158 462 191.5Q473 225 473 307Z","A":"M192 800H458L620 0H456L411 239H229L182 0H30ZM382 392 329 671H313L259 392Z","B":"M54 0V800H330Q407 800 460 776.5Q513 753 540.5 707.5Q568 662 568 593Q568 556 557.5 523Q547 490 527 465Q507 440 479 424Q509 412 536 387.5Q563 363 579.5 324.5Q596 286 596 234Q596 154 564.5 102Q533 50 476 25Q419 0 342 0ZM198 138H341Q376 138 400 150.5Q424 163 435.5 187Q447 211 447 242Q447 289 420.5 315Q394 341 340 341H198ZM198 479H333Q376 479 399.5 505Q423 531 423 571Q423 612 399.5 637Q376 662 331 662H198Z","C":"M40 400Q40 607 116 713Q192 819 341 819Q466 819 539 739Q612 659 620 513H476Q448 670 341 670Q268 670 232 603.5Q196 537 196 400Q196 264 230 197Q264 130 332 130Q384 130 415.5 166.5Q447 203 462 276H605Q596 136 524.5 58.5Q453 -19 332 -19Q189 -19 114.5 87Q40 193 40 400Z","D":"M48 800H290Q452 800 536 698Q620 596 620 400Q620 204 536 102Q452 0 290 0H48ZM463 400Q463 526 420 587Q377 648 290 648H206V152H290Q377 152 420 213Q463 274 463 400Z","E":"M95 800H596V658H252V468H548V331H252V142H586V0H95Z","F":"M108 800H609V646H266V452H561V311H266V0H108Z","G":"M37 400Q37 607 113.5 713Q190 819 340 819Q463 819 536 743Q609 667 617 530H471Q443 670 340 670Q265 670 229 603.5Q193 537 193 400Q193 255 229 187.5Q265 120 343 120Q396 120 431 163.5Q466 207 466 274H322V418H602V0H466V66H430Q416 26 379 5Q342 -16 289 -16Q169 -16 103 91Q37 198 37 400Z","H":"M54 800H212V476H437V800H595V0H437V321H212V0H54Z","I":"M83 0V147H237V653H83V800H567V653H413V147H567V0Z","J":"M37 253V350H192V259Q192 197 221.5 163.5Q251 130 306 130Q361 130 391 163.5Q421 197 421 259V644H92V800H578V253Q578 126 505.5 53.5Q433 -19 306 -19Q180 -19 108.5 53.5Q37 126 37 253Z","K":"M236 800V439L449 800H620L380 394L606 0H428L236 332V0H80V800Z","L":"M130 800H287V154H608V0H130Z","M":"M41 800H257L320 387H337L400 800H609V0H473V353L483 661H466L404 257H246L184 661H167L177 353V0H41Z","N":"M50 800H298L456 122H472L464 417V800H601V0H353L195 678H179L187 383V0H50Z","O":"M30 400Q30 607 104.5 713Q179 819 325 819Q471 819 545.5 713Q620 607 620 400Q620 194 545.5 87.5Q471 -19 325 -19Q179 -19 104.5 87.5Q30 194 30 400ZM467 400Q467 537 432 603.5Q397 670 325 670Q253 670 218 603.5Q183 537 183 400Q183 264 218 197Q253 130 325 130Q397 130 432 197Q467 264 467 400Z","P":"M66 800H358Q437 800 496 769.5Q555 739 587.5 682.5Q620 626 620 551Q620 478 588 423Q556 368 496.5 338.5Q437 309 358 309H224V0H66ZM463 551Q463 596 435.5 621.5Q408 647 359 647H224V455H359Q408 455 435.5 480.5Q463 506 463 551Z","Q":"M306 -14Q219 -14 156 36.5Q93 87 59 180.5Q25 274 25 400Q25 526 59 619.5Q93 713 156 763.5Q219 814 306 814Q394 814 457 763.5Q520 713 554 619.5Q588 526 588 400Q588 332 577.5 273Q567 214 547 166L625 79L546 -17L478 59Q447 23 403 4.5Q359 -14 306 -14ZM306 125Q353 125 384 164L263 301L342 395L431 292Q436 315 438.5 342.5Q441 370 441 400Q441 491 424 552Q407 613 377.5 644Q348 675 306 675Q266 675 235 644Q204 613 187.5 552Q171 491 171 400Q171 309 187.5 248Q204 187 235 156Q266 125 306 125Z","R":"M46 800H342Q419 800 477.5 769.5Q536 739 568.5 683Q601 627 601 553Q601 470 553.5 411Q506 352 425 331L620 0H442L262 321H203V0H46ZM443 552Q443 596 414.5 621.5Q386 647 338 647H203V457H338Q386 457 414.5 482.5Q443 508 443 552Z","S":"M333 128Q387 128 417.5 154.5Q448 181 448 227Q448 261 426.5 283Q405 305 366 311L271 326Q170 343 115.5 405Q61 467 61 567Q61 644 94 701Q127 758 189 788.5Q251 819 334 819Q461 819 535 751.5Q609 684 616 563H469Q457 617 422.5 644.5Q388 672 335 672Q279 672 246.5 645Q214 618 214 571Q214 538 235.5 515.5Q257 493 296 487L390 472Q492 455 547 393Q602 331 602 232Q602 156 569 99Q536 42 475 11.5Q414 -19 332 -19Q206 -19 132.5 43Q59 105 52 217H204Q217 174 249.5 151Q282 128 333 128Z","T":"M244 647H36V800H614V647H406V0H244Z","U":"M203 800V284Q203 211 235.5 170.5Q268 130 327 130Q387 130 419.5 171.5Q452 213 452 288V800H603V279Q603 136 531 58.5Q459 -19 324 -19Q190 -19 118 58.5Q46 136 46 279V800Z","V":"M321 129H337L468 800H620L458 0H192L30 800H194Z","W":"M184 505 197 139H215L246 613H416L443 139H460L476 505L493 800H635L566 0H366L335 489H317L283 0H84L15 800H167Z","X":"M203 388 33 800H205L312 536L321 462H338L347 536L455 800H617L447 390L605 0H431L339 232L329 308H313L304 232L209 0H45Z","Y":"M312 521 321 449H338L347 521L470 800H631L407 306V0H245V306L21 800H191Z","Z":"M71 241 456 641V658H71V800H579V559L194 159V142H579V0H71Z","[":"M127 -169V929H523V795H279V-35H523V-169Z","\\":"M409 -148 94 848H241L556 -148Z","]":"M127 -169V-35H371V795H127V929H523V-169Z","^":"M239 819H411L620 440H462L325 696L188 440H30Z","_":"M66 -50H584V-190H66Z","`":"M326 848 514 527H373L135 848Z","a":"M318 632Q441 632 506 572.5Q571 513 571 402V0H424V60H389Q352 -15 251 -15Q197 -15 155.5 7.5Q114 30 91 70.5Q68 111 68 163Q68 243 116 293Q164 343 256 358L424 385V390Q424 442 396.5 469Q369 496 317 496Q263 496 229.5 469.5Q196 443 186 393H41Q50 503 124 567.5Q198 632 318 632ZM294 115Q329 115 359 131.5Q389 148 406.5 176Q424 204 424 237V267L288 246Q256 241 238.5 223Q221 205 221 178Q221 149 240 132Q259 115 294 115Z","b":"M252 58H216V0H66V848H216V556H252Q268 589 304 609Q340 629 384 629Q456 629 509 590Q562 551 591 478Q620 405 620 307Q620 209 591 136Q562 63 509 23.5Q456 -16 384 -16Q340 -16 304.5 4Q269 24 252 58ZM475 307Q475 394 439.5 442Q404 490 341 490Q278 490 242.5 442Q207 394 207 307Q207 219 242.5 171Q278 123 341 123Q405 123 440 171.5Q475 220 475 307Z","c":"M63 304Q63 404 97.5 478Q132 552 196.5 592Q261 632 347 632Q424 632 482.5 599Q541 566 574 505.5Q607 445 610 363H475Q462 425 428.5 459Q395 493 346 493Q281 493 244.5 443Q208 393 208 304Q208 217 243 169Q278 121 341 121Q385 121 416.5 149Q448 177 462 230H598Q592 154 558.5 98Q525 42 469 11.5Q413 -19 342 -19Q258 -19 194.5 20.5Q131 60 97 133Q63 206 63 304Z","d":"M278 -15Q210 -15 158 24.5Q106 64 77 137.5Q48 211 48 311Q48 412 77 483Q106 554 158 591.5Q210 629 278 629Q322 629 368 603Q414 577 438 525L436 848H584V237Q584 194 588 132Q592 70 602 0H461L441 84Q411 33 366.5 9Q322 -15 278 -15ZM322 121Q355 121 382.5 140Q410 159 426.5 200.5Q443 242 443 308Q443 405 408 450.5Q373 496 322 496Q271 496 235.5 449Q200 402 200 311Q200 221 235.5 171Q271 121 322 121Z","e":"M335 632Q456 632 524 548Q592 464 592 312Q592 287 588 257H208Q224 116 339 116Q417 116 461 191H605Q577 91 506.5 36Q436 -19 336 -19Q206 -19 133.5 67.5Q61 154 61 310Q61 408 94.5 480.5Q128 553 190 592.5Q252 632 335 632ZM455 371Q446 433 416 465Q386 497 335 497Q283 497 252 464.5Q221 432 210 371Z","f":"M187 0V475H64V613H187V660Q187 760 243 813.5Q299 867 404 867Q502 867 558 818Q614 769 620 677H477Q455 733 405 733Q375 733 359 713.5Q343 694 343 658V613H547V475H343V0Z","g":"M334 -219Q290 -219 245 -207.5Q200 -196 162.5 -169.5Q125 -143 101 -96L223 -42Q236 -70 264 -86Q292 -102 337 -102Q364 -102 390 -92Q416 -82 431.5 -58Q447 -34 447 9L448 119Q418 69 373 45Q328 21 280 21Q222 21 169.5 57Q117 93 84.5 159.5Q52 226 52 320Q52 426 84.5 494Q117 562 168 596Q219 630 275 630Q329 630 375.5 603Q422 576 449 525L467 613H598V40Q598 -54 565 -110.5Q532 -167 473 -193Q414 -219 334 -219ZM331 156Q365 156 393 173Q421 190 437.5 226.5Q454 263 454 324Q454 415 418 455.5Q382 496 331 496Q279 496 243.5 455Q208 414 208 329Q208 242 243.5 199Q279 156 331 156Z","h":"M74 848H225V558H261Q280 593 315.5 612.5Q351 632 395 632Q484 632 534 568Q584 504 584 390V0H433V351Q433 418 407 452Q381 486 329 486Q278 486 251.5 452Q225 418 225 351V0H74Z","i":"M474 613V0H318V475H91V613ZM388 685Q348 685 319.5 713Q291 741 291 782Q291 822 319.5 850.5Q348 879 388 879Q428 879 456.5 850.5Q485 822 485 782Q485 741 456.5 713Q428 685 388 685Z","j":"M493 613V-13Q493 -111 436 -165Q379 -219 276 -219Q177 -219 120.5 -170.5Q64 -122 59 -33H206Q229 -87 274 -87Q304 -87 320.5 -68Q337 -49 337 -13V475H105V613ZM415 685Q375 685 346.5 713Q318 741 318 782Q318 822 346.5 850.5Q375 879 415 879Q455 879 483.5 850.5Q512 822 512 782Q512 741 483.5 713Q455 685 415 685Z","k":"M251 249V0H100V848H251V345L451 613H620L389 305L617 0H438Z","l":"M350 0Q292 0 256.5 12.5Q221 25 206 60Q191 95 191 160V720H74V848H337V207Q337 162 348 147.5Q359 133 398 133H576V0Z","m":"M180 613V551H211Q220 591 243.5 611.5Q267 632 302 632Q335 632 357 611Q379 590 389 549H420Q430 588 454.5 610Q479 632 515 632Q563 632 590 589.5Q617 547 617 469V0H482V410Q482 439 470.5 454.5Q459 470 437 470Q416 470 404.5 454.5Q393 439 393 410V0H259V410Q259 439 247.5 454.5Q236 470 215 470Q193 470 181.5 454.5Q170 439 170 410V0H35V613Z","n":"M74 613H225V558H261Q280 593 315.5 612.5Q351 632 395 632Q484 632 534 568Q584 504 584 390V0H433V351Q433 418 407 452Q381 486 329 486Q278 486 251.5 452Q225 418 225 351V0H74Z","o":"M45 307Q45 406 79.5 479.5Q114 553 177.5 592.5Q241 632 325 632Q410 632 473.5 592.5Q537 553 571.5 479.5Q606 406 606 307Q606 208 571.5 134.5Q537 61 473.5 21Q410 -19 325 -19Q241 -19 177.5 21Q114 61 79.5 134.5Q45 208 45 307ZM461 307Q461 395 425.5 444Q390 493 325 493Q261 493 225.5 444Q190 395 190 307Q190 219 225.5 170Q261 121 325 121Q390 121 425.5 170Q461 219 461 307Z","p":"M48 -200V613H182L199 525Q215 560 242.5 583Q270 606 302.5 618Q335 630 364 630Q436 630 489.5 591Q543 552 572.5 479.5Q602 407 602 306Q602 206 572.5 134Q543 62 489.5 23.5Q436 -15 364 -15Q335 -15 302.5 -2.5Q270 10 242 33.5Q214 57 199 90L201 -200ZM320 121Q372 121 409 168Q446 215 446 306Q446 397 409 446.5Q372 496 320 496Q267 496 230.5 451.5Q194 407 194 310Q194 213 230.5 167Q267 121 320 121Z","q":"M532 -200Q494 -200 460.5 -185Q427 -170 406.5 -131Q386 -92 386 -20L387 90Q365 40 322.5 13Q280 -14 235 -14Q173 -14 126 24Q79 62 52 134Q25 206 25 306Q25 407 52 479.5Q79 552 127 591Q175 630 239 630Q282 630 323.5 603Q365 576 387 525L404 613H532V27Q532 -10 539 -34.5Q546 -59 574 -59Q587 -59 597.5 -56Q608 -53 625 -46V-180Q611 -186 587 -193Q563 -200 532 -200ZM284 121Q330 121 361 166Q392 211 392 308Q392 405 360.5 450.5Q329 496 284 496Q240 496 207.5 449Q175 402 175 308Q175 216 207.5 168.5Q240 121 284 121Z","r":"M317 613V559H353Q369 593 401 612Q433 631 474 631Q545 631 581.5 576Q618 521 618 415V318H464V395Q464 481 401 481Q363 481 343.5 444Q324 407 324 331V139H493V0H78V139H178V474H65V613Z","s":"M337 116Q385 116 411 131.5Q437 147 437 176Q437 199 418.5 212.5Q400 226 361 231L277 241Q177 253 128.5 299.5Q80 346 80 429Q80 524 146.5 578Q213 632 331 632Q455 632 523 575Q591 518 596 411H456Q434 497 330 497Q279 497 252 481Q225 465 225 436Q225 413 243 399.5Q261 386 300 381L385 371Q484 359 533 313Q582 267 582 184Q582 89 516.5 35Q451 -19 337 -19Q218 -19 152 35Q86 89 78 191H220Q247 116 337 116Z","t":"M319 613H579V474H319V212Q319 167 335.5 144Q352 121 383 121Q415 121 434.5 148Q454 175 466 236H599Q593 112 536 46.5Q479 -19 379 -19Q277 -19 222.5 41Q168 101 168 211V474H55V613H168V772H319Z","u":"M263 -15Q154 -15 112 51Q70 117 70 240V613H229V284Q229 239 234.5 201.5Q240 164 258 142Q276 120 317 120Q373 120 397.5 160Q422 200 422 288V613H580V0H443L424 89Q403 44 365.5 14.5Q328 -15 263 -15Z","v":"M33 613H185L321 117H338L474 613H617L446 0H204Z","w":"M21 613H161L188 349L201 127H218L252 613H414L448 127H465L477 349L503 613H629L554 0H369L335 491H318L284 0H96Z","x":"M202 294 33 613H197L309 403L320 364H335L345 403L461 613H616L445 302L605 0H437L338 187L328 225H312L303 187L203 0H44Z","y":"M186 613 322 171H359L477 613H620L436 -66Q414 -141 368 -180Q322 -219 255 -219Q171 -219 123 -171.5Q75 -124 67 -31H199Q209 -61 221 -73.5Q233 -86 254 -86Q272 -86 284 -72.5Q296 -59 306 -28L327 50H210L32 613Z","z":"M564 613V365L203 154V137H564V0H87V248L448 460V476H87V613Z","{":"M405 -190Q328 -190 281 -169Q234 -148 213.5 -103.5Q193 -59 193 9V182Q193 252 169.5 278Q146 304 74 307V453Q146 456 169.5 482Q193 508 193 578V751Q193 820 213.5 864Q234 908 281 929Q328 950 405 950H576V806H435Q395 806 380 794Q365 782 365 750V558Q365 481 338 443Q311 405 247 384V376Q311 355 338 317.5Q365 280 365 202V10Q365 -22 380 -34Q395 -46 435 -46H576V-190Z","|":"M255 800H395V-100H255Z","}":"M74 -190V-46H215Q255 -46 270 -34Q285 -22 285 10V202Q285 280 312 317.5Q339 355 403 376V384Q339 405 312 443Q285 481 285 558V750Q285 782 270 794Q255 806 215 806H74V950H245Q324 950 370 929Q416 908 436.5 864Q457 820 457 751V578Q457 508 480.5 482Q504 456 576 453V307Q504 304 480.5 278Q457 252 457 182V9Q457 -59 436.5 -103.5Q416 -148 370 -169Q324 -190 245 -190Z","~":"M272 307Q255 329 244.5 338.5Q234 348 222 348Q204 348 192 326.5Q180 305 175 266H52Q59 370 103.5 427.5Q148 485 221 485Q261 485 290.5 471.5Q320 458 338.5 439.5Q357 421 378 393Q395 371 405.5 361.5Q416 352 428 352Q446 352 458 373.5Q470 395 475 434H598Q591 330 546.5 272.5Q502 215 429 215Q389 215 359.5 228.5Q330 242 311.5 260.5Q293 279 272 307Z","é":"M335 632Q456 632 524 548Q592 464 592 312Q592 287 588 257H208Q224 116 339 116Q417 116 461 191H605Q577 91 506.5 36Q436 -19 336 -19Q206 -19 133.5 67.5Q61 154 61 310Q61 408 94.5 480.5Q128 553 190 592.5Q252 632 335 632ZM455 371Q446 433 416 465Q386 497 335 497Q283 497 252 464.5Q221 432 210 371ZM348 858H512L370 689H242Z","à":"M318 632Q441 632 506 572.5Q571 513 571 402V0H424V60H389Q352 -15 251 -15Q197 -15 155.5 7.5Q114 30 91 70.5Q68 111 68 163Q68 243 116 293Q164 343 256 358L424 385V390Q424 442 396.5 469Q369 496 317 496Q263 496 229.5 469.5Q196 443 186 393H41Q50 503 124 567.5Q198 632 318 632ZM294 115Q329 115 359 131.5Q389 148 406.5 176Q424 204 424 237V267L288 246Q256 241 238.5 223Q221 205 221 178Q221 149 240 132Q259 115 294 115ZM284 689 142 858H306L412 689Z","ö":"M45 307Q45 406 79.5 479.5Q114 553 177.5 592.5Q241 632 325 632Q410 632 473.5 592.5Q537 553 571.5 479.5Q606 406 606 307Q606 208 571.5 134.5Q537 61 473.5 21Q410 -19 325 -19Q241 -19 177.5 21Q114 61 79.5 134.5Q45 208 45 307ZM461 307Q461 395 425.5 444Q390 493 325 493Q261 493 225.5 444Q190 395 190 307Q190 219 225.5 170Q261 121 325 121Q390 121 425.5 170Q461 219 461 307ZM123 783Q123 826 145 849Q167 872 207 872Q247 872 268.5 849Q290 826 290 783Q290 740 268.5 717Q247 694 207 694Q166 694 144.5 717Q123 740 123 783ZM360 783Q360 826 381.5 849Q403 872 443 872Q483 872 505 849Q527 826 527 783Q527 740 505.5 717Q484 694 443 694Q403 694 381.5 717Q360 740 360 783Z","›":"M448 423V240L202 39V210L345 327L202 443V623Z","‹":"M202 240V423L448 624V453L305 337L448 220V40Z","…":"M249 115Q249 176 268.5 208.5Q288 241 325 241Q362 241 381.5 209Q401 177 401 115Q401 53 381.5 21Q362 -11 325 -11Q288 -11 268.5 21.5Q249 54 249 115ZM462 115Q462 177 481.5 209Q501 241 538 241Q575 241 594.5 208.5Q614 176 614 115Q614 54 594.5 21.5Q575 -11 538 -11Q501 -11 481.5 21Q462 53 462 115ZM36 115Q36 177 55.5 209Q75 241 112 241Q149 241 168.5 209Q188 177 188 115Q188 53 168.5 21Q149 -11 112 -11Q75 -11 55.5 21Q36 53 36 115Z","":"M462 198 218 400 204 414V228Q204 212 192 200Q180 188 164 188Q146 188 134 200Q122 212 122 228V634Q122 652 134 664Q146 676 163 676Q180 676 192 664Q204 652 204 634V452L218 464L462 666Q482 684 504 672Q528 660 528 634V228Q528 204 504 192Q482 180 462 198Z","":"M175 708 539 484Q568 466 568 432Q568 398 539 380L175 156Q145 138 113 156Q82 172 82 208V656Q82 692 113 708Q144 726 175 708Z","":"M183 676H223Q248 676 266 658Q284 640 284 614V250Q284 224 266 206Q248 188 223 188H183Q158 188 140 206Q122 224 122 250V614Q122 640 140 658Q158 676 183 676ZM426 676H466Q491 676 510 658Q528 640 527 614V250Q527 224 510 206Q492 188 466 188H426Q401 188 383 206Q365 224 365 250V614Q365 640 383 658Q401 676 426 676Z","":"M189 198Q169 180 145 192Q122 204 122 228V634Q122 660 145 672Q168 684 189 666L432 464L447 452V634Q447 652 458 664Q470 676 487 676Q504 676 516 664Q528 652 527 634V228Q527 212 516 200Q504 188 487 188Q470 188 458 200Q446 212 447 228V414L432 400Z","−":"M66 420H584V280H66Z","·":"M324 274Q292 274 264 290Q236 306 220 334Q204 362 204 394Q204 428 220 455Q236 482 264 498.5Q292 515 324 515Q358 515 385.5 498.5Q413 482 429 455Q445 428 445 394Q445 362 429 334Q413 306 385.5 290Q358 274 324 274Z","–":"M607 416V284H43V416Z","":"M96 202Q0 297 0 432Q0 567 96 661Q190 756 326 757Q460 757 554 661Q650 566 650 432Q650 297 555 202Q460 107 326 107Q192 107 96 202Z","":"M540 658Q591 618 620 559Q649 500 648 432Q648 364 620 306Q591 246 540 204Q532 198 522 199Q512 200 506 208Q500 216 501 226Q502 236 509 242Q551 276 575 326Q599 376 599 432Q599 488 575 538Q551 586 509 622Q501 628 501 638Q500 648 506 656Q512 664 522 664Q532 664 540 658ZM479 582Q513 556 532 517Q551 478 551 432Q551 386 532 348Q513 308 479 280Q471 274 461 275Q451 276 445 284Q439 292 439 302Q440 312 448 318Q502 362 502 431Q502 500 448 546Q440 552 439 562Q438 572 445 580Q451 588 461 589Q471 590 479 584ZM418 508Q454 478 454 432Q454 386 418 356Q410 350 400 351Q390 352 383 360Q377 368 378 378Q379 388 387 394Q405 410 405 432Q405 454 387 470Q379 476 378 486Q377 496 383 504Q389 512 400 512Q410 514 418 508ZM306 656Q325 648 325 626V238Q325 216 306 208Q286 200 271 212L134 334H65Q38 334 19 353Q0 372 0 400V464Q0 492 19 511Q38 530 65 530H134L271 652Q286 664 306 656Z","":"M403 656Q421 648 421 626V238Q421 216 403 208Q383 200 367 212L231 334H161Q135 334 116 353Q97 372 97 400V464Q97 492 116 511Q135 530 161 530H231L367 652Q383 664 403 656ZM515 508Q551 478 551 432Q551 386 515 356Q507 350 497 351Q487 352 481 360Q475 368 476 378Q477 388 485 394Q503 410 503 432Q503 454 485 470Q477 476 475 486Q475 496 481 504Q487 512 497 512Q507 514 515 508Z"}],"songs":["Signal Lights","The Long Way Home","Half a Mile","Glass Hours","Heading North","Saltwater","Almost There","Rooftop Cinema","Golden Hour (Live at the Old Railway Station, Extended Version)","A Small Departure","Lost Transmission","Neon Garden","Borrowed Time","Paper Moons","West End","Two Summers","Strömmar","Spare Key","The Visit","February","Every Other Day","Déjà vu","Into the Cold","Indigo","Silk Road","Midnight Sun","Quiet Thunder","Follow the River","No Signal","After Midnight","Pines","The Return"],"artists":["Mira Vale","Sunroom","Elliot Pine","The Hush","Vera Coast","Isla Grey","Low Bridge","Wren Atlas","The Paper Orbits"],"lyrics":["The harbour has a hundred eyes","Every window holds the sky","I left my coat beside the stairs","The ticket folded twice","A string of pearls along the rail","A bell beneath the waves","The city settles on the shore","Our names are on the glass","Take the long way out of town","Turn the radio down","Signal lights across the bay","One more mile to sail","Every colour finds its way","Through the silver veil","The water carries what we say","And leaves it on the tide","We will hear the morning train","On the other side"]};
+const palette={bg:'#231717',panel:'#2c1e1e',rule:'#4c3434',rail:'#332121',selection:'#4e3030',text:'#d8c9be',cream:'#e3d6cc',soft:'#a8958c',muted:'#89716a',red:'#d46e63',amber:'#d1a064',green:'#8da382',pink:'#cf9095',bright:'#de7568',signal:'#a3b898'};
+const clock=t=>[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');
+const cut=(s,n)=>s.length<=n?s:s.slice(0,n-1).trimEnd()+'…';
+const duration=214;
+const tagFor=id=>'C3'+('abc'[id-1]);
+const variants=[
+  ['Open','The original controls and stepped volume meter sit directly on the red fill.'],
+  ['Aligned','The outer controls line up with the times. A larger play icon and even volume ticks add weight.'],
+  ['Fine lines','Short rules flank the song. A speaker and a slim line show the volume.']
+];
+function renderPlayer(id,options,mode='full'){
+ const {width:w,paused,seconds,browse,info}=options;
+ const wide=w===120,h=wide?35:24;
+ const {bg,panel,rule,rail,selection,text,cream,soft,muted,red,amber,green,pink,bright,signal}=palette;
+ const {glyphs,songs,artists,lyrics}=fixture;
+ const outer=1.5,edge=w-outer,top=3.5,bar=h-8,end=bar-1;
+ const open=id===1,aligned=id===2,fine=id===3;
+ const last=Math.floor(end-1.5),count=last-6,lyric=Math.min(Math.floor(seconds/8),lyrics.length-1);
+ const left=wide&&browse?18.5:outer,right=wide&&info?w-41.5:edge;
+ const playing=!paused,playInk=playing?signal:bright;
+ const xpad=5,controls=bar+3.5,progress=bar+1.5;
+ const trackL=xpad+7,trackR=w-trackL-1,span=trackR-trackL;
+ const step=open?(wide?6:5):aligned?(wide?7:6):5;
+ const prev=open?(wide?6:7):aligned?xpad:xpad+2,toggle=prev+step,next=toggle+step;
+ const crop=mode==='full'?0:bar-.625;
+ const prefix='c'+id+'-',used=new Map(),layers=[],hits=[];
+ const px=c=>Math.round(c*12*100)/100,py=r=>Math.round(r*24*100)/100;
+ function rect(x,y,width,height,fill,rad=0,stroke='',line=1){
+  layers.push('<rect x="'+px(x)+'" y="'+py(y)+'" width="'+px(width)+'" height="'+py(height)+'" fill="'+fill+'" rx="'+rad+'"'+(stroke?' stroke="'+stroke+'" stroke-width="'+line+'"':'')+'/>')
+ }
+ function ruleLine(x,y,ex,ey,col=rule,thick=1){
+  layers.push('<path d="M'+px(x)+' '+py(y)+'L'+px(ex)+' '+py(ey)+'" stroke="'+col+'" stroke-width="'+thick+'" stroke-linecap="round"/>')
+ }
+ function label(x,y,s,color=text,bold=false,scale=1){
+  if(x<0||x+s.length>w||y<0||y>h)throw Error('Label outside player '+s);
+  const a=[];
+  for(const ch of s){
+   if(ch!==' '){
+    const special={'↵':'M528 675V310H97M280 510L81 310L280 110','⎇':'M88 718H235L450 118H569M315 718H567','⌃':'M60 283L325 668L590 283'};
+    const code=prefix+(bold?'b':'n')+ch.codePointAt(0);
+    if(!used.has(code)){
+     const path=special[ch]||glyphs[+bold][ch];
+     if(!path)throw Error('Missing glyph '+ch);
+     used.set(code,'<path id="'+code+'" d="'+path+'"'+(special[ch]?' fill="none" stroke="'+color+'" stroke-width="92" stroke-linejoin="round"':'')+'/>')
+    }
+    const icon=ch.codePointAt(0)>0xe000;
+    const k=scale*(icon?.021:.018);
+    const ox=px(x+.5)-325*k,oy=py(y)+(icon?432*k:7.25);
+    a.push('<use xlink:href="#'+code+'" transform="translate('+ox.toFixed(2)+' '+oy.toFixed(2)+') scale('+k+' -'+k+')"/>');
+   }
+   x++;
+  }
+  layers.push('<g fill="'+color+'">'+a.join('')+'</g>');
+ }
+ const align=(end,y,s,col,bold)=>label(end-s.length,y,s,col,bold);
+ const hit=(what,x,y,len,high)=>{hits.push({what,x,y,len,high})};
+ function button(what,x,y,len,high){
+  hit(what,x,y,len,high);
+  layers.push('<rect data-act="'+what+'" x="'+px(x)+'" y="'+py(y)+'" width="'+px(len)+'" height="'+py(high)+'" fill="transparent" style="cursor:pointer"/>')
+ }
+ const frameEnd=end;
+ const box=prefix+'outer';
+ const defs='<clipPath id="'+box+'"><rect x="'+px(outer)+'" y="'+py(top)+'" width="'+px(edge-outer)+'" height="'+py(frameEnd-top)+'" rx="11"/></clipPath>';
+ rect(0,crop,w,h-crop,bg);
+ const center=Math.floor((top+end)/2)+.5;
+ if(mode==='full'){
+  label(2,1.5,'vibes',cream,true);
+  label(9,1.5,'‹ Playlists / Night Ferry',soft);
+  align(w-2,1.5,'Playlists  Browse  Info  Queue  YOUTUBE',text);
+ }
+ if(mode==='full'){
+ layers.push('<g clip-path="url(#'+box+')">');
+ const from=left+2.5,to=right-2.5;
+ if(left>outer){
+  rect(outer,top,left-outer,end-top,panel);
+  ruleLine(left,top,left,end);
+  if(mode==='full'){
+   label(4,5.5,'Search songs',text);
+   label(2,6.5,'·',amber,true);label(4,6.5,'Playlists',cream,true);
+   label(4,7.5,'Queue',text);align(left-1.5,7.5,'31',soft);
+   ruleLine(3.5,9,16.5,9);
+   ['Top Picks','Radio','Discovery'].forEach((v,i)=>label(4,10.5+i,v,text));
+  }
+ }
+ if(right<edge){
+  rect(right,top,edge-right,end-top,panel);
+  ruleLine(right,top,right,end);
+  const l=right+2.5,r=edge-2.5;
+  if(mode==='full'){
+   label(l,5.5,'Lyrics',amber,true);
+   label(l+7,5.5,'|',muted);label(l+9,5.5,'Comments',soft);
+   label(l+18,5.5,'|',muted);label(l+20,5.5,'Related',soft);
+   label(l,7.5,'Signal Lights',cream,true);align(r,7.5,'Follow on',green);
+   ruleLine(l,8.5,r,8.5);
+  }
+  const lines=last-9,start=Math.min(Math.max(0,lyric-Math.floor(lines/2)),Math.max(0,lyrics.length-lines));
+  for(let i=0;i<lines&&i+start<lyrics.length;i++){
+   const ix=i+start,y=i+10.5,now=ix===lyric;
+   if(y<crop)continue;
+   if(now)label(l-1.5,y,'›',playInk,true);
+   label(l,y,clock(8*ix),now?playInk:muted,now);
+   label(l+7,y,cut(lyrics[ix],r-l-7),now?cream:ix<lyric?soft:text,now);
+  }
+ }
+ const channel=from+Math.floor((to-from)*.56);
+ if(mode==='full'){
+  label(from,4.5,'Night Ferry',cream,true);
+  align(to,4.5,'[+ Playlist]',amber);
+  ruleLine(from,5.5,to,5.5);
+  align(from+5,6.5,'#',soft);label(from+7,6.5,'TITLE',soft,true);
+  label(channel,6.5,'CHANNEL',soft,true);align(to-1,6.5,'TIME',soft,true);
+ }
+ const thumb=Math.max(2,Math.round(count*count/songs.length));
+ for(let i=0;i<count;i++){
+  const y=i+7.5,live=i===0,selected=i===3;
+  if(y<crop)continue;
+  if(selected){rect(from-1,y-.5,to-from+1.5,1,selection);label(from-1,y,'›',red,true)}
+  if(live)label(from,y,playing?'':'',playInk);
+  if(i===10)label(from,y,'!',amber,true);
+  align(from+5,y,String(i+1).padStart(2,'0'),selected?cream:soft);
+  label(from+7,y,cut(songs[i],channel-from-9),selected?cream:live?(playing?signal:pink):i===10?muted:text,selected||live);
+  label(channel,y,i===6?'–':cut(artists[i%artists.length],to-8-channel),selected?text:soft);
+  if(live||i===10)align(to-1,y,live?'03:34':'N/A',live?soft:amber);
+ }
+ ruleLine(to+1.25,7.15,to+1.25,end-.5,rule);
+ ruleLine(to+1.25,7.15,to+1.25,7+thumb,soft,2.4);
+ layers.push('</g>');
+ rect(outer,top,edge-outer,frameEnd-top,'none',11,rule,1.2);
+ if(mode==='full'){
+  rect(left+2,top-.48,10,.96,bg);label(left+2.5,top,'› TRACKS',red,true);
+  rect(left+14.5,top-.48,9,.96,bg);label(left+15.5,top,'04 / 32',soft);
+  for(const [x,side,mark] of [[left,'browse',browse?'<':'>'],[right,'info',info?'>':'<']]){
+    rect(x-.5,center-.53,1,1.06,bg);label(x-.5,center,mark,soft,true);
+    if(wide)button(side,x-1,center-.8,2,1.6);
+  }
+ }
+ }
+ rect(outer,bar,edge-outer,5,'#302020',11,'#5b3736',1.25);
+ const timeColor='#baa198',mutedLine='#70514d';
+ label(xpad,progress,clock(seconds),aligned?cream:text);
+ align(w-xpad,progress,'−'+clock(duration-seconds),timeColor);
+ ruleLine(trackL,progress,trackR,progress,mutedLine,aligned?2:1.35);
+ const dot=trackL+seconds/duration*span;
+ ruleLine(trackL,progress,dot,progress,bright,aligned?2.8:1.65);
+ layers.push('<circle cx="'+px(dot)+'" cy="'+py(progress)+'" r="5.6" fill="'+cream+'"/>');
+ const skipInk=aligned?timeColor:text;
+ label(prev,controls,'',skipInk,false,aligned?1.12:1);
+ label(toggle,controls,playing?'':'',playing?bright:signal,false,open?1:aligned?1.45:1.22);
+ label(next,controls,'',skipInk,false,aligned?1.12:1);
+ const title=songs[0],artist=artists[0],mid=(w-title.length-artist.length-5)/2;
+ label(mid,controls,title,cream,true);label(mid+title.length+2,controls,'·',open?soft:bright,true);
+ label(mid+title.length+5,controls,artist,timeColor);
+ if(open){
+  for(let i=0;i<8;i++){
+   const ht=(i+1)*.088;
+   rect(w-19+i+.08,controls+.34-ht,.83,ht,i<5?signal:'#805653');
+  }
+  align(w-6,controls,'64%',text);
+ }else if(aligned){
+  for(let i=0;i<10;i++)rect(w-xpad-15+i+.25,controls-.255,.5,.51,i<6?signal:'#72504e');
+  align(w-xpad,controls,'64%',text);
+ }else{
+  const len=wide?9:3,ink='#67413e';
+  ruleLine(mid-2-len,controls,mid-2,controls,ink,1.3);
+  ruleLine(w-mid+2,controls,w-mid+2+len,controls,ink,1.3);
+  label(w-20,controls,'',text,false,1.27);
+  ruleLine(w-17,controls,w-11,controls,mutedLine,2);
+  ruleLine(w-17,controls,w-17+.64*6,controls,signal,2.4);
+  align(w-6,controls,'64%',text);
+ }
+ button('toggle',toggle-2.5,controls-.5,6,1);
+ button('seek',trackL,progress-.5,span,1);
+ if(mode==='full'){
+  let x=2;
+  const keys=['WASD nav','↵ play','Space '+(paused?'resume':'pause'),'/ filter','⎇A add'];
+  if(wide)keys.push('I details','G P picker');
+  function hint(v){
+   const i=v.lastIndexOf(' '),key=v.slice(0,i);
+   label(x,h-1.45,key,cream,true);label(x+i,h-1.45,v.slice(i),soft);
+   x+=(key==='Space'?'Space resume'.length:v.length)+(wide?3:2);
+  }
+  keys.forEach(hint);x=w-(wide?18:17);hint('? help');hint('⌃C quit');
+ }
+ const hh=mode==='full'?h:6.25;
+ const desc=tagFor(id)+' · '+variants[id-1][0]+' · '+(playing?'Playing':'Paused')+' · Signal Lights by Mira Vale · '+clock(seconds)+' of 03:34 · Volume 64%';
+ const xml='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="'+desc+'" width="'+px(w)+'" height="'+py(hh)+'" viewBox="0 '+py(crop)+' '+px(w)+' '+py(hh)+'"><defs>'+defs+[...used.values()].join('')+'</defs>'+layers.join('')+'</svg>';
+ return {xml,count,hits,width:w,height:h,crop,bar,trackL,trackR,mid};
+}
+
+const get=s=>document.querySelector(s),stage=get('#stage');
+const initial={show:0,size:0,state:0,reading:0,browse:true,info:true,seconds:73};
+const state={...initial};
+function showView(index){
+ state.show=index;render();
+ get('#show').children[index].focus({preventScroll:true});
+ window.scrollTo(0,0);
+}
+function change(action){
+ if(action==='toggle')state.state=1-state.state;
+ if((action==='browse'||action==='info')&&!state.size)state[action]=!state[action];
+ render()
+}
+function seek(t){
+ t=Math.max(0,Math.min(duration,Math.round(t)));
+ if(t===state.seconds)return;
+ state.seconds=t;render()
+}
+const cards=variants.map(([title,summary],i)=>{
+ const tag=tagFor(i+1),card=document.createElement('article');
+ card.innerHTML='<div class="meta"><div class="name"><span class="letter">'+tag+'</span><h2>'+title+'</h2></div><p>'+summary+'</p><button class="more" aria-label="View '+tag+' in the player">Full player ↗</button></div><div class="terminal"></div>';
+ card.querySelector('button').onclick=()=>showView(i+1);
+ const el=card.querySelector('.terminal');
+ let pointer;
+ function scrub(e){
+  const box=el.querySelector('svg').getBoundingClientRect(),g=el.geometry;
+  const col=(e.clientX-box.left)*g.width/box.width;
+  seek(duration*(col-g.trackL)/(g.trackR-g.trackL))
+ }
+ el.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary)return;
+  const action=e.target.closest('[data-act]')?.dataset.act;
+  if(!action)return;
+  e.preventDefault();
+  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+  if(action==='seek'){
+   pointer=e.pointerId;el.setPointerCapture(pointer);scrub(e)
+  }else change(action)
+ };
+ el.onpointermove=e=>{if(pointer===e.pointerId)scrub(e)};
+ el.onpointerup=e=>{if(pointer===e.pointerId){scrub(e);pointer=undefined}};
+ el.onlostpointercapture=el.onpointercancel=()=>{pointer=undefined};
+ stage.appendChild(card);return card
+});
+function render(){
+ const {show,size,state:paused,reading,seconds}=state;
+ const width=size?80:120;get('#side').hidden=!show;
+ const browse=!size&&state.browse,info=!size&&state.info;
+ stage.className=(show?'single':'compare')+(size?' short':'')+(reading?' big':'');
+ stage.style.setProperty('--actual',width*12+'px');
+ for(const id of ['show','size','state','reading']){
+  Array.from(get('#'+id).children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===state[id])))
+ }
+ Array.from(get('#side').children).forEach((el,i)=>{
+  el.setAttribute('aria-pressed',String(i?info:browse));el.disabled=!!size;
+  el.title=size?'Sidebars are available at 120 columns':'Show or hide '+(i?'Info':'Browse')
+ });
+ get('#live').textContent=(show?variants[show-1][0]:'All layouts')+' · '+width+' columns · '+(paused?'Paused':'Playing')+' · '+clock(seconds)+' of 03:34';
+ cards.forEach((card,i)=>{
+  card.hidden=!!show&&show!==i+1;
+  card.querySelector('button').hidden=!!show;
+  const el=card.querySelector('.terminal');
+  if(card.hidden){el.replaceChildren();return}
+  const frame=renderPlayer(i+1,{width,browse,info,paused,seconds},show?'full':'strip');
+  el.innerHTML=frame.xml;el.geometry=frame
+ })
+}
+for(const id of ['show','size','state','reading','side']){
+ Array.from(get('#'+id).children).forEach((el,i)=>{
+  el.onclick=()=>{
+   if(id==='show')return showView(i);
+   if(id==='side')return change(i?'info':'browse');
+   state[id]=i;render();
+   if(id==='reading'&&!i)cards.forEach(card=>card.querySelector('.terminal').scrollLeft=0)
+  };
+  el.onpointerup=()=>el.blur()
+ })
+}
+get('#reset').onclick=()=>{Object.assign(state,initial);showView(0)};
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return;
+ if(e.key==='Escape')showView(0);
+ else if(['1','2','3'].includes(e.key))showView(Number(e.key));
+ else if(e.key==='ArrowRight'||e.key==='ArrowLeft')seek(state.seconds+(e.key==='ArrowRight'?5:-5));
+ else if(e.key===' '){
+  if(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')&&!e.target.closest('#show'))return;
+  if(!e.repeat)change('toggle');
+ }else return;
+ e.preventDefault()
+});
+render();
+</script>
+</body>
+</html>

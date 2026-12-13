@@ -1,0 +1,95 @@
+# Configuration
+
+## Phase 1
+
+### Create your file
+
+Run `vibes config init` for the left-hand defaults or `vibes --keymap vim config init` for the [right-hand Vim layout](keybindings.md#vim-keymap). From a checkout use `cargo run --release -- config init`. The command prints the path, creates any missing directories and never replaces an existing file. Normal startup works without a file and creates nothing.
+
+| System | Default location |
+|---|---|
+| Linux | `$XDG_CONFIG_HOME/vibes/config.toml` when the root is absolute, otherwise `~/.config/vibes/config.toml` |
+| macOS | `~/Library/Application Support/vibes/config.toml` |
+
+Use `vibes --config PATH` to select one file explicitly. For example, try `vibes --config examples/shortcuts.toml` from this checkout. Add `config check` to validate the effective settings without opening the player. `vibes --no-config` runs with built-in settings for one session.
+
+### Edit shortcuts
+
+The starter file contains every action with its default keys and a short description. Under `[keys]`, remove the leading `#` from the lines you want to edit. Keep one `[keys]` section. This example is a complete file.
+
+```toml
+schema_version = 1
+
+[ui]
+keymap = "left"
+
+[keys]
+help = ["Ctrl+E", "?"]
+filter = "e"
+add_to_playlist = "Alt+Y"
+```
+
+Press Ctrl+E or `?` for Help. The first key in the list appears in the shortcut bar as `⌃E`. The Add to playlist shortcut appears as `Alt+Y`. Use [literal key names](keybindings.md#custom-shortcuts) in the file. A string or a list of one to eight strings replaces that action’s preset bindings. Comment the line out again to restore the preset. Changing `keymap` switches the defaults for all actions without overrides.
+
+The actions `music_search`, `recommendations`, `radio`, `discovery`, `comments` and `write_comment` default to `[]`. Their controls remain available through Browse, Home or the Comments tab. Assign a shortcut such as `music_search = "F3"` under `[keys]` to fill in the blank in Help. To remove it again, comment out the line or set it to `[]`. Other actions require at least one shortcut.
+
+### Apply and recover
+
+Save the file while vibes is running. It waits for a short pause in file changes, validates the whole file, then updates input, menus, help and hints together. It handles editors that replace the file on save. Invalid edits leave the active settings in place. If there is a collision, the message names both actions. Fix the file and save again.
+
+Use `⇧R` or the shortcut shown for **Reload config** in Help if file notifications are unavailable or you created the settings directory after launching vibes. A manual reload retries the file watch. To diagnose a startup failure, run `vibes config check`. An invalid file exits with code 2. A missing default file uses built-ins. An explicit path must exist for reading.
+
+### Other settings and limits
+
+- `schema_version = 1` is required. Optional sections are `[ui]`, `[roles]` and `[keys]`. Unknown fields or versions are rejected. See the [theme example](../examples/config.toml) and [terminal colors](themes.md).
+- Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Press Shift+T to preview the [collection](themes.md). Run `vibes setup` to install matching terminal presets.
+- When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
+- Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.
+- Set `album_radio = false` in `[ui]` to disable automatic radio after the last track. It defaults to true. Demo album endings and local queues started with `--album` use the existing catalog once per session. With [authorized in-app audio](authentication.md#private-audio-preview) and repeat off, the optional catalog helper can refill the queue with related songs. If radio was disabled at consent, sign in again to enable automatic lookups.
+- In `[ui]`, `padding = true` leaves one column on each side and one row above and below the player at 80×24 and larger. Set `padding = false` to reclaim the space or use [terminal padding](themes.md#window-padding). This setting reloads while the player is running.
+- The defaults include `keymap = "left"` and `mouse = true`. Set `keymap = "vim"` for right-hand movement or `keymap = "classic"` for legacy controls. If upgrading, remove old `actions`, `palette`, `mark` and `search` overrides. Set `mouse = false` to keep native terminal selection. `--keymap` selects the base preset before applying `[keys]`. It stays in force across reloads, as do `--no-mouse`, `--theme` and `--plain`.
+- Choose a trusted regular UTF-8 file up to 16 KiB. Paths containing symlinks or `..` are rejected. The default file and its immediate directory must belong to you and deny group and other write access. Keep secrets out of settings.
+
+## Sign-in and cache
+
+Use [`login --remember`](authentication.md#remember-a-sign-in) on each launch to opt into system credential storage. The Desktop client file is separate from TOML. Changing the audio, radio or cache options can require a new agreement. The [playlist cache](authentication.md#playlist-cache) uses a private OS cache directory and survives a restart. Use `login --no-cache` to bypass it for one session.
+
+## Proposed extensions
+
+The example below illustrates later phases. The offline parser rejects the additional fields.
+
+Use a versioned TOML file with a bundled theme name. Store under the application subdirectory of XDG_CONFIG_HOME on Linux and Application Support on macOS. Use XDG_STATE_HOME for session state, XDG_DATA_HOME for durable library data, XDG_CACHE_HOME for replaceable caches and XDG_RUNTIME_DIR for validated runtime objects. On macOS use Application Support, Caches and a private user-specific temporary runtime directory. Use a distinct application directory and verify ownership before writing. Check for [name collisions](product.md) before installation. Only absolute validated roots are eligible.
+
+```toml
+schema_version = 1
+
+[ui]
+theme = "rose"
+artwork = false
+mouse = false
+animations = false
+
+[keys]
+filter = ["/", "f"]
+
+[cache]
+metadata_mib = 50
+artwork_mib = 100
+lyrics_mib = 10
+
+[ai]
+enabled = false
+provider = "ollama"
+allow_cloud_fallback = false
+max_tool_calls = 8
+timeout_seconds = 45
+
+[ai.privacy]
+share_history = false
+share_library = false
+persist_conversations = false
+```
+
+Credentials, request headers and signed locations never belong here. Reject unknown schema versions and invalid types, limits, destinations, [bindings](keybindings.md) and [themes](themes.md). Parse and validate a candidate in isolation. Apply all changes in one event or keep the last valid settings and identify the offending field without printing its value. No background file polling.
+
+Future CLI commands include `vibes config preview`, `reload`, `migrate` and `reset`. Preview changes without writing. Require confirmation for reset or destructive migration, make a private validated backup, write a same-directory temporary file, synchronize and atomically replace. Never overwrite an unreadable or newer configuration.

@@ -1,0 +1,17 @@
+# Copy the desired bindings into [keys] in your vibes config.
+schema_version = 1
+[keys]
+help = ["?"]
+focus = ["d", "Tab"]
+prev_focus = ["a", "Shift+Tab"]
+add_to_playlist = ["Alt+A"]
+filter = ["/", "f"]
+pause = ["Space"]
+next = ["Shift+E"]
+previous = ["Shift+Q"]
+rewind = ["Shift+A"]
+seek = ["Shift+D"]
+up = ["w", "Up"]
+down = ["s", "Down"]
+open = ["Enter"]
+quit = ["Ctrl+C"]

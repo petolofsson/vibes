@@ -1,0 +1,19 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, true)"
+---
+ vibes  < Library             Playlists  Browse  Info  DEMO
++ > LIBRARY - 01 / 37 -------------------------------------+
+| Saved music and artists                                  |
+|>   01  Night Lines                                 Album |
+|    02  海辺の駅 🚉                                 03:31 |
+|    03  Café sur la mer                             03:32 |
+|    04  موج البحر                                   03:33 |
+|    05  Signals 👩‍🚀                                  03:34 |
+|    06  We took the last train across the coast an~ 03:35 |
+|    07  Field recording                             03:36 |
+|    08  Untitled                                    03:37 |
++=================|----------------------------------------+
+|  <  II   >   Window Seat      01:18 / 04:18    VOL 64%   |
++----------------------------------------------------------+
+ WASD nav   Enter open   / filter          ? help   ^C quit

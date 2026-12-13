@@ -1,0 +1,32 @@
+# Vibes Azur
+[colors.primary]
+background = "#171C24"
+foreground = "#CBD2DC"
+
+[colors.cursor]
+cursor = "#7A9EC4"
+text = "#171C24"
+
+[colors.selection]
+background = "#324259"
+text = "#DAE0E8"
+
+[colors.normal]
+black = "#1F2630"
+red = "#C4787A"
+green = "#85AD8C"
+yellow = "#D1A775"
+blue = "#7A9EC4"
+magenta = "#A68CB8"
+cyan = "#78AEB0"
+white = "#BCC4CF"
+
+[colors.bright]
+black = "#596475"
+red = "#D68F91"
+green = "#9BC2A2"
+yellow = "#E0BA8B"
+blue = "#92B4D6"
+magenta = "#BBA3CC"
+cyan = "#8FC2C4"
+white = "#DAE0E8"
