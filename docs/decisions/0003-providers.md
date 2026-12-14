@@ -99,3 +99,9 @@ Revision 40 extends the optional Music session to all listener-initiated Browse 
 ## Phase 6.1 · Hybrid access · 2026-12-13
 
 The owner confirmed the hybrid approach. Keep desktop OAuth and the YouTube Data API for channel checks, owned playlist reads and authorized public comments. Use `ytmusicapi` for Music discovery and lyrics under the limits above. This keeps the Google grant out of the Music helper while supporting personalized Browse. The relative risk of account suspension is unknown. Playlist additions remain [session-only](../navigation.md#add-to-a-playlist).
+
+## Phase 6.1 · Private resolver selection · 2026-12-14
+
+A system update left a different yt-dlp version ahead of an existing compatible installation. Keep the two fixed [resolver paths](../authentication.md#private-audio-preview) and the exact 2026.12.06 pin. Check protected candidates in system-first order with an empty input and the isolated version command. Send a track only to the verified installation. Never switch tools after sending a track or when cancelled.
+
+Use the same selection for the explicit offline audio check and the first fresh lookup. During playback reuse a successful choice only while its protected path, device, inode and change time still match. Doctor and ordinary login checks remain passive. No package changes or additional search paths.

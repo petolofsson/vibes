@@ -5,14 +5,14 @@ Phase numbers indicate earliest meaningful execution. The first working release 
 ## Phase 6.1 verification
 
 - **Sidebar navigation** — At 120×35, hide both sidebars with the arrows. From the list, press `a`, `d`, `d`, `a`. Expect Browse, the list, Info and the list with each temporary pane closing on departure. Repeat and pin one side during the visit. Confirm it stays open as you leave. Resize down and back, then restart in the same mode with configuration enabled. Only the pinned side should stay visible beside the list. See the [focus fixtures](../tests/input.rs) and [demo relaunch check](../tools/check_input.py).
-- **T09** — [Synthetic startup tests](../src/youtube/session.rs) and [vault tests](../src/youtube/vault.rs) cover consent, renewal, expiry and failed validation. Run the [owner test](../handoff.md#run-the-test) twice with identical flags. Confirm the second launch reaches Playlists without a browser. Test replacement, concurrency, logout and revocation separately with disposable grants.
+- **T09** — [Synthetic startup tests](../src/youtube/session.rs) and [vault tests](../src/youtube/vault.rs) cover consent, renewal, expiry and failed validation. The owner confirmed [both Linux launches](phase-6.md#two-launch-check) worked with `--remember`. The exact prompt sequence remains unverified. Test replacement, concurrency, logout and revocation separately with disposable grants.
 - **T10** — Check progressive playlist loading, selection after Esc returns to the parent list, and Home, Explore and Charts. Compare reopening a cached section with clicking ↻ in its main view header. Check that `Alt+R` does the same thing and Esc still returns to the parent. Use fixtures for account isolation and stale data. Keep live account identifiers out of results.
 
 ## Phase 6 review
 
 The [Linux review](phase-6.md) records the exact scope of the reruns. T01–T07 have development evidence from Rust tests, PTYs, private tmux sessions and silent playback. T08 has partial recovery coverage. Device, power and durable storage failures remain open. T09–T10 require live authorization and provider access. T11–T12 have [negative tests](threat-model.md#phase-6-review), including forged playlist metadata and broken pipes. T13 has a temporary Cargo installation and ten [container CLI results](phase-6.md#linux-images). Native packages, accessible use on real terminals, audible desktop and [sustained performance](performance.md#experimental-design) remain open.
 
-[Signed-in player verification](phase-6.md#signed-in-player) adds synthetic coverage of the full account-to-player journey. T09 and T10 still need the live owner check on this build. Earlier live evidence below used the previous playlist browser.
+[Signed-in player verification](phase-6.md#signed-in-player) adds synthetic coverage of the full account-to-player journey. The [Phase 6.1 owner check](phase-6.md#two-launch-check) adds partial live evidence for T09 and T10. Earlier live evidence below used the previous playlist browser.
 
 ## Phase 5.5 verification
 

@@ -18,6 +18,17 @@ Look for the UTC time of the exit. A Rust panic has `code=panic`, a source locat
 
 **No entry** — Check [logging settings](configuration.md#player-log) and whether you used `--no-config`. The app skips unsafe storage. The vibes state directory must be private to your user and each log must be a regular file with one hard link and mode `0600`. A busy, full or unavailable disk can lose records. A forced kill, out-of-memory termination or native crash can bypass the panic handler entirely.
 
+### Reading signed-in player errors
+
+| Component and code | What it tells you |
+|---|---|
+| `youtube terminal_error` at ERROR level | The command reports exit status 1. Several failures share this code, including terminal setup, input, drawing and joining the playback task. Check for a separate `runtime panic` record. The code alone cannot identify the failing operation. |
+| `stream resolution_failed` | The player could not obtain a usable audio link. Resolver selection, lookup and link validation share this code. It does not establish a version mismatch. |
+| `stream retry` | The player is trying to recover audio. This warning alone gives no final outcome. |
+| `stream refresh_failed` | Audio recovery ran out of attempts for a stream that needed a new connection or link. The saved sign-in has separate error codes. |
+
+Stream errors can interrupt a track while the player stays open. The log has no session identifiers. Timing alone cannot tie a stream error to an exit.
+
 ## Linux startup errors
 
 - **Missing `libdbus-1.so.3`** — Install the runtime package `libdbus-1-3` on Debian or Ubuntu or `dbus` on Arch. For a terminal-only build, run `cargo build --locked --release --no-default-features` in the checkout. This build shows a manual browser link and has no MPRIS support.

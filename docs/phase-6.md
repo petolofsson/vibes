@@ -1,8 +1,30 @@
 # Phase 6 review · 2026-12-13
 
-The [Phase 6.1 checkpoint](#phase-61-checkpoint) records the current Linux results and the open playback prerequisite. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
+The [Phase 6.1 checkpoint](#phase-61-checkpoint) records the current Linux results and the owner’s live playback result. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
 
 ## Phase 6.1 checkpoint
+
+### Two-launch check
+
+**2026-12-14 · CachyOS x86_64** — After the [resolver fix](#resolver-selection), the owner confirmed that sign-in and private playback worked on [both launches](../handoff.md#run-the-test) of `./target/release/vibes login --authorized-audio --remember`. This adds partial live evidence for T09 and T10 on one host. The owner did not report prompts, timings, individual controls or a natural track transition separately. Grant expiry and rotation remain unverified.
+
+### Resolver selection
+
+**2026-12-14 · CachyOS x86_64** — Reproduced the [earlier mismatch](#sidebar-edge-checks) with the ignored version test on the host. After the [selection change](decisions/0003-providers.md#phase-61--private-resolver-selection--2026-12-14), all three commands below passed. The sandbox maps root ownership to UID 65534, so the protected executable checks require the native host.
+
+```sh
+cargo build --frozen --release
+./target/release/vibes login --authorized-audio --remember --check
+cargo test --frozen --bin vibes youtube::direct::tests::resolver_preflight -- --ignored --exact
+```
+
+[Fixtures](../src/youtube/direct/resolver.rs) checked version mismatch, first match, empty stdin, reuse, replacement, lost trust, a change during the probe and cancellation. The frozen workspace suites including ignored tests with four test threads passed 293 tests on minimal and 298 each on default and all features. These include synthetic saved grants, collection restoration, silent stream playback and recovery. Formatting and strict all-target Clippy passed for minimal and all features.
+
+With a synthetic desktop registration and isolated settings, the release returned `missing_dependency` (exit 4) with only the mismatched system copy available. The same check passed three times with both paths. External login validation passed with only the system copy. See [measurements](performance.md#resolver-selection).
+
+- The three frozen release builds passed. Minimal and all-feature builds used a separate target directory to preserve the desktop binary. [Simulated sign-in](../tools/check_login.py) passed for desktop and minimal with the manual link. [Terminal input](../tools/check_input.py) passed at 80×24 and 120×35 with mouse on and off. [Isolated installation](../tools/check_review.py) passed both tmux journeys, upgrade and removal.
+- [Silent local playback](../tools/check_playback.py) with `--formats` passed WAV, FLAC, Ogg and MP3, transport, end of track, retry, child recovery and shutdown. No native audio device was opened.
+- Offline Cargo audit used 1,641 cached advisories for 245 dependencies with fetching and yank checks disabled. Cargo deny passed offline with duplicate version warnings. Machete found no unused dependencies.
 
 ### Sidebar edge checks
 
@@ -12,7 +34,7 @@ The standard frozen workspace suites passed 280 tests on minimal and 282 each on
 
 With the single failing `youtube::direct::tests::resolver_preflight` excluded, the extended suites including ignored tests passed 288 cases on minimal and 293 each on default and all features.
 
-**Playback prerequisite** — The host passed `vibes login --authorized-audio --remember --check`, which checks executable paths. The separate offline version test failed. The first protected path, `/usr/bin/yt-dlp`, reported 2026.12.12. The second installation reported the [required 2026.12.06](authentication.md#private-audio-preview). The player checks the first path and stops on a version mismatch. Resolve this before testing private playback. No installed tools, version checks or account data changed. Live playback remains unverified.
+**Playback prerequisite** — The host passed `vibes login --authorized-audio --remember --check`, which at the time checked executable paths only. The separate offline version test failed. The first protected path, `/usr/bin/yt-dlp`, reported 2026.12.12. The second installation reported the [required 2026.12.06](authentication.md#private-audio-preview). The player stopped after the first path. The [subsequent fix](#resolver-selection) kept both installations and the version pin. The owner later [confirmed playback on both launches](#two-launch-check).
 
 ### Browse and Search checks
 
@@ -22,7 +44,7 @@ With the single failing `youtube::direct::tests::resolver_preflight` excluded, t
 - Both sizes of the [offline prototypes](previews/browse/index.html) passed alignment, expansion and selection checks without Account at six browser widths from 320 to 1440 pixels.
 - The [terminal checks](../tools/check_input.py) passed with and without mouse capture. [Installation and tmux](../tools/check_review.py) passed. The [simulated login](../tools/check_login.py) verified the browser guidance in both release builds. Run the installer check separately since it can replace the desktop binary with the minimal one during testing.
 - The synthetic `second_sign_in_restores_collection_and_tracks_without_reads_or_preload` test once remained on Playlists when it expected tracks. It passed in isolation, in all three suites and in a further default run with normal concurrency. The cause remains unconfirmed. Cache handling is unchanged.
-- The host passed `./target/release/vibes login --authorized-audio --remember --check`. The [two live launches](../handoff.md#run-the-test), audible playback and the owner’s terminal font remain unverified. These checks used no live Google session.
+- The host passed `./target/release/vibes login --authorized-audio --remember --check`. These checks used no live Google session. See the [subsequent owner test](#two-launch-check). The terminal font check remains open.
 
 ### Player log checks
 
@@ -42,7 +64,7 @@ With the single failing `youtube::direct::tests::resolver_preflight` excluded, t
 - The [catalog and Browse fixtures](personalized-home.md) passed with ytmusicapi 1.12.4 and simulated HTTP. The desktop login preflight passed. No live login or music service requests ran.
 - Cargo audit checked 245 dependencies against 1,641 advisories and reported no vulnerabilities. Offline deny passed with duplicate versions of base64, syn and windows-sys. Machete found no unused direct dependencies.
 
-The next step is the [owner’s two-launch test](../handoff.md#run-the-test). Live renewal, audible transitions and terminal font rendering remain open. The dated results below describe earlier builds unless marked otherwise.
+The dated results below describe earlier builds unless marked otherwise.
 
 ## Interrupted audio
 
@@ -147,7 +169,7 @@ The [account loop](../src/youtube/session/player.rs) now drives the main player.
 - [Long list and layout tests](../tests/input.rs) exercised 121 rows, the end of the scrollbar, filtering, local lyrics, private notes and session mixes. Provider fixtures covered a later batch, reopening from cache, retry, cancellation and repeated continuation tokens. A PTY checked that `theme = "rose"` selected the warm base, panel and selection backgrounds and that the old `--theme terminal` restored ANSI rendering. Use `follow_terminal = true` in the current build. [Wide](previews/rose-signed.png) and [compact](previews/rose-signed-80.png) examples use synthetic data.
 - [Simulated accounts and playback](../src/youtube/session.rs) checked explicit loading, playback mode selection, duplicate titles, missing IDs, queue navigation, failure and natural completion, consent and expiry. [Input tests](../tests/input.rs) checked the picker, scrolling, double-click, the volume wheel, preserving an edited queue, local filtering, sorting, history and resize.
 - Login PTY, mouse on/off at 80×24 and 120×35 and silent playback with `--formats` passed. The previous run also covered a private install and tmux. The default executable is at `target/release/vibes`.
-- `./target/release/vibes login --authorized-audio --check --json` passed on the host with network skipped. This checks local registration structure and executable paths only.
+- `./target/release/vibes login --authorized-audio --check --json` passed on the host with network skipped. At this checkpoint the check covered local registration structure and executable paths only.
 
 **Live check still open.** Use [the sign-in guide](authentication.md) with an authorized account. Open Playlists, filter for a familiar long playlist and choose a known song beyond row 50 using the wheel or keys. Check Rose in the actual terminal. Verify the destination or audible in-app output, the selected track, pause and resume, volume and the return to the playlist selection. Quit and verify that in-app audio stops.
 

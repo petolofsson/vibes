@@ -80,7 +80,7 @@ enum Command {
     Logout,
     /// Sign in to YouTube for playlists and public comments (owner preview)
     Login {
-        /// Check the Desktop app registration locally without signing in
+        /// Check registration offline and, with --authorized-audio, verify the yt-dlp version
         #[arg(long)]
         check: bool,
         /// Private Linux audio preview. Requires explicit permission for this access method
@@ -352,13 +352,13 @@ pub(crate) fn run() -> ExitCode {
                 json,
                 json!({
                     "version":version,"terminal":tty,"mode":"offline","playback":"simulated",
-                    "network":"skipped","ai":"disabled","mpv":mpv,"yt-dlp":if youtube::direct::resolver().is_some() {"protected path, version checked on use"} else {"missing or unverified path"},
+                    "network":"skipped","ai":"disabled","mpv":mpv,"yt-dlp":if youtube::direct::resolver_available() {"protected path, version checked on use"} else {"missing or unverified path"},
                     "javascript":"unused","database":"unused","keyring":"unused","audio":"device not probed",
                     "youtube_music":setup::YOUTUBE_MUSIC
                 }),
                 &format!(
                     "vibes {version} · offline demo\nTerminal attached: {tty}\nSimulated playback · AI disabled · network skipped\nLocal playback via mpv ({mpv})\nAudio device not probed. yt-dlp path {}. JavaScript, database and keyring unused\nYouTube sign-in preview available. Run vibes login --check. YouTube Music plays externally by default.",
-                    if youtube::direct::resolver().is_some() {
+                    if youtube::direct::resolver_available() {
                         "found"
                     } else {
                         "unavailable"

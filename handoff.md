@@ -4,21 +4,17 @@ Stay in Phase 6.1 until the owner approves Phase 7. Preserve credentials, keyrin
 
 ## Next session
 
-**Resolve the [yt-dlp version mismatch](docs/phase-6.md#sidebar-edge-checks) first.** On Linux, `/usr/bin/yt-dlp` reports 2026.12.12. The second installation has the required 2026.12.06, but the [resolver](src/youtube/direct.rs) selects the first protected path. The offline login check passed because it checks paths. The separate version test failed. Keep executable trust and version checks intact.
+Start with the [resize lab at 41×30](docs/previews/resizing/index.html#B). From the repository root, run `xdg-open "file://$PWD/docs/previews/resizing/index.html#B"`. The terminal player still uses overlays.
 
-The [checkpoint](ROADMAP.md) covers private crash logging, inline Search in Browse, popup Search from the header or Ctrl+Space, and A/D stopping at the sidebar edges. The standard Linux tests and both tmux checks passed.
+- **Decided** — Minimal uses [B · Even split](vibes-resizing.md#selected-minimal-layout--b--phase-61) with [original B · Edge tabs](vibes-resizing.md#selected-minimal-frames--b--edge-tabs). Stack the list, Info and framed playbar. Keep the active lyric centered or the current comment passage visible. Reserve two terminal cells for ASCII `II`.
+- **Sidebar behavior** — Collapse Browse first and restore Info first. Preserve independent widths and pins. A pin alone never opens the stack.
+- **Review before terminal work** — Try focused Info at 64×24 and resize in both directions. Confirm the [Compact stack, divider ranges, stage widths and four-column return buffer](vibes-resizing.md#try-the-proposed-resize-model) with the owner.
+
+The owner confirmed sign-in and playback on [both Linux launches](docs/phase-6.md#two-launch-check) on 2026-12-14 after the [yt-dlp fix](docs/phase-6.md#resolver-selection). Leave both installations in place. Use synthetic grants for concurrency tests.
 
 ## Run the test
 
-From the checkout in fish, rebuild and verify both [Linux prerequisites](docs/dependencies.md#linux-build-options--2026-12-12) offline. These checks skip Google and the keyring. Use [private audio](docs/authentication.md#private-audio-preview) only with permission.
-
-```fish
-cargo build --frozen --release
-./target/release/vibes login --authorized-audio --remember --check
-cargo test --frozen --bin vibes youtube::direct::tests::resolver_preflight -- --ignored --exact
-```
-
-Once both checks pass, the owner runs this twice in the same Linux desktop session with the same account and settings. Close the first session before the second. A new grant replaces the saved sign-in. Switching channels can replace the cached collection.
+For a future [private audio](docs/authentication.md#private-audio-preview) regression check, the owner runs this twice from the checkout in the same Linux desktop session with the same account and settings. Close the first session before the second. A new grant replaces the saved sign-in. Switching channels can replace the cached collection.
 
 ```fish
 ./target/release/vibes login --authorized-audio --remember
@@ -30,8 +26,8 @@ Once both checks pass, the owner runs this twice in the same Linux desktop sessi
 
 ## Open checks
 
-- **Unexpected exits** — The owner reports intermittent crashes. Use the rebuilt release on both launches. Check [local diagnostics](docs/troubleshooting.md#unexpected-exits) after the next exit. Note the action, error code and any panic location and dimensions. Synthetic panic tests passed. The original cause remains unknown.
+- **Unexpected exits** — The Linux log review found two [terminal errors](docs/troubleshooting.md#reading-signed-in-player-errors) and separate stream failures. No panic or matching system crash record surfaced. The cause remains open. Next, distinguish input, drawing, setup and playback task failures with fixed codes and isolated tests.
 - **Playback** — Listen for hiss during volume changes. One wheel notch from 80% should reach 83%. Check the dim blocks and `·` and `▪` partial markers in the terminal font. Verify silence at 0% and independent manual mute. If playback stops, note the elapsed time, retry result and any [redirect error](docs/phase-6.md#interrupted-audio).
 - **Navigation** — From the list at 120×35, press `a` twice to stay in Browse, then `d` three times to stay in Info. Repeat with both sides pinned and check pins after restart. Verify ↻ and Alt+R refresh only the open Browse view. Check [Search](docs/navigation.md) inline in Browse and in the popup via Ctrl+Space or the header. Resize with a draft and check Esc and Enter.
 - **Music** — The owner reported that the sidebar works. The command above uses public Browse. Test [signed-in Browse](docs/authentication.md#personalized-music-home) separately with permission. The [earlier file error](docs/troubleshooting.md#for-you-session-errors) remains unexplained. Ctrl+A edits a [session copy](docs/troubleshooting.md#missing-playlist-additions). Check whether the song is missing before exit.
-- **Release** — Live keyring renewal, concurrent grant changes, native packaging, macOS and remaining [platform checks](docs/platforms.md) are open. See [progress and approvals](ROADMAP.md) and [contributor checks](CONTRIBUTING.md).
+- **Release** — Live grant expiry and rotation, concurrent grant changes, native packaging, macOS and remaining [platform checks](docs/platforms.md) are open. See [progress and approvals](ROADMAP.md) and [contributor checks](CONTRIBUTING.md).

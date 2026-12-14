@@ -12,7 +12,7 @@ The [development checks](performance.md#results) ran on CachyOS x86_64. The Phas
 
 ## Remembered sign-in
 
-Linux uses the system `/usr/bin/secret-tool` and an unlocked Secret Service provider. Include this dependency in [packaging checks](dependencies.md) for builds offering remembered login. macOS uses the native login Keychain. Test locked, missing and expired grants on each platform. Native macOS results and live renewal are still open. Session-only login works without a saved grant.
+Linux uses the system `/usr/bin/secret-tool` and an unlocked Secret Service provider. Include this dependency in [packaging checks](dependencies.md) for builds offering remembered login. macOS uses the native login Keychain. Test locked, missing and expired grants on each platform. The owner confirmed [both launches](phase-6.md#two-launch-check) worked on CachyOS with `--remember`. Live grant rotation, expiry and native macOS checks remain open. Session-only login works without a saved grant.
 
 ## Deployment candidates
 

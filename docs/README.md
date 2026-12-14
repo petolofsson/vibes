@@ -19,6 +19,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 The following records include proposals, earlier controls and dated findings. Use the current usage guides above for today's commands.
 
+- [Resize lab · selected Minimal layout](previews/resizing/index.html#B) · [Stacked layouts](previews/stacked/index.html) · [Info and playbar frames](previews/minimal/index.html) · [Edge tab variants](previews/minimal/index.html#variants)
 - [Product goals](product.md) · [Feasibility](feasibility.md) · [Personalized YouTube Music Home](personalized-home.md) · [Reference gaps](reference-gaps.md)
 - [Wireframes](wireframes.md) · [Early layout comparison](previews/index.html) · [Playbar studies](previews/playbar-c3/index.html) · [Browse sidebar](previews/browse/index.html) · [Info sidebar](previews/info-studies/sidebar.html) · [Sign-in studies](previews/startup/sleeve.html)
 - [Engineering review](engineering-audit.md) · [Refactoring](refactoring.md) · [Research prompt](research-prompt.md)

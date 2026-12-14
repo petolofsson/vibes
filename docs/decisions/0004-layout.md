@@ -196,3 +196,23 @@ The Account label suggested broad access to personal information. Remove the row
 ## Phase 6.1 · Sidebar edges · 2026-12-14
 
 The owner clarified that horizontal movement stops at the outer edges. In Browse, another step left does nothing. In any Info tab, another step right does nothing. Keep the active tab, row, pins and Esc destination. Moving inward returns to the main list. Apply this rule to the [pane actions](../../src/app/navigation.rs) so A and D, Shift+Tab and Tab, and custom bindings behave consistently. Pinned, temporary and compact sidebars follow the same rule.
+
+## Phase 6.1 · Stacked Info · 2026-12-14
+
+The owner selected **B · Even split** from the [three studies](../previews/stacked/index.html) for the minimal layout. Share the content rows roughly equally between the main list above and Info below. Keep the compact playbar at the bottom. Allow for wrapping and keep at least one track visible. At 40×10 the study fits one track, the tabs and two Info rows.
+
+In [Lyrics](../previews/stacked/lyrics.png), center the current line during follow mode. In [Comments](../previews/stacked/comments.png), preserve the selected comment and the passage being read when it wraps at a new width. The [brief](../../BRIEF.md#navigation) records the design.
+
+The owner clarified that minimal mode is for focused listening. Browse is primarily for exploration on larger screens. Keep Browse collapsed on entry and preserve both pins for larger layouts. A saved Info pin alone must never open the stack upon entering minimal mode. The size threshold and handling of an already active Info pane remain open.
+
+## Phase 6.1 · Sidebar priority · 2026-12-14
+
+The owner clarified that the right sidebar takes priority during resizing. With both sides pinned, collapse Browse first. Keep Lyrics, Comments, Related and Queue beside the list while space permits. Restore Info before Browse as space returns. Preserve the active lyric or reading position. The minimal layout keeps its separate rule for pins.
+
+[Brief revision 59](../../BRIEF.md#navigation) records this order. The [resize lab](../previews/resizing/index.html) tries hiding the artist column to keep Info visible at 80×24. The exact widths and return buffer remain proposals. The native player still uses the [current rules](../../vibes-resizing.md#current-player).
+
+## Phase 6.1 · Minimal frames · 2026-12-15
+
+The owner selected [B · Edge tabs](../previews/minimal/index.html#B). Align the rounded frames for the main list, Info and playback. Set the tabs into the top border of Info and keep padding inside both lower frames while space permits. [Brief revision 60](../../BRIEF.md#navigation) retains the even split and the reading position. After reviewing the [three variants](../previews/minimal/index.html#variants), the owner confirmed original B. Keep padding inside the aligned frames and the song title between the controls and volume. The timeline sits directly above the controls. The [resize lab](../previews/resizing/index.html#B) reduces gaps as height falls.
+
+At the owner's request the prototypes use the ASCII pause pair from the plain playbar. The current row shows the playback state and the playbar offers the next action. Check the two-cell width in the terminal before adopting it there.

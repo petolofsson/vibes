@@ -262,7 +262,7 @@ pub fn login(
         Ok(client) => client,
         Err(e) => return e.report(json),
     };
-    if authorized_audio && (!crate::audio::available() || direct::resolver().is_none()) {
+    if authorized_audio && (!crate::audio::available() || !direct::resolver_available()) {
         crate::diagnostics::log::error("audio", "missing_dependency");
         return crate::cli::fail(
             json,
@@ -271,19 +271,26 @@ pub fn login(
             "Authorized audio needs Linux, trusted mpv and yt-dlp. See docs/authentication.md",
         );
     }
-    if check {
-        return crate::cli::success(
-            json,
-            serde_json::json!({"client":"desktop","playback":if authorized_audio {"private-paths-checked"}else{"external"},"network":"skipped","storage":if remember {"system-keyring"}else{"memory"},"playlist_cache":!no_cache,"scope":scope(comments)}),
-            "Desktop app file looks valid. Google registration unverified. Run vibes login with the same file to sign in.",
-        );
-    }
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         return Error::Terminal.report(false);
     };
+    if check {
+        if authorized_audio && let Err(message) = runtime.block_on(direct::preflight()) {
+            return crate::cli::fail(json, 4, "missing_dependency", message);
+        }
+        return crate::cli::success(
+            json,
+            serde_json::json!({"client":"desktop","playback":if authorized_audio {"private-paths-checked"}else{"external"},"network":"skipped","storage":if remember {"system-keyring"}else{"memory"},"playlist_cache":!no_cache,"scope":scope(comments)}),
+            if authorized_audio {
+                "Desktop app file, mpv path and yt-dlp version checked. Google, keyring and playback unverified."
+            } else {
+                "Desktop app file looks valid. Google registration unverified. Run vibes login with the same file to sign in."
+            },
+        );
+    }
     let result = runtime.block_on(session::run(client, config, options, settings));
     runtime.shutdown_timeout(Duration::from_secs(1));
     match result {

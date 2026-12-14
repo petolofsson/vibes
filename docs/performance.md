@@ -25,6 +25,12 @@
 
 ## Results
 
+### Resolver selection
+
+**Phase 6.1 · Linux · 2026-12-14** — CachyOS x86_64, kernel 7.3.7-2-cachyos, Ryzen 7 9800X3D, Cargo 1.96.0. Default frozen release on `f2c2d99` with the [resolver changes](phase-6.md#resolver-selection), 6,721,520 bytes. The offline audio check with a synthetic registration and both helper paths took 260, 266 and 260 ms wall time including startup. Checking only the mismatched system copy took 152 ms and failed as expected. The probes run on explicit audio checks and the first fresh resolution, outside the UI thread during playback. A [fixture](../src/youtube/direct/resolver.rs) counted one probe per installation across two selections with an unchanged second installation.
+
+One [silent local playback](../tools/check_playback.py) run used a generated 180-second WAV and a 120×35 PTY. Each 30-second sample followed 30 seconds settling. Paused playback produced zero terminal frames. Playing produced 30 frames, with 0.021% core CPU and 0.114% mpv CPU on a one-core scale. Peak RSS was 7,704 KiB for the core and 62,832 KiB for mpv. Combined playing PSS was 37,677 KiB. Concurrent checks could affect timing. These samples exclude live network playback and resolver resource use.
+
 ### Player log measurements
 
 **Phase 6.1 · Linux · 2026-12-14** — Repeated the [release checks](phase-6.md#player-log-checks) using the same 120×35 terminal, five warm-ups, 50 launches, 1,000 inputs and 30-second samples after 30 seconds settling. Builds and tests ran concurrently. Desktop first-frame p95 was 4.105 ms during that run and 1.489 ms over another 50 warm launches after the other jobs finished. Both demos and both silent local players drew zero frames while paused. These steady samples exclude active error reporting. The writer starts on the first diagnostic.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-14 · Private playback
+
+- Fixed [yt-dlp selection](docs/authentication.md#private-audio-preview) when a system update hides a compatible second installation. `vibes login --authorized-audio --check` now verifies the same pinned version as playback offline.
+
 ### 2026-12-14 · Player diagnostics
 
 - Added a [private rotating log](docs/troubleshooting.md#unexpected-exits) for crashes, errors and warnings. Panic records include the source location and last player size. Use [logging settings](docs/configuration.md#player-log) to keep errors only or disable logging.

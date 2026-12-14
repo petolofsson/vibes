@@ -1,15 +1,10 @@
 //! No API session, desktop client or provider metadata in the playback worker.
+mod resolver;
 mod streams;
 mod transfer;
 use super::{api, external::TrackId};
 use crate::audio::{Backend, Media, PipeSeek, startup};
-use std::{
-    io,
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
+use std::{io, os::unix::fs::MetadataExt, path::Path, process::Stdio, time::Duration};
 pub(super) use streams::Streams;
 use streams::{Lookup, Shared};
 use tokio::{
@@ -27,7 +22,6 @@ use vibes::playback::Player;
 use vibes::playback::{Intent, Status, Update};
 use zeroize::Zeroizing;
 
-const VERSION: &str = "2026.12.06";
 const MAX_LINK: usize = 8192;
 const MAX_AUDIO: u64 = 128 * 1024 * 1024;
 const CANCELLED: &str = "Playback cancelled";
@@ -61,12 +55,8 @@ pub(super) fn trusted_path(path: &Path, directory: bool) -> bool {
         })
 }
 
-pub(crate) fn resolver() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    std::iter::once(PathBuf::from("/usr/bin/yt-dlp"))
-        .chain(home.map(|h| h.join(".local/share/uv/tools/ytm-player/bin/yt-dlp")))
-        .find(|p| trusted(p))
-}
+pub(crate) use resolver::available as resolver_available;
+pub(super) use resolver::preflight;
 
 fn command(path: &Path) -> Command {
     let mut c = Command::new(path);
@@ -166,29 +156,10 @@ async fn resolve(
     if let Some(url) = links.lock().await.get(id) {
         return Ok(url);
     }
-    // Recheck the protected path every time. Reuse a version probe only
-    // while the same executable remains in place during this login.
-    let installation = tokio::select! {
-        biased;
-        _ = &mut *cancel => return Err(CANCELLED),
-        result = startup(|| {
-            let path = resolver().ok_or(io::ErrorKind::NotFound)?;
-            let info = path.symlink_metadata()?;
-            Ok((path, info.dev(), info.ino(), info.ctime(), info.ctime_nsec()))
-        }) => result.map_err(|_| "Resolver unavailable")?,
-    };
-    if links.lock().await.verified.as_ref() != Some(&installation) {
-        let mut check = command(&installation.0);
-        check.arg("--version");
-        if !output(check, "", cancel)
-            .await
-            .is_ok_and(|s| s.trim() == VERSION)
-        {
-            return Err("Need yt-dlp 2026.12.06");
-        }
-        links.lock().await.verified = Some(installation.clone());
-    }
+    let cached = links.lock().await.verified.clone();
+    let installation = resolver::select(cached.as_ref(), cancel).await?;
     let mut cmd = command(&installation.0);
+    links.lock().await.verified = Some(installation);
     cmd.args([
         "--format",
         "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]",
@@ -658,10 +629,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires the reviewed local resolver, offline version check only"]
     async fn resolver_preflight() {
-        let mut cmd = command(&resolver().unwrap());
-        cmd.arg("--version");
-        let (_tx, mut cancel) = oneshot::channel();
-        assert!(output(cmd, "", &mut cancel).await.unwrap().trim() == VERSION);
+        preflight().await.unwrap();
     }
 
     #[test]
