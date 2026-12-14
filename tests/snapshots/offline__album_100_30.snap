@@ -30,4 +30,4 @@ expression: "screen(&a, false)"
  │   <     ⏸     >                  Window Seat  ·  North Ferry                 ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ␣ Play/Pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   ? help   ⌃C quit
+  WASD nav   ␣ play/pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   ? help   ⌃C quit

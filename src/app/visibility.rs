@@ -1,5 +1,5 @@
 //! Shared pane layout and visibility, evaluated after each resize.
-use super::{App, Layer, Pane, mouse};
+use super::{App, Editor, Layer, Pane, SearchPlacement, mouse};
 use ratatui::layout::Margin;
 
 impl App {
@@ -20,6 +20,13 @@ impl App {
 
     pub(crate) fn browse_inline(&self) -> bool {
         self.sidebar_fits() && self.browse_visible()
+    }
+
+    pub(crate) fn inline_search(&self) -> Option<&str> {
+        match &self.layer {
+            Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Sidebar), text, _)) => Some(text),
+            _ => None,
+        }
     }
 
     pub fn wide(&self) -> bool {

@@ -281,6 +281,21 @@ pub(crate) fn run() -> ExitCode {
         Ok(c) => c,
         Err(msg) => return fail(json, 2, "invalid_config", &msg),
     };
+    // Honor the validated privacy setting before starting a player or any
+    // workers. Offline checks and one-shot commands never start the logger.
+    if matches!(
+        cli.cmd,
+        None | Some(Command::Play { .. } | Command::Login { check: false, .. })
+    ) {
+        if !cli.no_config {
+            crate::diagnostics::log::configure(config.logging);
+        }
+        terminal::install_panic_hook(if matches!(cli.cmd, Some(Command::Login { .. })) {
+            "unexpected sign-in failure"
+        } else {
+            "unexpected failure"
+        });
+    }
     match cli.cmd {
         Some(Command::Login {
             check,
@@ -432,6 +447,7 @@ fn launch(
     }) = command
     {
         if !audio::available() {
+            crate::diagnostics::log::error("audio", "missing_dependency");
             return fail(
                 false,
                 4,
@@ -443,6 +459,7 @@ fn launch(
             .map(|path| vibes::lyrics::Sheet::read(&path, transliteration.as_deref()))
             .transpose()
         else {
+            crate::diagnostics::log::error("lyrics", "invalid_file");
             return fail(
                 false,
                 2,
@@ -476,6 +493,15 @@ fn launch(
             rt.shutdown_timeout(std::time::Duration::from_secs(1));
             result
         });
+    use crate::diagnostics::log;
+    match &result {
+        Ok(129) => log::warn("runtime", "hangup"),
+        Ok(143) => log::warn("runtime", "terminated"),
+        Err(e) if e.kind() == io::ErrorKind::NotConnected => log::error("desktop", "disconnected"),
+        Err(_) if background => log::error("audio", "background_exit"),
+        Err(_) => log::error("terminal", "terminal_error"),
+        _ => {}
+    }
     match result {
         Ok(code) => code.into(),
         Err(error) if background && error.kind() == io::ErrorKind::NotConnected => fail(

@@ -2,6 +2,10 @@
 
 Research dated 2026-12-11. No Cargo manifest, downloads, installations or dependency lock in Phase 0. Entries are candidate review versions, not a resolved or audited graph. Use [platform-specific floors](platforms.md) and recheck all transitive dependencies, current advisories, licenses and minimum compiler versions when resolving. There is no third-party implementation bundled in this package.
 
+## Local diagnostics · 2026-12-14
+
+The [player log](../src/diagnostics/log.rs) uses `time` 0.3.55 for UTC timestamps. It was already in [Cargo.lock](../Cargo.lock). The player now depends on it directly. The writer uses the existing rustix dependency and standard library channels. It needs no logging service.
+
 ## Optional YouTube Music catalog · 2026-12-13
 
 The private [catalog helper](../src/youtube/catalog.py) uses a user-installed Python 3.10+ environment, [ytmusicapi 1.12.4](https://pypi.org/project/ytmusicapi/1.12.4/) (MIT) and its requests dependency (Apache-2.0, 2.34.2 here). The helper code ships inside the Rust executable. No Python packages are bundled, downloaded or needed to start the player. The [installation guide](authentication.md#youtube-music-catalog) covers the optional paths and consent. The package check covers the ytmusicapi version only. Review interpreter and transitive dependencies separately before distribution. Cargo checks do not cover Python. Live service stability, resource use and distribution permission remain unverified.

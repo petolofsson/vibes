@@ -9,6 +9,10 @@ mouse = true
 padding = true
 keymap = "left"
 
+[logging]
+enabled = true
+level = "warn"
+
 [roles]
 focus = "red"
 selection = "magenta"

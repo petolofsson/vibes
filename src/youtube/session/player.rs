@@ -64,6 +64,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         Some(file)
                     }
                     Err(reason) => {
+                        crate::diagnostics::log::warn("browse", "session_unavailable");
                         let choice = self
                             .choose(
                                 "vibes   /   Signed-in Browse unavailable",
@@ -107,9 +108,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             } else {
                 self.during_startup(Stage::Opening, open).await
             };
-            match opened {
+            match opened.inspect_err(Error::warn) {
                 Ok(Some((channel, cache))) => {
                     if cache.is_none() && self.cache_client.is_some() && self.cache_path.is_some() {
+                        crate::diagnostics::log::warn("cache", "open_failed");
                         app.notice = "Playlist cache unavailable. Using session memory".into();
                     }
                     library.cache = cache;
@@ -298,7 +300,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 event = self.events.next() => event.transpose()?,
             };
             match event {
-                None => break Exit::Close,
+                None => {
+                    crate::diagnostics::log::warn("terminal", "input_closed");
+                    break Exit::Close;
+                }
                 Some(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                     if let KeyCode::Media(media) = key.code {
                         // Hardware events may control an existing stream, never start resolution.
@@ -418,6 +423,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         if let Some(cache) = &mut library.cache
             && cache.checkpoint(true).await.is_err()
         {
+            crate::diagnostics::log::warn("cache", "checkpoint_failed");
             self.cache_failed = true;
         }
         Ok(exit)
@@ -551,7 +557,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     };
                     match self
                         .choose(
-                            "vibes   /   Account   /   Revoke Google access?",
+                            "vibes   /   Revoke Google access?",
                             &[
                                 "Clear the playlist cache, revoke access and close vibes?",
                                 "This may revoke access for every app in this Google project.",

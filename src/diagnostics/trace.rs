@@ -110,7 +110,7 @@ impl Trace {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
-    use vibes::app::Editor;
+    use vibes::app::{Editor, SearchPlacement};
 
     #[test]
     fn trace_wraps_and_serializes_only_the_allowed_fields() {
@@ -119,7 +119,11 @@ mod tests {
         let mut trace = Trace::new(path.clone());
         let mut app = App::music(Default::default(), true);
         app.notice = "PRIVATE title /path token https://example.invalid".into();
-        app.layer = Some(Layer::Edit(Editor::MusicSearch, "PRIVATE query".into(), 0));
+        app.layer = Some(Layer::Edit(
+            Editor::MusicSearch(SearchPlacement::Popup),
+            "PRIVATE query".into(),
+            0,
+        ));
         app.player.status = vibes::playback::Status::Failed("PRIVATE decoder output");
         for i in 0..300 {
             app.resize(120 + i, 35);

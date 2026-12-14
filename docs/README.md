@@ -5,7 +5,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 ## Using the player
 
 - [Sign-in, permissions, cache and private playback](authentication.md) · [Troubleshooting](troubleshooting.md)
-- [Navigation](navigation.md) · [Keyboard and mouse](keybindings.md) · [Configuration](configuration.md) · [Themes](themes.md)
+- [Navigation](navigation.md) · [Resizing](../vibes-resizing.md) · [Keyboard and mouse](keybindings.md) · [Configuration](configuration.md) · [Themes](themes.md)
 - [Spotify experiment](spotify.md) · [Deferred assistant design](assistant.md)
 
 ## Developing and verifying changes
@@ -20,5 +20,5 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 The following records include proposals, earlier controls and dated findings. Use the current usage guides above for today's commands.
 
 - [Product goals](product.md) · [Feasibility](feasibility.md) · [Personalized YouTube Music Home](personalized-home.md) · [Reference gaps](reference-gaps.md)
-- [Wireframes](wireframes.md) · [Early layout comparison](previews/index.html) · [Playbar studies](previews/playbar-c3/index.html) · [Info sidebar](previews/info-studies/sidebar.html) · [Sign-in studies](previews/startup/sleeve.html)
+- [Wireframes](wireframes.md) · [Early layout comparison](previews/index.html) · [Playbar studies](previews/playbar-c3/index.html) · [Browse sidebar](previews/browse/index.html) · [Info sidebar](previews/info-studies/sidebar.html) · [Sign-in studies](previews/startup/sleeve.html)
 - [Engineering review](engineering-audit.md) · [Refactoring](refactoring.md) · [Research prompt](research-prompt.md)

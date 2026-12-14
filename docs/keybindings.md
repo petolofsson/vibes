@@ -5,7 +5,7 @@ The default layout is **left**. Press `?` for Help. Scroll with the movement key
 | Keys | Behavior |
 |---|---|
 | `w` / `s` or Up / Down | Move up / down. `5s` moves five rows. Home and End go to the ends |
-| `a` / `d` | Move left / right through Browse, the main list and Info, wrapping at the ends |
+| `a` / `d` | Move one pane left / right. Stop at Browse on the left and Info on the right |
 | `⇧A` / `⇧D` | Seek back / forward five seconds |
 | `⇧Q` / `⇧E` | Previous / next song |
 | Space | Pause or resume playback |
@@ -16,7 +16,7 @@ The default layout is **left**. Press `?` for Help. Scroll with the movement key
 | `⌃C` | Ask to quit. Enter confirms and Esc returns to the previous screen |
 | Esc | Dismiss one layer or return to the parent list |
 | Backspace | Delete the last character in a text field |
-| Tab / Shift+Tab | Move right / left through the same three panes |
+| Tab / Shift+Tab | Move one pane right / left, stopping at the same edges |
 | `+` / `-` / `m` | Raise volume / lower volume / mute |
 | `b` / `⇧C` | Focus Browse / Info. Press again to return to the list |
 | `g h` / `g l` / `g p` | Home / Library (Playlists when signed in) / Playlists |
@@ -57,22 +57,22 @@ With [remembered sign-in](authentication.md#remember-a-sign-in), successful vali
 
 Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playlists header link returns to the main list from any section. The `playlists`, `library` and `home` bindings share one Playlists row in Help while signed in. Use `/` to filter the current list locally. Press `i` on a song for details and Esc to return. `Ctrl+A` opens the destination picker. Type `/` there to narrow the choices. **Changes last until exit.** Opening a destination may read its contents. No playlist changes are sent to Google.
 
-**In-app audio** requires [the private Linux option](authentication.md#private-audio-preview). Enter plays a song. Space starts the selection when the queue is empty, then pauses or resumes. The playbar starts with `WASD nav   ␣ Play/Pause   ↵ select` in Browse, the main list and Queue when space permits. The keys follow your TOML bindings. The `g p` Playlists shortcut remains in Help and works from the song list. The playbar omits Playlists even when you pause after `g`. Click the progress line, drag the dot and release, or use `⇧A` and `⇧D` for five-second jumps. Distant jumps may take time to load. Rewinding past the buffer reopens the stream. Playback continues through the queue when a song ends.
+**In-app audio** requires [the private Linux option](authentication.md#private-audio-preview). Enter plays a song. Space starts the selection when the queue is empty, then pauses or resumes. The playbar starts with `WASD nav   ␣ play/pause   ↵ select` in Browse, the main list and Queue when space permits. The keys follow your TOML bindings. The `g p` Playlists shortcut remains in Help and works from the song list. The playbar omits Playlists even when you pause after `g`. Click the progress line, drag the dot and release, or use `⇧A` and `⇧D` for five-second jumps. Distant jumps may take time to load. Rewinding past the buffer reopens the stream. Playback continues through the queue when a song ends.
 
 **External playback** is the default for `vibes login`. Enter or Space on a song opens YouTube Music or shows a link. The browser manages its own account and queue. In the external player view, playback controls depend on a matching browser player. Esc returns to the selected song.
 
 ## Music views
 
-- **Search** opens with Ctrl+Space (`⌃␣` or `^Space` in plain mode). Type a query and press Enter to search YouTube Music. If your desktop intercepts Ctrl+Space, [remap `music_search`](configuration.md) or use the header.
+- Ctrl+Space (`⌃␣` or `^Space` in plain mode) and **Search** in the header open the popup, even when Browse has focus. To type directly in Browse, click its **Search** field or select it with Enter. Resizing keeps your draft in the same place. Enter submits a nonempty query to YouTube Music. Esc or `[×]` discards it. If your desktop intercepts Ctrl+Space, [remap `music_search`](configuration.md).
 - **Playlists** next to **Search** returns to the main list. Press `/` to filter, Enter to apply the filter and Enter again to open the highlighted playlist.
-- **Browse** expands one group at a time. Open Home (For You with signed-in Browse), Explore or Charts and choose a section. Results vary by region and date. The sidebar also offers [YouTube Music](authentication.md#youtube-music-catalog) song search, Top Picks, Radio and Discovery. Select a song first for Radio. Enter submits a search. Esc cancels. Use `/` to filter the results locally. Demo and local mixes stay offline.
+- **Browse** expands one group at a time. Open Home (For You with signed-in Browse), Explore or Charts and choose a section. Results vary by region and date. Under **Mixes**, choose Top Picks, Radio or Discovery. Select a song first for Radio. Use `/` to filter the results locally. Demo and local mixes stay offline.
 - **Refresh** (`Alt+R`, configurable with `refresh`) and **↻** at the right of the main view header reload the open Browse section, collection or mix. Plain text shows `[Refresh]`. Account playlists sync automatically. To change the song behind Radio or Top Picks, highlight it in a playlist or search results, open the section and press Refresh. Esc cancels the request.
 - Info reopens on its last tab. Click Lyrics, Comments, Related or Queue. Queue is available for in-app playback and keeps your position when collapsed. Use `⇧L` for Lyrics, `g e` for Related, `⇧F` to follow timed lyrics and `g t` for available transliteration.
 - **Lyrics** follows timed lyrics in the private player. Move to a timed line and press Enter to seek. While following, Enter opens the local file prompt.
 - **Comments** shows [public threads](authentication.md#public-comments) by default. In a `--read-only` session, **+ Comment** saves a private note that disappears on exit. For public threads, Enter opens the selected comment and its replies. Scroll with the wheel or movement keys. Click **+ Comment** or **Reply** to write. Click **Submit ›** or press Down then Enter to publish immediately. Esc cancels.
 - **Related** groups song recommendations by artist match. In the in-app player, Enter adds a recommendation to Queue. Select a different track in **Queue** for **Play next** or **Remove**.
 
-**Browse → Account** opens the [Google access warning](authentication.md). Enter goes back by default. Select revocation with Down before confirming. The separate `revoke` action has no default shortcut. `remove` (⌃D) only edits Queue.
+Manage [Google access](authentication.md) in your browser. The optional `revoke` shortcut appears in Help only if you assign it. `remove` (⌃D) only edits Queue.
 
 Top Picks, Radio, Discovery, Comments and Write comment have blank shortcut columns in Help until you [assign keys](configuration.md). The `write_comment` binding opens the editor.
 

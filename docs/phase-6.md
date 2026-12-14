@@ -1,8 +1,39 @@
 # Phase 6 review · 2026-12-13
 
-The Linux development and container checks passed after the fixes below. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
+The [Phase 6.1 checkpoint](#phase-61-checkpoint) records the current Linux results and the open playback prerequisite. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
 
 ## Phase 6.1 checkpoint
+
+### Sidebar edge checks
+
+**2026-12-14 · Linux** — All 82 [input tests](../tests/input.rs) passed in each build. Repeated outward movement kept the focused pane, selected row, active Info tab and Esc destination. The tests covered pinned and temporary sidebars, six sizes from 40×10 to 120×35, demo and signed-in fixtures, Tab, Shift+Tab and remapped keys. The rebuilt desktop release passed [terminal checks](../tools/check_input.py) at 80×24 and 120×35 with and without mouse capture. The 120×35 mouse test also checked pins after relaunch.
+
+The standard frozen workspace suites passed 280 tests on minimal and 282 each on default and all features. The [isolated installation check](../tools/check_review.py) passed both tmux journeys, resizing, upgrade and removal on the host. Rebuilt the desktop release afterward. Formatting, strict Clippy for minimal and all features, and both minimal and desktop frozen release builds passed.
+
+With the single failing `youtube::direct::tests::resolver_preflight` excluded, the extended suites including ignored tests passed 288 cases on minimal and 293 each on default and all features.
+
+**Playback prerequisite** — The host passed `vibes login --authorized-audio --remember --check`, which checks executable paths. The separate offline version test failed. The first protected path, `/usr/bin/yt-dlp`, reported 2026.12.12. The second installation reported the [required 2026.12.06](authentication.md#private-audio-preview). The player checks the first path and stops on a version mismatch. Resolve this before testing private playback. No installed tools, version checks or account data changed. Live playback remains unverified.
+
+### Browse and Search checks
+
+**2026-12-14 · Linux** — After correcting where Search opens, the [workspace checks](#repeat-the-checks) passed 288 tests on minimal and 293 each on default and all features, including ignored cases with four test threads. Formatting, strict Clippy for minimal and all features, and the minimal and desktop frozen release builds passed.
+
+- The [input tests](../tests/input.rs) checked layout C at 120×35 and 80×24. With Browse focused, the shortcut and header opened the popup. Selecting the sidebar field kept a long Unicode draft inline. The editor kept its draft and location down to 60×15 and back. Enter sent the same query once from either location. Esc preserved the scrolled menu. Remapping or disabling the shortcut preserved mouse access.
+- Both sizes of the [offline prototypes](previews/browse/index.html) passed alignment, expansion and selection checks without Account at six browser widths from 320 to 1440 pixels.
+- The [terminal checks](../tools/check_input.py) passed with and without mouse capture. [Installation and tmux](../tools/check_review.py) passed. The [simulated login](../tools/check_login.py) verified the browser guidance in both release builds. Run the installer check separately since it can replace the desktop binary with the minimal one during testing.
+- The synthetic `second_sign_in_restores_collection_and_tracks_without_reads_or_preload` test once remained on Playlists when it expected tracks. It passed in isolation, in all three suites and in a further default run with normal concurrency. The cause remains unconfirmed. Cache handling is unchanged.
+- The host passed `./target/release/vibes login --authorized-audio --remember --check`. The [two live launches](../handoff.md#run-the-test), audible playback and the owner’s terminal font remain unverified. These checks used no live Google session.
+
+### Player log checks
+
+**2026-12-14** — The [repeatable Linux checks](#repeat-the-checks) passed with logging enabled by default. With ignored cases included, 285 tests passed on minimal and 290 each on default and all features. Both strict Clippy runs, formatting and three frozen release builds passed. The desktop and all-feature executables matched. Cached audit checked 245 dependencies against 1,641 advisories. Offline deny passed with the existing three duplicate-version warnings. Machete found no unused direct dependencies.
+
+- `cargo test --frozen --release --bin vibes terminal::tests::panic_restores_terminal` also passed. [Disposable terminals](../tools/check_panic.py) verified one sanitized panic record each for the UI and worker, no private payload and clean terminal restoration even when a shared directory blocked logging. The [storage tests](../src/diagnostics/log/tests.rs) covered the exact 1 MiB boundary, two backups, lock contention, links and permissions.
+- [Input](../tools/check_input.py) verified a rejected live edit, error-only mode and disabling the log. [Login](../tools/check_login.py) verified fixed denial codes with synthetic secrets and isolated state on both builds. The [demo harness](../tools/baseline.py) verified hangup, termination and quiet normal exits. Both builds passed four-format silent playback and decoder recovery. Install, tmux, trace, simulated Spotify and offline catalog fixtures passed.
+- In temporary homes, the [fish command](troubleshooting.md#unexpected-exits) read the expected file after a synthetic missing-file error with an unset, relative or absolute state root. Offline `doctor` and `login --check` created no log. A separate desktop demo check sent 360 resize events from 160×50 down to 1×1 and back while toggling Help and changing panes. Host signal delivery passed after a sandbox timeout. The intermittent exit remains unreproduced.
+- [Measurements](performance.md#player-log-measurements) cover simulated playback and generated local audio. No real account actions, native audio, container reruns or macOS tests were part of this change.
+
+### Earlier player checks
 
 **2026-12-14 · Linux** — All three [workspace runs](#repeat-the-checks) passed, including the normally ignored host tests. The minimal build passed 279 tests, default and all features passed 284 each. Formatting, strict Clippy and the three frozen release builds passed. Default and all features produced identical player binaries. See the [timings and resource samples](performance.md#results).
 

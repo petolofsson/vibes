@@ -21,6 +21,7 @@ pub(crate) fn present<B: Backend>(
 ) -> io::Result<ui::Surfaces> {
     draw(screen, guard, |buf| {
         let area = buf.area;
+        crate::diagnostics::log::frame(area.width, area.height);
         app.resize(area.width, area.height);
         after_resize(app);
         ui::render_into(buf, app, mono, hits)

@@ -44,16 +44,7 @@ impl Screen<'_> {
                 "QUIT VIBES?"
             }
             Layer::Edit(kind, text, n) => {
-                let mut room = usize::from(self.area.width.min(64).saturating_sub(10));
-                let mut start = text.len();
-                for (offset, cluster) in text.grapheme_indices(true).rev() {
-                    let Some(left) = room.checked_sub(cluster.width()) else {
-                        break;
-                    };
-                    start = offset;
-                    room = left;
-                }
-                let tail = &text[start..];
+                let tail = input_tail(text, self.area.width.min(64).saturating_sub(10));
                 header.push(format!("> {tail}_"));
                 match kind {
                     Editor::PaneFilter => {
@@ -90,7 +81,7 @@ impl Screen<'_> {
                         title = format!("ADD TO PLAYLIST   /   {}", a.destination_scope());
                         &title[..]
                     }
-                    Editor::MusicSearch => "SEARCH   /   YouTube Music",
+                    Editor::MusicSearch(_) => "SEARCH   /   YouTube Music",
                     Editor::LyricFile(_) => "LYRICS   /   local .lrc or .txt path",
                     Editor::Comment(_) if a.public_comments() => {
                         title = format!("PUBLIC COMMENT   /   {} cancel", self.keycap(Cancel));

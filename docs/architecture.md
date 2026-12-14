@@ -26,6 +26,10 @@ Queue Filter maps empty queries directly to queue order. For a typed query the [
 
 The diagrams and target tree below include later components. [ADR 0001](decisions/0001-session.md) covers the approved session model. [ADR 0002](decisions/0002-audio.md) covers the approved local playback boundary.
 
+## Player diagnostics
+
+The [CLI](../src/cli.rs) enables [local diagnostics](../src/diagnostics/log.rs) after loading validated settings. The shared player frame publishes its dimensions atomically. The panic hook restores the terminal before reporting a fixed code and source location. Ordinary events use a nonblocking queue of 32 records. A single thread starts on the first report, rotates and appends privately, then sleeps without timers or an open log file. Only panic and exit paths wait for the writer, up to 250 ms per flush. Storage failures and excess traffic can drop records. Logging never retries a provider operation.
+
 ## Phase 3 sign-in preview
 
 **Phase 6.1 startup** — With `login --remember`, [session startup](../src/youtube/session.rs) checks the [system keyring](../src/youtube/vault.rs) before presenting consent. A matching agreement and unexpired grant permit an exchange with Google. Renewal can rotate the refresh token while preserving the original seven-day deadline. A missing, expired or rejected grant leads to consent. A transient exchange failure preserves the grant. Normal login skips storage. Both paths require fresh channel verification before restoring metadata.

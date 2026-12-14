@@ -1,5 +1,5 @@
 //! Only the two sidebar preferences survive a restart. No view or account data.
-use super::{PathBuf, env, io, read, write_atomic};
+use super::{PathBuf, io, read, state_dir, write_atomic};
 use crate::app::{App, SidebarPins};
 
 #[derive(Clone)]
@@ -7,14 +7,6 @@ pub struct Store(PathBuf);
 
 impl Store {
     pub fn for_player(app: &App) -> Option<Self> {
-        let root = if cfg!(target_os = "macos") {
-            env::home_dir()?.join("Library/Application Support")
-        } else {
-            env::var_os("XDG_STATE_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .or_else(|| env::home_dir().map(|p| p.join(".local/state")))?
-        };
         let name = if app.music_page().is_some() {
             "youtube.sidebars"
         } else if app.is_local() {
@@ -22,8 +14,7 @@ impl Store {
         } else {
             "demo.sidebars"
         };
-        root.is_absolute()
-            .then(|| Self(root.join("vibes").join(name)))
+        Some(Self(state_dir()?.join(name)))
     }
 
     pub fn load(&self) -> io::Result<Option<SidebarPins>> {

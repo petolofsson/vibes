@@ -94,6 +94,7 @@ impl Refresh {
         match result {
             Err(Error::Expired) => return Err(Error::Expired),
             Err(error) => {
+                error.warn();
                 self.stopped = true;
                 self.wake = None;
                 if matches!(error, Error::Busy | Error::Forbidden) {

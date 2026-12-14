@@ -25,13 +25,19 @@ use music::{Music, MusicRequest};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchPlacement {
+    Popup,
+    Sidebar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editor {
     Filter,
     PaneFilter,
     Destination,
     Comment(u16),
     LyricFile(u16),
-    MusicSearch,
+    MusicSearch(SearchPlacement),
 }
 #[derive(Debug)]
 pub struct Preview {
@@ -270,6 +276,7 @@ impl App {
             }
             match *action {
                 Home | Library if self.music.is_some() => None,
+                RevokeAccess if self.config.keys.aliases(RevokeAccess).is_empty() => None,
                 Playlists if self.music.is_some() => Some(&[Playlists, Library, Home][..]),
                 _ => Some(std::slice::from_ref(action)),
             }
@@ -541,8 +548,6 @@ impl App {
                 | Artist
                 | Browse
                 | Context
-                | Focus
-                | PrevFocus
         ) {
             self.owner = None;
         }
@@ -568,7 +573,7 @@ impl App {
             }
             Erase => {}
             Open => self.open(),
-            Focus | PrevFocus => self.cycle(a == PrevFocus),
+            Focus | PrevFocus => self.move_focus(a == PrevFocus),
             Browse => self.toggle_focus(Pane::Browse),
             Context => self.toggle_focus(self.context),
             Home => self.push(Route::Home),

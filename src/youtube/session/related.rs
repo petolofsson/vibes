@@ -107,13 +107,15 @@ impl Related {
         let Some(seed) = library.track(id).and_then(|r| r.track.clone()) else {
             return;
         };
-        match result.and_then(|mut rows| {
-            rows.retain(|r| r.track.is_some() && r.track.as_ref() != Some(&seed));
-            if rows.is_empty() {
-                return Err("No related tracks. Retry");
-            }
-            library.radio(rows).ok_or("Session library full")
-        }) {
+        match result
+            .inspect_err(|_| crate::diagnostics::log::warn("related", "lookup_failed"))
+            .and_then(|mut rows| {
+                rows.retain(|r| r.track.is_some() && r.track.as_ref() != Some(&seed));
+                if rows.is_empty() {
+                    return Err("No related tracks. Retry");
+                }
+                library.radio(rows).ok_or("Session library full")
+            }) {
             Ok(page) => {
                 Self::show(app, library, id, &page);
                 self.cache.insert(seed, page);

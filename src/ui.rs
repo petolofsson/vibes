@@ -220,16 +220,14 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
     s.frame(0, app.frame_top(), w, outer_bottom - app.frame_top() + 1);
     // Each region draws once. A sidebar that needs the list's space takes it
     // over, so the covered rows never register mouse targets.
-    if left {
-        s.left_sidebar(
-            1,
-            if app.sidebar_fits() {
-                app.rail_width()
-            } else {
-                end - 1
-            },
-        );
-    }
+    let browse = left.then(|| {
+        let width = if app.sidebar_fits() {
+            app.rail_width()
+        } else {
+            end - 1
+        };
+        s.left_sidebar(1, width)
+    });
     if !help && !overlay {
         s.main_view(start, end - start);
     }
@@ -246,11 +244,27 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
             && info == Some(Pane::Comments)
         {
             s.public_editor(*track, text, *selected != 0);
+        } else if let (Some(field), Some(text)) = (browse, app.inline_search()) {
+            s.browse_search(field, text);
         } else {
             s.dialog(layer)
         }
     }
     s.finish()
+}
+
+// Keep the end of the draft in view, including whole wide and combining characters.
+fn input_tail(text: &str, width: u16) -> &str {
+    let mut room = usize::from(width);
+    let mut start = text.len();
+    for (offset, cluster) in text.grapheme_indices(true).rev() {
+        let Some(left) = room.checked_sub(cluster.width()) else {
+            break;
+        };
+        start = offset;
+        room = left;
+    }
+    &text[start..]
 }
 
 // A wide lead outside a modal can make Buffer::diff skip its first column.

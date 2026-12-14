@@ -26,6 +26,18 @@ pub fn default_path() -> Option<PathBuf> {
     root.is_absolute().then(|| root.join("vibes/config.toml"))
 }
 
+pub fn state_dir() -> Option<PathBuf> {
+    let root = if cfg!(target_os = "macos") {
+        env::home_dir()?.join("Library/Application Support")
+    } else {
+        env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| env::home_dir().map(|p| p.join(".local/state")))?
+    };
+    root.is_absolute().then(|| root.join("vibes"))
+}
+
 fn trusted(file: &File) -> io::Result<()> {
     let meta = file.metadata()?;
     if meta.uid() != geteuid().as_raw() || meta.mode() & 0o022 != 0 {
@@ -87,7 +99,9 @@ fn template(map: Keymap) -> String {
         theme = \"rose\"\n\
         # follow_terminal = false\n\
         # Enable playback icons if your terminal uses a Nerd Font.\n\
-        # nerd_font = true\n\n[keys]\n\
+        # nerd_font = true\n\n[logging]\n\
+        # Private local diagnostics. Choose warn (includes errors) or error.\n\
+        enabled = true\nlevel = \"warn\"\n\n[keys]\n\
         # Remove the leading # on an action to override it. Save to apply.\n\
         # The first key is shown in hints. Uppercase means Shift.\n\
         # For example, change the help line to help = [\"F1\", \"?\"]\n\n"

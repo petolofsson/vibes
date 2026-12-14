@@ -39,10 +39,11 @@ static FAILED: AtomicBool = AtomicBool::new(false);
 pub(crate) static PANICKED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 pub(crate) fn install_panic_hook(message: &'static str) {
-    std::panic::set_hook(Box::new(move |_| {
+    std::panic::set_hook(Box::new(move |info| {
         FAILED.store(true, Ordering::SeqCst);
         restore();
         let _ = writeln!(io::stderr().lock(), "vibes: {message}");
+        crate::diagnostics::log::crash(info.location());
         // A worker can unwind without stopping the UI task.
         PANICKED.notify_one();
     }));
@@ -139,7 +140,6 @@ pub async fn background(config: Config, files: Selection, mpris: bool) -> io::Re
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut hup = signal(SignalKind::hangup())?;
-    install_panic_hook("unexpected failure");
     let mut desktop = Desktop::open(mpris).await;
     if mpris && !desktop.connected() {
         return Err(io::ErrorKind::NotConnected.into());
@@ -187,8 +187,6 @@ pub async fn run(
     let mut term = signal(SignalKind::terminate())?;
     let mut hup = signal(SignalKind::hangup())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    // Avoid exposing a panic payload (including config paths) in the terminal.
-    install_panic_hook("unexpected failure");
     let mut desktop = Desktop::open(mpris).await;
     let (mut settings, unavailable) = crate::settings::Settings::new(source, input);
     let mut timings = crate::diagnostics::Timings::new();
@@ -257,6 +255,7 @@ pub async fn run(
                     match event {
                         desktop::Event::Quit=>return Ok(0),
                         desktop::Event::Disconnected=>{
+                            crate::diagnostics::log::warn("desktop", "disconnected");
                             app.notice="Desktop controls disconnected. Use the keyboard".into();
                             dirty=true;
                         }
@@ -291,7 +290,10 @@ pub async fn run(
                     let _event = timings.event.start();
                     let ms = start.elapsed().as_millis() as u64;
                     match event.transpose()? {
-                        None => return Ok(0),
+                        None => {
+                            crate::diagnostics::log::warn("terminal", "input_closed");
+                            return Ok(0);
+                        },
                         Some(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                             if let KeyCode::Media(media)=key.code {
                                 if key.kind != KeyEventKind::Press { continue; }
@@ -363,6 +365,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn panic_restores_terminal() {
         if let Some(mode) = std::env::var_os("VIBES_TEST_CHILD") {
+            crate::diagnostics::log::configure(Default::default());
+            crate::diagnostics::log::frame(120, 35);
             install_panic_hook("unexpected failure");
             let mut guard = Guard::enter().unwrap();
             guard.capture(true).unwrap();

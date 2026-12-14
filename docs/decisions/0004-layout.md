@@ -167,7 +167,7 @@ The playbar offered Backspace even at the root, where pressing it produced an er
 
 ## Phase 6.1 · Sidebar focus and pins · 2026-12-14
 
-The owner confirmed that moving focus should open a collapsed sidebar for the duration of the visit. Keep the existing `prev_focus` and `focus` bindings and wrap through Browse, the main list and the last Info tab. The Browse, Info and tab commands move focus or return. This supersedes hiding a pinned pane with the Info command. Keep the active tab and row on return.
+The owner confirmed that moving focus should open a collapsed sidebar for the duration of the visit. Keep the existing `prev_focus` and `focus` bindings for Browse, the main list and the last Info tab. The [edge rule](#phase-61--sidebar-edges--2026-12-14) supersedes the original wraparound behavior. The Browse, Info and tab commands move focus or return. This supersedes hiding a pinned pane with the Info command. Keep the active tab and row on return.
 
 Only clicking an arrow changes a pin. An inward arrow pins the sidebar even during a temporary visit. The reversed arrow unpins and hides it. Preserve the existing default layout where space permits. A compact overlay gives way to the list when focus leaves and the saved pin takes effect when the pane fits again. Store the [two flags](../configuration.md#sidebar-preferences) independently of account data and shortcut settings. Leave keyboard pin controls for a later decision.
 
@@ -175,7 +175,7 @@ Only clicking an arrow changes a pin. An inward arrow pins the sidebar even duri
 
 The owner requested one top menu, left sidebar, main view, right sidebar and playbar. The [player layout](../../src/ui.rs) renders each region once when visible. Pass changes through application state, including provider results, tab choices, focus, selection and playback. Keep controls and pointer targets together. Use the same components when resizing, pinning and showing temporary sidebars. Help and dialogs can cover content.
 
-The earlier separate compact and expanded playbar paths allowed shortcut labels to drift. Keep [one playbar](../../src/ui/playbar.rs) and let the available space determine positioning and which hints fit. Give navigation, Play/Pause and select priority over optional list actions. Enter selects in Browse, the main view and Queue, including when selecting a song starts playback. Keep the Playlists command in Help and the signed-in top menu. Browser playback exposes its handoff action in the same component. See [brief revision 48](../../BRIEF.md#navigation).
+The earlier separate compact and expanded playbar paths allowed shortcut labels to drift. Keep [one playbar](../../src/ui/playbar.rs) and let the available space determine positioning and which hints fit. Give navigation, play/pause and select priority over optional list actions. Enter selects in Browse, the main view and Queue, including when selecting a song starts playback. Keep the Playlists command in Help and the signed-in top menu. Browser playback exposes its handoff action in the same component. See [brief revision 48](../../BRIEF.md#navigation).
 
 ## Phase 6.1 · Volume meter · 2026-12-14
 
@@ -184,3 +184,15 @@ The [30-step control](0002-audio.md#phase-61--logarithmic-volume--2026-12-14) su
 ## Phase 6.1 · Main view refresh · 2026-12-14
 
 The owner selected option B. Show one `↻` button at the right of the main view header, with a three-cell click target and a `[Refresh]` plain-text fallback. Keep its position stable when the playlist action appears. Remove the sidebar Refresh rows. The button and the configured Refresh action target the open Browse section, its collection, Top Picks, Radio or Discovery. Keep the existing automatic account playlist sync and explicit search workflow. Replace a successful result in place so Esc still returns to the parent.
+
+## Phase 6.1 · Browse layout C and inline Search · 2026-12-14
+
+The owner chose [C with section titles](../previews/browse/compare.png). In the signed-in [left sidebar](../../src/ui/left_sidebar.rs), align Search with the top-level destinations. Put Home or For You, Explore and Charts under BROWSE. Put Top Picks, Radio and Discovery under MIXES. Indent expanded sections. Drop the blank rows first, then the headings when space is tight. Only destinations take keyboard focus.
+
+Choose the presentation when Search opens. The owner clarified that selecting the sidebar field edits in place. The header and the configured `music_search` action open the popup even when Browse has focus. Keep that choice across resizes. Both use the same editor and [submission logic](../../src/app/dialogs.rs). Enter submits a nonempty query once. Esc cancels. Typing sends no requests. Opening the field leaves the pins alone.
+
+The Account label suggested broad access to personal information. Remove the row and direct listeners to their browser to manage Google access. Keep the explicit, unbound-by-default `revoke` shortcut for existing configurations. This changes neither the requested permissions nor how sign-in is stored.
+
+## Phase 6.1 · Sidebar edges · 2026-12-14
+
+The owner clarified that horizontal movement stops at the outer edges. In Browse, another step left does nothing. In any Info tab, another step right does nothing. Keep the active tab, row, pins and Esc destination. Moving inward returns to the main list. Apply this rule to the [pane actions](../../src/app/navigation.rs) so A and D, Shift+Tab and Tab, and custom bindings behave consistently. Pinned, temporary and compact sidebars follow the same rule.

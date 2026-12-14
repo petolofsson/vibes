@@ -129,8 +129,8 @@ impl From<io::Error> for Error {
 }
 
 impl Error {
-    fn report(self, json: bool) -> ExitCode {
-        let (status, code, message) = match self {
+    fn details(&self) -> (u8, &'static str, &'static str) {
+        match self {
             Self::Vault => (
                 3,
                 "keyring_unavailable",
@@ -219,7 +219,18 @@ impl Error {
                 "interrupted",
                 "Sign-in session interrupted. Review grants at https://myaccount.google.com/connections",
             ),
-        };
+        }
+    }
+
+    fn warn(&self) {
+        crate::diagnostics::log::warn("youtube", self.details().1);
+    }
+
+    fn report(self, json: bool) -> ExitCode {
+        let (status, code, message) = self.details();
+        if self != Self::Interrupted {
+            crate::diagnostics::log::error("youtube", code);
+        }
         crate::cli::fail(json, status, code, message)
     }
 }
@@ -252,6 +263,7 @@ pub fn login(
         Err(e) => return e.report(json),
     };
     if authorized_audio && (!crate::audio::available() || direct::resolver().is_none()) {
+        crate::diagnostics::log::error("audio", "missing_dependency");
         return crate::cli::fail(
             json,
             4,
@@ -266,7 +278,6 @@ pub fn login(
             "Desktop app file looks valid. Google registration unverified. Run vibes login with the same file to sign in.",
         );
     }
-    crate::terminal::install_panic_hook("unexpected sign-in failure");
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

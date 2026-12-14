@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 const VERSION: &str = "2026.12.06";
 const MAX_LINK: usize = 8192;
 const MAX_AUDIO: u64 = 128 * 1024 * 1024;
+const CANCELLED: &str = "Playback cancelled";
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const LIMIT: Duration = Duration::from_secs(12);
 // Allow one stalled read, a replacement request and its first read.
@@ -169,7 +170,7 @@ async fn resolve(
     // while the same executable remains in place during this login.
     let installation = tokio::select! {
         biased;
-        _ = &mut *cancel => return Err("Playback cancelled"),
+        _ = &mut *cancel => return Err(CANCELLED),
         result = startup(|| {
             let path = resolver().ok_or(io::ErrorKind::NotFound)?;
             let info = path.symlink_metadata()?;
@@ -199,7 +200,7 @@ async fn resolve(
         .await
         .map_err(|error| match error.kind() {
             io::ErrorKind::TimedOut => "Audio resolver timed out",
-            io::ErrorKind::Interrupted => "Playback cancelled",
+            io::ErrorKind::Interrupted => CANCELLED,
             _ => "No anonymous audio available",
         })?;
     let url = media_url(&reply).map_err(|_| "Unsupported stream address")?;
@@ -230,7 +231,7 @@ async fn lookup_url(
     if let Some(work) = prepared {
         let ready = tokio::select! {
             biased;
-            _ = &mut *cancel => return Err("Playback cancelled"),
+            _ = &mut *cancel => return Err(CANCELLED),
             // A background failure must not consume the foreground attempt.
             result = work => result.unwrap_or(None),
         };
@@ -391,7 +392,9 @@ async fn play(
     events: watch::Sender<Update>,
     mut cancel: oneshot::Receiver<()>,
     lookup: (Shared, Option<Lookup>),
-) -> Result<(), &'static str> {
+) -> Result<(), (&'static str, &'static str)> {
+    // Pair each failure stage with the fixed user message at its source.
+    // Only the stage code is eligible for diagnostics.
     let (links, mut prepared) = lookup;
     let mut commands = commands;
     let mut recovery = Recovery::default();
@@ -400,19 +403,23 @@ async fn play(
         let mut backend = tokio::select! {
             biased;
             _ = &mut cancel => return Ok(()),
-            result = Backend::spawn(false) => result.map_err(|_| "Check mpv installation")?,
+            result = Backend::spawn(false) => result.map_err(|_| ("decoder_start", "Check mpv installation"))?,
         };
         let result = async {
             tokio::select! {
                 _ = &mut cancel => return Ok(None),
                 result = timeout(LIMIT, backend.init()) => {
                     if !matches!(result, Ok(Ok(()))) {
-                        return Err("Check mpv installation");
+                        return Err(("decoder_init", "Check mpv installation"));
                     }
                 }
             }
             loop {
-                let url = lookup_url(&id, &mut cancel, &links, prepared.take()).await?;
+                let url = match lookup_url(&id, &mut cancel, &links, prepared.take()).await {
+                    Ok(url) => url,
+                    Err(CANCELLED) => return Ok(None),
+                    Err(message) => return Err(("resolution_failed", message)),
+                };
                 let result = tokio::select! {
                     biased;
                     _ = &mut cancel => return Ok(None),
@@ -430,7 +437,7 @@ async fn play(
                     Ok(Playback::Reopen(seek)) => {
                         // Earlier packets were discarded. Reopen once per user seek.
                         if recovery.reopened.replace(seek) == Some(seek) {
-                            return Err("Audio position unavailable");
+                            return Err(("seek_failed", "Audio position unavailable"));
                         }
                     }
                     Err(error) => return Ok(Some(error)),
@@ -440,10 +447,19 @@ async fn play(
         .await;
         // Drop the pipe and reap the old player before resolving again. This
         // also discards any outstanding IPC reply from a cancelled seek.
-        backend.close().await.map_err(|_| "Player stopped")?;
+        backend
+            .close()
+            .await
+            .map_err(|_| ("decoder_close", "Player stopped"))?;
         let Some(error) = result? else { return Ok(()) };
         links.lock().await.invalidate(&id);
-        recovery.refresh(error)?;
+        let code = match error {
+            StreamError::Retry(_) => "retries_exhausted",
+            StreamError::Refresh(_) => "refresh_failed",
+            StreamError::Stop(_) => "playback_failed",
+        };
+        recovery.refresh(error).map_err(|message| (code, message))?;
+        crate::diagnostics::log::warn("stream", "retry");
         tokio::select! {
             _ = &mut cancel => return Ok(()),
             _ = tokio::time::sleep(transfer::backoff(500)) => (),
@@ -473,7 +489,8 @@ impl Active {
         let (stop, cancel) = oneshot::channel();
 
         let task = tokio::spawn(async move {
-            if let Err(message) = play(id, rx, tx.clone(), cancel, lookup).await {
+            if let Err((code, message)) = play(id, rx, tx.clone(), cancel, lookup).await {
+                crate::diagnostics::log::error("stream", code);
                 tx.send_modify(|o| o.status = Status::Failed(message));
             }
         });

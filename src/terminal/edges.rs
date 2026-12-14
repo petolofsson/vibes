@@ -544,7 +544,10 @@ mod tests {
 
     #[test]
     fn search_lifecycle_preserves_exposed_edges() {
-        use crossterm::event::KeyCode::{self, Char, Enter, Esc, Home};
+        use crossterm::event::{
+            KeyCode::{self, Char, Enter, Esc},
+            KeyEvent, KeyModifiers,
+        };
         use ratatui::buffer::Buffer;
         use vibes::{
             app::{
@@ -583,10 +586,11 @@ mod tests {
         let base = render(&app);
         assert!(base.browse.is_some() && base.info.is_some() && base.player.is_some());
         display.present(base);
-        for submit in [false, true] {
-            for key in [Char('a'), Home, Enter] {
-                press(&mut app, key);
-            }
+        for (pinned, submit) in [(true, false), (true, true), (false, false), (false, true)] {
+            app.pins.browse = pinned;
+            let base = render(&app);
+            display.present(base);
+            app.input(KeyEvent::new(Char(' '), KeyModifiers::CONTROL), 0);
             let search = render(&app);
             assert!(search.dialog.is_some());
             assert_eq!(
@@ -614,9 +618,9 @@ mod tests {
             } else {
                 app.resize(80, 24);
                 let compact = render(&app);
-                assert!(
-                    compact.dialog.is_some() && compact.browse.is_some() && compact.info.is_none()
-                );
+                assert!(compact.dialog.is_some());
+                assert_eq!(compact.browse.is_some(), pinned);
+                assert!(compact.info.is_none());
                 display.present(compact);
                 press(&mut app, Esc);
                 display.present(render(&app));

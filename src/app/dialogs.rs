@@ -206,7 +206,7 @@ impl App {
                                 self.layer = Some(layer);
                             }
                         }
-                        Editor::MusicSearch => {
+                        Editor::MusicSearch(_) => {
                             if !text.trim().is_empty() {
                                 self.music_request(MusicRequest::Catalog(
                                     music::CatalogQuery::Search(text.trim().to_owned()),

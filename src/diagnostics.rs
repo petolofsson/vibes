@@ -1,4 +1,5 @@
-//! Debug-only local/demo timings. Never collect input, paths or media data.
+//! Private player log and debug-only local/demo timings.
+pub(crate) mod log;
 #[cfg(debug_assertions)]
 pub(crate) mod trace;
 

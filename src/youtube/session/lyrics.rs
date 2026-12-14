@@ -60,7 +60,10 @@ impl Lyrics {
                 self.cache.truncate(8);
                 Self::display(app, sheet);
             }
-            Err(status) => app.set_lyric_status(Some(status)),
+            Err(status) => {
+                crate::diagnostics::log::warn("lyrics", "lookup_failed");
+                app.set_lyric_status(Some(status));
+            }
         }
     }
 

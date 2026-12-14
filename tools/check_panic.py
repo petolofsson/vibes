@@ -5,15 +5,23 @@ import re
 import time
 import sys
 import termios
+import tempfile
+from pathlib import Path
 
 from baseline import drain, spawn_pty
 
 
-for mode in ("ui", "worker"):
+for mode in ("ui", "worker", "blocked"):
     fd, tty = pty.openpty()
+    state = tempfile.TemporaryDirectory()
     try:
         before = termios.tcgetattr(tty)
-        env = dict(os.environ, VIBES_TEST_CHILD=mode, TERM="xterm-kitty")
+        root = Path(state.name).resolve()
+        log = root / "vibes/vibes.log"
+        if mode == "blocked":
+            log.parent.mkdir()
+            log.parent.chmod(0o755)
+        env = dict(os.environ, VIBES_TEST_CHILD=mode, TERM="xterm-kitty", XDG_STATE_HOME=str(root))
         for key in ("TMUX", "STY", "SSH_CONNECTION", "NO_COLOR"):
             env.pop(key, None)
         process = spawn_pty([sys.argv[1], "--exact", "terminal::tests::panic_restores_terminal",
@@ -32,6 +40,12 @@ for mode in ("ui", "worker"):
             assert all(0x56494201 <= int(i) <= 0x56494240 for i in deleted)
             assert b"\x1b_G" not in after
             assert b"private canary" not in data
+            if mode == "blocked":
+                assert not log.exists()
+            else:
+                assert re.fullmatch(
+                    rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ERROR component=runtime code=panic "
+                    rb"version=[\w.+-]+ at=src/terminal.rs:\d+:\d+ size=120x35\n", log.read_bytes())
             error = data.index(b"vibes: unexpected failure")
             for token in (b"?1049h", b"?1000h", b"?1002h", b"?1003h", b"?1006h", b"?1006l", b"?1003l", b"?1002l", b"?1000l", b"?2004l", b"?25h", b"?1049l"):
                 assert data.count(token) == 1 and data.index(token) < error, token
@@ -43,3 +57,4 @@ for mode in ("ui", "worker"):
     finally:
         os.close(fd)
         os.close(tty)
+        state.cleanup()

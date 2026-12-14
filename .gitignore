@@ -2,6 +2,8 @@
 *.snap.new
 youtube-client.json
 client_secret_*.json
+vibes.log
+vibes.log.[12]
 /output/
 /tmp/
 __pycache__/

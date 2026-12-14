@@ -211,14 +211,16 @@ impl App {
             }
         }
     }
-    pub(super) fn cycle(&mut self, reverse: bool) {
-        // Always traverse Browse, list and Info, including temporarily hidden panes.
-        self.focus = match (self.focus, reverse) {
+    pub(super) fn move_focus(&mut self, left: bool) {
+        // An outward step must also preserve the pane that Esc returns to.
+        self.focus = match (self.focus, left) {
             (Pane::List, true) => Pane::Browse,
-            (Pane::List, false) | (Pane::Browse, true) => self.context,
+            (Pane::List, false) => self.context,
+            (Pane::Browse, true) => return,
             (Pane::Browse, false) | (_, true) => Pane::List,
-            (_, false) => Pane::Browse,
+            (_, false) => return,
         };
+        self.owner = None;
         if self.focus == self.context {
             self.refresh_side();
         }

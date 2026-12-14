@@ -63,7 +63,7 @@ impl Thread {
 
     pub fn complete(&mut self, app: &mut App, result: ReadResult) -> Result<(), Error> {
         self.read = None;
-        let (posts, status) = match result {
+        let (posts, status) = match result.inspect_err(Error::warn) {
             Ok(messages) if messages.is_empty() => (
                 vec![],
                 if self.opened.is_some() {
@@ -157,7 +157,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 async { Ok(session.post(track, parent, text).await) },
             )
             .await?;
-        app.notice = match result {
+        app.notice = match result.map(|reply| reply.inspect_err(Error::warn)) {
             None => return Ok(Some(Exit::Close)),
             Some(Ok(())) if parent.is_some() => "Reply submitted to YouTube",
             Some(Ok(())) => "Comment submitted to YouTube",

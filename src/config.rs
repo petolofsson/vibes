@@ -71,6 +71,30 @@ pub struct InputOptions {
     pub plain: bool,
     pub theme: Option<Theme>,
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    #[default]
+    Warn,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Logging {
+    pub enabled: bool,
+    pub level: LogLevel,
+}
+
+impl Default for Logging {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            level: LogLevel::Warn,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Binding {
@@ -82,6 +106,8 @@ enum Binding {
 struct File {
     schema_version: u8,
     #[serde(default)]
+    logging: Logging,
+    #[serde(default)]
     ui: Ui,
     #[serde(default)]
     roles: Roles,
@@ -90,6 +116,7 @@ struct File {
 }
 #[derive(Debug, Clone)]
 pub struct Config {
+    pub logging: Logging,
     pub ui: Ui,
     pub keys: Keys,
     pub roles: Roles,
@@ -97,6 +124,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            logging: Logging::default(),
             ui: Ui::default(),
             roles: Roles::default(),
             keys: Keys::new(Keymap::default(), BTreeMap::new()).expect("built-in key map"),
@@ -179,6 +207,7 @@ impl Config {
             })
             .collect();
         Ok(Self {
+            logging: file.logging,
             keys: Keys::new(file.ui.keymap, bindings)?,
             ui: file.ui,
             roles: file.roles,

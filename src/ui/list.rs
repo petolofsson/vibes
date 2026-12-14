@@ -1,8 +1,7 @@
 use super::*;
 
 impl Screen<'_> {
-    fn heading(&mut self, x: u16, label: &str) {
-        let focused = self.app.focus == Pane::List;
+    fn heading(&mut self, x: u16, label: &str, focused: bool) {
         let text = if focused {
             format!(" {} {label} ", self.cursor())
         } else {
@@ -56,7 +55,8 @@ impl Screen<'_> {
                 }
             }
         };
-        self.heading(left - 1, title);
+        let focused = a.focus == Pane::List;
+        self.heading(left - 1, title, focused);
         let music = a.music_page();
         let playlists = music.is_some_and(|page| !page.songs());
         if music.is_some_and(|page| page.key.is_none()) {
@@ -73,8 +73,7 @@ impl Screen<'_> {
             );
             self.line(left, row, end - left);
             self.hit(left, row + 1, end - left, Target::Row(Pane::List, 0));
-            let selected = a.focus == Pane::List;
-            if selected {
+            if focused {
                 self.fill(left, row + 1, end - left, 1, p.bar);
                 self.row_cursor(left, row + 1);
             }
@@ -83,7 +82,7 @@ impl Screen<'_> {
                 row + 1,
                 (end - left).saturating_sub(3),
                 format!("Load playlists   {}", self.keycap(Open)),
-                if selected { p.select } else { p.text },
+                if focused { p.select } else { p.text },
             );
             if self.area.height >= 15 {
                 let key = self.keycap(MusicSearch);
@@ -111,7 +110,7 @@ impl Screen<'_> {
                     left,
                     row + 4,
                     end - left,
-                    format!("{} Close session   Browse / Account", self.keycap(Quit)),
+                    format!("{} Close session", self.keycap(Quit)),
                     p.soft,
                 );
             }
@@ -284,7 +283,7 @@ impl Screen<'_> {
             let y = row + (i - v.top) as u16;
             let start = if music.is_some() { x } else { left + 2 };
             self.hit(start, y, end - start, Target::Row(Pane::List, i));
-            let selected = i == v.cursor && a.focus == Pane::List;
+            let selected = i == v.cursor && focused;
             let playing =
                 !a.player.queue().is_empty() && item == Item::Track(a.player.playing().track.get());
             let entry = music.and_then(|page| page.row(item));

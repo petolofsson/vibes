@@ -87,8 +87,14 @@ pub(super) async fn run(
     );
     let result = tokio::select! {
         _ = crate::terminal::PANICKED.notified() => Err(Error::Terminal),
-        _ = term.recv() => Err(Error::Interrupted),
-        _ = hup.recv() => Err(Error::Interrupted),
+        _ = term.recv() => {
+            crate::diagnostics::log::warn("runtime", "terminated");
+            Err(Error::Interrupted)
+        },
+        _ = hup.recv() => {
+            crate::diagnostics::log::warn("runtime", "hangup");
+            Err(Error::Interrupted)
+        },
         _ = interrupt.recv() => Err(Error::Interrupted),
         result = ui.login(resume(&client, scope, &binding), async |ui| ui.authorize(&client, &binding).await) => result,
     };
@@ -481,7 +487,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 } => page,
                 result = self.choose(title, &lines, &choices) => return Ok(Load::dismiss(result?)),
             };
-            let (message, retryable) = match result {
+            let (message, retryable) = match result.inspect_err(Error::warn) {
                 Ok(page) => return Ok(Load::Page(page)),
                 Err(Error::Network) => ("Cannot reach YouTube. Check your connection.", true),
                 Err(Error::Response) => ("YouTube returned unreadable data.", true),
@@ -2591,7 +2597,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn only_deliberate_confirmation_revokes_once() {
-        use KeyCode::{End, Null, Up};
+        use KeyCode::{Null, Up};
         let config = Config::parse("schema_version=1\n[keys]\nrevoke='F8'\nremove='F4'").unwrap();
         for (keys, tiny, expected) in [
             (vec![F(4), Enter, Null], false, 0),
@@ -2599,7 +2605,6 @@ mod tests {
             (vec![F(8), Down, Esc, Null], false, 0),
             (vec![F(8), Down, Up, Enter, Null], false, 0),
             (vec![F(8), Down, Enter, Esc, Null], true, 0),
-            (vec![Char('a'), End, Enter, Down, Enter, Null], false, 1),
             (vec![F(8), Down, Enter, Enter, Null], false, 1),
         ] {
             let count = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -2616,13 +2621,10 @@ mod tests {
 
     #[tokio::test]
     async fn deadline_cancels_pending_read_but_never_restarts_revocation() {
-        let config = Config::default();
+        let config = Config::parse("schema_version=1\n[keys]\nrevoke='F8'").unwrap();
         for (keys, error) in [
             (vec![Enter], Error::Expired),
-            (
-                vec![Esc, Char('a'), KeyCode::End, Enter, Down, Enter],
-                Error::Revoke,
-            ),
+            (vec![Esc, F(8), Down, Enter], Error::Revoke),
         ] {
             let mut ui = prompt(&config, keys);
             assert_eq!(

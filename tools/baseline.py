@@ -10,6 +10,7 @@ import select
 import signal
 import statistics
 import subprocess
+import tempfile
 import termios
 import time
 
@@ -43,9 +44,13 @@ class Demo:
         self.fd, self.tty = pty.openpty()
         termios.tcsetwinsize(self.tty, (35, 120))
         self.flags = termios.tcgetattr(self.tty)
+        # Signal and crash fixtures must never write to the listener's state.
+        self.home = tempfile.TemporaryDirectory(dir="target")
+        root = str(Path(self.home.name).resolve())
+        env = dict(ENV if env is None else env, HOME=root, XDG_STATE_HOME=root)
         self.start = time.monotonic_ns()
         self.process = spawn_pty([binary or BINARY, "--demo", "--config", CONFIG],
-                                 self.tty, ENV if env is None else env)
+                                 self.tty, env)
         self.proc = Path(f"/proc/{self.process.pid}")
 
     def __enter__(self):
@@ -64,6 +69,7 @@ class Demo:
         finally:
             os.close(self.fd)
             os.close(self.tty)
+            self.home.cleanup()
 
     def frame(self, key=None):
         start = self.start
@@ -152,6 +158,12 @@ def main():
         with Demo() as demo:
             demo.frame()
             demo.close(action, code)
+            log = Path(demo.home.name) / "vibes/vibes.log"
+            if code in (129, 143):
+                reason = "hangup" if code == 129 else "terminated"
+                assert f"WARN component=runtime code={reason} " in log.read_text()
+            else:
+                assert not log.exists()
     with Demo() as demo:
         demo.frame()
         demo.frame(b" ")

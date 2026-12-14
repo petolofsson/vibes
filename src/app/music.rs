@@ -600,6 +600,14 @@ impl App {
         a.label()
     }
 
+    pub(super) fn open_music_search(&mut self, placement: SearchPlacement) {
+        self.layer = Some(Layer::Edit(
+            Editor::MusicSearch(placement),
+            String::new(),
+            0,
+        ));
+    }
+
     pub(super) fn music_action(&mut self, action: Action) -> bool {
         let Some(page) = self.music_page() else {
             return false;
@@ -634,7 +642,7 @@ impl App {
             AddToPlaylist if self.allowed(action) && self.destination_page().is_none() => {
                 self.music_request(MusicRequest::LoadDestinations);
             }
-            MusicSearch => self.layer = Some(Layer::Edit(Editor::MusicSearch, String::new(), 0)),
+            MusicSearch => self.open_music_search(SearchPlacement::Popup),
             Recommendations | Radio | Discovery => self.music_mix(action),
             Refresh => {
                 if let Some(key) = page.key {

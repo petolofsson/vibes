@@ -65,6 +65,15 @@ impl Screen<'_> {
                 );
                 return;
             }
+            if matches!(layer, Layer::Edit(Editor::MusicSearch(_), ..)) {
+                self.hints(
+                    1,
+                    y,
+                    self.area.width,
+                    &[(Cancel, "cancel"), (Open, "search")],
+                );
+                return;
+            }
             let actions = [
                 (Cancel, "cancel"),
                 (Open, "select"),
@@ -106,7 +115,7 @@ impl Screen<'_> {
             x += navigation.width() as u16 + 7;
         }
         if !app.external_music() {
-            x = self.hints(x, y, end, &[(Pause, "Play/Pause")]);
+            x = self.hints(x, y, end, &[(Pause, "play/pause")]);
         }
         if matches!(app.focus, Pane::Browse | Pane::List | Pane::Queue) {
             x = self.hints(x, y, end, &[(Open, "select")]);
@@ -288,7 +297,7 @@ fn pane_hints(app: &App) -> Vec<(Action, &'static str)> {
         Pane::List => {
             if let Some(page) = app.music_page() {
                 if page.key.is_none() {
-                    actions.extend([(MusicSearch, "search"), (RevokeAccess, "account")]);
+                    actions.push((MusicSearch, "search"));
                 } else {
                     actions.extend([(Filter, "filter"), (Refresh, "refresh")]);
                     if page.songs() {

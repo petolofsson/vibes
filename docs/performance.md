@@ -25,6 +25,20 @@
 
 ## Results
 
+### Player log measurements
+
+**Phase 6.1 · Linux · 2026-12-14** — Repeated the [release checks](phase-6.md#player-log-checks) using the same 120×35 terminal, five warm-ups, 50 launches, 1,000 inputs and 30-second samples after 30 seconds settling. Builds and tests ran concurrently. Desktop first-frame p95 was 4.105 ms during that run and 1.489 ms over another 50 warm launches after the other jobs finished. Both demos and both silent local players drew zero frames while paused. These steady samples exclude active error reporting. The writer starts on the first diagnostic.
+
+| Metric | Desktop | Minimal |
+|---|---:|---:|
+| Stripped executable, bytes | 6,705,128 | 6,233,424 |
+| Warm first frame, p50 / p95, ms | 1.630 / 4.105 | 1.149 / 1.314 |
+| Navigation, p50 / p95, ms | 0.074 / 0.090 | 0.074 / 0.093 |
+| Simulated playback CPU, % of one core | 0.0242 | 0.0255 |
+| Local playback core / mpv CPU, % of one core | 0.0497 / 0.2490 | 0.0582 / 0.3022 |
+
+Local samples are in `target/log-demo.json`, `target/log-audio.json`, `target/log-minimal-demo.json`, `target/log-minimal-audio.json` and `target/log-warm.json`. These generated files are ignored by Git.
+
 ### Phase 6.1 · 2026-12-14 · Linux player
 
 The [Linux checks](phase-6.md#phase-61-checkpoint) used Rust 1.96.0 on CachyOS x86_64, kernel 7.3.7-2-cachyos. The default and all-feature release binaries matched. The 120×35 PTY test measured 50 warm launches after five warm-ups and 1,000 alternating `s` and `w` inputs. Each idle or playing sample used 30 seconds to settle and 30 seconds to measure. The audio test used a generated WAV and mpv null output.

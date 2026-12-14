@@ -225,6 +225,18 @@ impl Worker {
                 }
                 Err(error) => {
                     let retry = !restarted && !desired.stopped && error.retryable();
+                    use crate::diagnostics::log;
+                    match error {
+                        _ if retry => log::warn("audio", "decoder_restart"),
+                        Failure::File(_) => log::error("audio", "file_unavailable"),
+                        Failure::Player(io::ErrorKind::TimedOut) => {
+                            log::error("audio", "decoder_timeout")
+                        }
+                        Failure::Player(io::ErrorKind::Unsupported) => {
+                            log::error("audio", "decoder_unsupported")
+                        }
+                        Failure::Player(_) => log::error("audio", "decoder_failed"),
+                    }
                     finished = !retry;
                     restarted = true;
                     self.events.send_replace(Update {

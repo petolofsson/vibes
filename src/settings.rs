@@ -58,6 +58,9 @@ impl Settings {
         let (tx, changes) = mpsc::channel(1);
         let watcher = source.path().and_then(|path| watch(path, tx.clone()).ok());
         let unavailable = watcher.is_none() && source.path().is_some_and(Path::is_file);
+        if unavailable {
+            crate::diagnostics::log::warn("config", "watch_unavailable");
+        }
         (
             Self {
                 source,
@@ -89,7 +92,10 @@ impl Settings {
                 }
                 self.pins = Some((store, app.pins));
             }
-            _ => app.notice = "Could not read sidebar preferences".into(),
+            _ => {
+                crate::diagnostics::log::warn("config", "pins_read_failed");
+                app.notice = "Could not read sidebar preferences".into();
+            }
         }
     }
 
@@ -107,6 +113,7 @@ impl Settings {
             tokio::task::spawn_blocking(move || writer.save(pins)).await,
             Ok(Ok(()))
         ) {
+            crate::diagnostics::log::warn("config", "pins_save_failed");
             app.notice = "Could not save sidebar preferences".into();
         }
     }
@@ -150,6 +157,10 @@ impl Settings {
                         Err(_) => Err("Reload failed".into()),
                     };
                     if self.deadline.is_none() && self.changes.is_empty() {
+                        match &loaded {
+                            Ok(config) => crate::diagnostics::log::configure(config.logging),
+                            Err(_) => crate::diagnostics::log::warn("config", "reload_failed"),
+                        }
                         return (loaded, std::mem::take(&mut self.manual));
                     }
                 }

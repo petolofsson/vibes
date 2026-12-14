@@ -4,7 +4,7 @@
 
 ### Create your file
 
-Run `vibes config init` for the left-hand defaults or `vibes --keymap vim config init` for the [right-hand Vim layout](keybindings.md#vim-keymap). From a checkout use `cargo run --release -- config init`. The command prints the path, creates any missing directories and never replaces an existing file. Normal startup works without a file and creates nothing.
+Run `vibes config init` for the left-hand defaults or `vibes --keymap vim config init` for the [right-hand Vim layout](keybindings.md#vim-keymap). From a checkout use `cargo run --release -- config init`. The command prints the path, creates any missing directories and never replaces an existing file. Startup works without a configuration file and never creates one automatically.
 
 | System | Default location |
 |---|---|
@@ -16,6 +16,20 @@ Use `vibes --config PATH` to select one file explicitly. For example, try `vibes
 ### Sidebar preferences
 
 Clicking a sidebar arrow saves the two pin choices separately for YouTube Music, local playback and the demo. Linux uses `$XDG_STATE_HOME/vibes/` or `~/.local/state/vibes/`. macOS uses `~/Library/Application Support/vibes/`. The files are `youtube.sidebars`, `local.sidebars` and `demo.sidebars`. Each stores only a version and two flags. Keyboard navigation leaves these files alone. With `--no-config`, pins last for one session.
+
+### Player log
+
+The demo, local playback and interactive login use these defaults even with an older configuration. Add the section once to change them.
+
+```toml
+[logging]
+enabled = true
+level = "warn"
+```
+
+`warn` includes warnings and errors. Set `level = "error"` to keep only errors, including panics. Set `enabled = false` to stop new reports. The interactive player applies valid changes on reload. An invalid edit keeps the previous settings. Background playback reads the file at startup. `--no-config` also disables the log for that run. Existing files are left in place.
+
+The [private log](troubleshooting.md#unexpected-exits) shares the sidebar state directory. It is separate from the music cache. `login --no-cache` and `cache clear` leave logging settings and files alone. Startup validation errors and offline checks such as `doctor` and `login --check` use command output only.
 
 ### Edit shortcuts
 
@@ -47,7 +61,7 @@ Use `⇧R` or the shortcut shown for **Reload settings** in Help if file notific
 
 ### Other settings and limits
 
-- `schema_version = 1` is required. Optional sections are `[ui]`, `[roles]` and `[keys]`. Unknown fields or versions are rejected. See the [theme example](../examples/config.toml) and [terminal colors](themes.md).
+- `schema_version = 1` is required. Optional sections are `[ui]`, `[roles]`, `[keys]` and `[logging]`. Unknown fields or versions are rejected. See the [theme example](../examples/config.toml) and [terminal colors](themes.md).
 - Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Press Shift+T to preview the [collection](themes.md). Run `vibes setup` to install matching terminal presets.
 - When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
 - Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.

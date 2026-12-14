@@ -26,12 +26,65 @@ fn run(args: &[&str], code: i32) -> Output {
     let root = home.path().canonicalize().expect("resolve temporary home");
     let output = Command::new(env!("CARGO_BIN_EXE_vibes"))
         .env("XDG_CONFIG_HOME", &root)
+        .env("XDG_STATE_HOME", &root)
         .env("HOME", &root)
         .args(args)
         .output()
         .expect("execute vibes");
     assert_eq!(output.status.code(), Some(code));
     output
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn local_errors_are_private_and_logging_can_be_disabled() {
+    use std::fs;
+    for (settings, skip, logged) in [
+        ("", false, true),
+        ("[logging]\nlevel='error'", false, true),
+        ("[logging]\nenabled=false", false, false),
+        ("", true, false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let state = root.join("state");
+        let config = root.join("config.toml");
+        fs::write(&config, format!("schema_version=1\n{settings}")).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_vibes"));
+        command.env("HOME", &root).env("XDG_STATE_HOME", &state);
+        if skip {
+            command.arg("--no-config");
+        } else {
+            command.arg("--config").arg(config);
+        }
+        let out = command
+            .args(["play", "--silent", "--background"])
+            .arg(root.join("PRIVATE-CANARY.wav"))
+            .output()
+            .unwrap();
+        assert!(matches!(out.status.code(), Some(1 | 4)));
+        if logged {
+            let log = fs::read_to_string(state.join("vibes/vibes.log")).unwrap();
+            assert!(
+                log.contains("ERROR component=audio code=file_unavailable ")
+                    || log.contains("ERROR component=audio code=missing_dependency ")
+            );
+            assert!(!log.contains("CANARY") && !log.contains('/'));
+        } else {
+            assert!(!state.exists());
+        }
+    }
+}
+
+#[test]
+fn log_config_only_accepts_supported_settings() {
+    use vibes::config::{Config, LogLevel};
+    let defaults = Config::parse("schema_version=1").unwrap().logging;
+    assert!(defaults.enabled);
+    assert_eq!(defaults.level, LogLevel::Warn);
+    for field in ["level='debug'", "enabled='false'", "path='other'"] {
+        assert!(Config::parse(&format!("schema_version=1\n[logging]\n{field}")).is_err());
+    }
 }
 
 fn json(args: &[&str], code: i32) -> Value {

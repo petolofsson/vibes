@@ -24,4 +24,4 @@ expression: "screen(&a, false)"
  |   <    II     >        Window Seat  /  North Ferry       ########--  80%   |
  +----------------------------------------------------------------------------+
 
-  WASD nav   Space Play/Pause   Enter seek   Esc back         ? help   ^C quit
+  WASD nav   Space play/pause   Enter seek   Esc back         ? help   ^C quit

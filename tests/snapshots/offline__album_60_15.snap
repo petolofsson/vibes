@@ -16,4 +16,4 @@ expression: "screen(&a, false)"
 ├─────────────────•────────────────────────────────────────┤
 │  <   ⏸   >   Window Seat      01:18 / 04:18    VOL 80%   │
 ╰──────────────────────────────────────────────────────────╯
- WASD nav   ␣ Play/Pause   ↵ select        ? help   ⌃C quit
+ WASD nav   ␣ play/pause   ↵ select        ? help   ⌃C quit

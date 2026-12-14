@@ -26,6 +26,7 @@ ratatui = { version = "0.30.2", default-features = false, features = ["crossterm
 rustix = { version = "1.1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+time = "0.3"
 tokio = { version = "1", features = ["rt", "time", "macros", "signal", "sync", "process", "io-util", "net"] }
 tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_warn"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

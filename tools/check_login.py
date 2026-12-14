@@ -29,7 +29,8 @@ def get(port, path):
 
 def check_graphics_resize(root, binary):
     """A resize can erase even the corners whose coordinates did not change."""
-    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), TERM="xterm-kitty")
+    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root),
+               XDG_STATE_HOME=str(root / "state"), TERM="xterm-kitty")
     for key in ("TMUX", "STY", "SSH_CONNECTION"):
         env.pop(key, None)
     master, tty = pty.openpty()
@@ -63,7 +64,8 @@ def check_graphics_resize(root, binary):
 
 
 def exercise(root, action, binary, manual):
-    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), BROWSER="CANARY", NO_COLOR="1")
+    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root),
+               XDG_STATE_HOME=str(root / "state"), BROWSER="CANARY", NO_COLOR="1")
     # Keep test redirects off the real desktop, including on graphical hosts.
     for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(key, None)
@@ -127,6 +129,9 @@ def exercise(root, action, binary, manual):
                 # PTY coordinates start at 1. Press the left padding, release on the description.
                 update_screen(screen, frame(mouse(0, x, y + 1) + mouse(0, x + 7, y + 2, release=True)))
                 assert detail in b"\n".join(screen)
+                if number == b"01":
+                    assert b"myaccount.google.com/connections" in b"\n".join(screen)
+                    assert b"Browse > Account" not in b"\n".join(screen)
                 update_screen(screen, frame(b"\x1b"))
                 assert b"Agree & sign in" in b"\n".join(screen)
             for keys, expected in [(b"\t", b">|  Decline & exit"),
@@ -227,5 +232,10 @@ if __name__ == "__main__":
         check_graphics_resize(root, args.binary)
         for action in ("cancel", "deny", "interrupt", "comments", "read-only"):
             exercise(root, action, args.binary, args.manual_link or sys.platform != "linux")
-        assert snapshot == {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        log = directory / "vibes.log" if sys.platform == "darwin" else root / "state/vibes/vibes.log"
+        lines = log.read_bytes().splitlines()
+        assert len(lines) == 2
+        assert all(re.fullmatch(rb"[\dT.Z:-]+ ERROR component=youtube code=access_denied version=[\w.+-]+",
+                                line) for line in lines)
+        assert snapshot == {p: p.read_bytes() for p in root.rglob("*") if p.is_file() and p != log}
     print("Login PTY passed. Graphics resize, both scopes, consent, remapping, denial, confirmed quit, cleanup and home verified.")

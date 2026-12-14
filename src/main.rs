@@ -10,5 +10,7 @@ mod terminal;
 mod youtube;
 
 fn main() -> std::process::ExitCode {
-    cli::run()
+    let status = cli::run();
+    diagnostics::log::flush();
+    status
 }

@@ -1,5 +1,23 @@
 # Diagnostics
 
+## Unexpected exits
+
+Restart with the updated executable. The [player log](configuration.md#player-log) starts with the first warning or error. It cannot recover earlier crashes. After an unexpected exit, run this in fish on Linux.
+
+```fish
+set -l state ~/.local/state
+if string match -q '/*' -- "$XDG_STATE_HOME"
+    set state "$XDG_STATE_HOME"
+end
+tail -n 30 "$state/vibes/vibes.log"
+```
+
+On macOS the path is `~/Library/Application Support/vibes/vibes.log`. Older entries move to `vibes.log.1` and then `vibes.log.2`, newest first. Each file holds at most 1 MiB.
+
+Look for the UTC time of the exit. A Rust panic has `code=panic`, a source location and the last player size in columns × rows. `external` hides paths outside the project. `0x0` means no player frame was recorded. A hangup or termination signal can also explain an exit. A warning on its own does not establish a crash. For troubleshooting, note the relevant code, location, size and action just before the exit. Keep complete logs and account details private.
+
+**No entry** — Check [logging settings](configuration.md#player-log) and whether you used `--no-config`. The app skips unsafe storage. The vibes state directory must be private to your user and each log must be a regular file with one hard link and mode `0600`. A busy, full or unavailable disk can lose records. A forced kill, out-of-memory termination or native crash can bypass the panic handler entirely.
+
 ## Linux startup errors
 
 - **Missing `libdbus-1.so.3`** — Install the runtime package `libdbus-1-3` on Debian or Ubuntu or `dbus` on Arch. For a terminal-only build, run `cargo build --locked --release --no-default-features` in the checkout. This build shows a manual browser link and has no MPRIS support.

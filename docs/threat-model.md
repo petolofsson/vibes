@@ -36,6 +36,12 @@ flowchart TB
 
 **Residual gates** — A same-user process may access memory or spoof user-owned binaries. Validate delegated actions independently. Native decoders may follow redirects or dereference nested resources outside the app's HTTP policy. For remote playback require demonstrable protocol and destination confinement or a bounded validated byte stream. Block remote handoff if neither is proven. Neither a private descriptor nor a valid URL proves content safety.
 
+## Phase 6.1 · Private player log
+
+The player can fail while processing a credential, a signed link, a media title or arbitrary terminal input. Allow only fixed event codes, component, severity, version and UTC time. For a panic, add the last frame dimensions and a checked source location. Never serialize the panic payload, a raw error, user paths, thread names, requests, inputs or media. Times and failure categories can still reveal activity to the OS user. Allow disabling storage. No uploads.
+
+Use the state directory and fixed names. Refuse traversal, symlinks, shared permissions, extra hard links and nonregular files. Hold a nonblocking lock across rotation and append. Cap files, queue and exit wait. Drop records on failure without affecting playback or terminal cleanup. Exercise worker and UI panics, private canaries, rotation, contention, malformed settings and unsafe paths with disposable homes. Forced termination can bypass all in-process reporting.
+
 ## Phase 6 review
 
 Reviewed the shipped paths on Linux on 2026-12-12. [Commands and scope](phase-6.md#repeat-the-checks) cover both build variants.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-14 · Player diagnostics
+
+- Added a [private rotating log](docs/troubleshooting.md#unexpected-exits) for crashes, errors and warnings. Panic records include the source location and last player size. Use [logging settings](docs/configuration.md#player-log) to keep errors only or disable logging.
+
 ### 2026-12-14 · Volume
 
 - Adjust volume in 30 steps from −60 to 0 dB with silence at 0%. The startup level now reads 80%, close to the previous loudness. Each meter tick covers three steps.
@@ -9,10 +13,12 @@
 
 ### 2026-12-14 · Navigation
 
+- Aligned Search with the music destinations and grouped them under Browse and Mixes. Removed Account from the player menu. Manage access in [Google connections](https://myaccount.google.com/connections).
+- Type directly in the Search field at the top of Browse. Ctrl+Space and Search in the header still open the popup. Both send the same query on Enter.
 - Use one ↻ button in the main view header or `Alt+R` to refresh the open Browse section, collection or mix. Removed the sidebar Refresh rows.
 - Use one top menu, Browse sidebar, main view, Info sidebar and playbar across sources and terminal sizes.
-- Show `␣ Play/Pause` directly after `WASD nav` and label Enter as `select` in Browse, lists and Queue. Keep `g p` for Playlists in Help and off the playbar.
-- Use `a` and `d` to visit collapsed sidebars. They close when you leave. Click the inward arrow to pin either sidebar across launches and the outward arrow to hide it.
+- Show `␣ play/pause` directly after `WASD nav` and label Enter as `select` in Browse, lists and Queue. Keep `g p` for Playlists in Help and off the playbar.
+- Use `a` and `d` to move between panes. Focus stops at Browse and Info, including with Shift+Tab and Tab. Collapsed sidebars open for the visit and close when you leave. Click the inward arrow to pin either sidebar across launches and the outward arrow to hide it.
 - Press Esc to dismiss a layer or return to the parent list. Backspace only edits text. The player no longer offers browser-style Back and Forward shortcuts.
 - Remove any `back` and `forward` overrides under `[keys]`. Use `erase` to change the text deletion key.
 
@@ -58,7 +64,7 @@
 
 ### 2026-12-13 · Engineering review
 
-- Reserved Ctrl+D and custom Remove bindings for Queue. Manage Google access under Browse → Account, with Back selected first.
+- Reserved Ctrl+D and custom Remove bindings for Queue.
 - Kept the newest seek position when a late playback failure or end arrives. The signed-in player waits for permission prompts to close before advancing.
 - Stopped hidden Lyrics and Comments lookups in Help. Fixed dialog corners over wide characters, shortcut hints in text fields, playlist preview labels and focus on unloaded playlists.
 - Reduced repeat work in Queue Filter and protected the playing entry during shuffle restoration.

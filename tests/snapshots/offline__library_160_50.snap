@@ -50,4 +50,4 @@ expression: "screen(&a, true)"
  |   <     II      >                                              Window Seat  /  North Ferry                                               ########--  80%   |
  +------------------------------------------------------------------------------------------------------------------------------------------------------------+
 
-  WASD nav   Space Play/Pause   Enter select   / filter   ^A add   B browse   V sort   S-T theme   S-R reload                                 ? help   ^C quit
+  WASD nav   Space play/pause   Enter select   / filter   ^A add   B browse   V sort   S-T theme   S-R reload                                 ? help   ^C quit

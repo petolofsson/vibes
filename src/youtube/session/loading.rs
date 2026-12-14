@@ -265,6 +265,7 @@ impl Loading {
     }
 
     fn failure(&mut self, app: &mut App, error: Error) -> Result<(), Error> {
+        error.warn();
         if matches!(error, Error::Forbidden | Error::Busy) {
             self.ended = None;
             self.preload.stop();
@@ -345,7 +346,10 @@ impl Loading {
                     }
                     library.feeds.insert(group, shelves);
                 }
-                Err(message) => app.notice = message.into(),
+                Err(message) => {
+                    crate::diagnostics::log::warn("browse", "sections_failed");
+                    app.notice = message.into();
+                }
             },
             ResultPage::Folder(target, title, result) => match result {
                 Ok(cards) if cards.is_empty() => {
@@ -368,7 +372,10 @@ impl Loading {
                         app.notice = FULL.into();
                     }
                 }
-                Err(message) => app.notice = message.into(),
+                Err(message) => {
+                    crate::diagnostics::log::warn("browse", "collection_failed");
+                    app.notice = message.into();
+                }
             },
             ResultPage::Catalog(key, query, result) => match result {
                 Ok(rows) if rows.is_empty() => {
@@ -385,7 +392,10 @@ impl Loading {
                         app.notice = FULL.into();
                     }
                 }
-                Err(message) => app.notice = message.into(),
+                Err(message) => {
+                    crate::diagnostics::log::warn("browse", "catalog_failed");
+                    app.notice = message.into();
+                }
             },
             ResultPage::First(collection, index, result) => {
                 let page = match result {

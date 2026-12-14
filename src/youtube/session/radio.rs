@@ -103,6 +103,7 @@ impl Radio {
         let mut rows = match result {
             Ok(rows) => rows,
             Err(e) => {
+                crate::diagnostics::log::warn("radio", "lookup_failed");
                 self.failed = true;
                 app.notice = format!("Radio paused. {e}");
                 return;

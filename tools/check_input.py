@@ -80,7 +80,7 @@ def check(width, height, no_mouse, root, late_init=False):
 
     try:
         initial = send(expected=b"OFFLINE DEMO")
-        assert b"WASD nav   Space Play/Pause   Enter select" in screen[-2] and b"^C" in initial
+        assert b"WASD nav   Space play/pause   Enter select" in screen[-2] and b"^C" in initial
         capture(initial, b"h")
         if late_init:
             assert not config.parent.exists()
@@ -177,6 +177,8 @@ def check(width, height, no_mouse, root, late_init=False):
         if b"II " in screen[-5]:
             send(b" ", paused)
         shortcuts = 'schema_version=1\n[keys]\nhelp="Ctrl+E"\nfilter="e"\n'
+        logging = "" if not no_mouse else ('level="error"' if width == 120 else 'enabled=false')
+        shortcuts = shortcuts.replace("[keys]", f"[logging]\n{logging}\n[keys]")
         config.write_text(shortcuts)
         send(expected=b"^E help")
         assert b"E filter" in screen[-2]
@@ -199,6 +201,14 @@ def check(width, height, no_mouse, root, late_init=False):
         send(b"x", b"FILTER")
         send(b"\x1b", b"X filter")
         assert not drain(master, 0.25), "Unexpected redraw while paused"
+        # Ratatui still resets colors and hides the cursor on an unchanged frame.
+        def painted_cells(update):
+            return re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", update)
+
+        for outward, inward in [(b"a", b"d"), (b"d", b"a")]:
+            assert painted_cells(send(outward)), "Missing focus change from the main list"
+            assert not painted_cells(send(outward)), "Moved past the outer sidebar"
+            assert painted_cells(send(inward, b"X filter")), "Missing return to the main list"
         # A Unix terminal sends NUL for Ctrl+Space. Exercise it without a live account.
         config.write_text('schema_version=1\n[keys]\nmusic_search=[]\nfilter="Ctrl+Space"\n')
         send(expected=b"^Space filter")
@@ -220,6 +230,13 @@ def check(width, height, no_mouse, root, late_init=False):
         capture(final, b"l")
         assert b"\x1b[?25h" in final and b"\x1b[?1049l" in final
         assert original == termios.tcgetattr(tty)
+        state = root / "Library/Application Support" if sys.platform == "darwin" else root / "state"
+        log = state / "vibes/vibes.log"
+        if logging:
+            assert not log.exists()
+        else:
+            assert re.fullmatch(rb"[\dT.Z:-]+ WARN component=config code=reload_failed version=[\w.+-]+\n",
+                                log.read_bytes())
         if relaunch:
             screen = [bytearray(b" " * width) for _ in range(height)]
             proc = spawn_pty(args, tty, env)

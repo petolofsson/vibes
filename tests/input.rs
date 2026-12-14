@@ -7,7 +7,7 @@ use crossterm::event::{
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 use vibes::{
     actions::{Action, Keymap},
-    app::{App, Comment, Editor, Layer},
+    app::{App, Comment, Editor, Layer, SearchPlacement},
     config::{Config, InputOptions, Theme, files::Source},
     navigation::{Pane, Route},
     provider::{Item, WINDOW},
@@ -448,10 +448,138 @@ fn search_defaults_to_ctrl_space_and_follows_the_config() {
         ctrl(&mut a, ' ');
         type_text(&mut a, "two words");
         assert!(
-            matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch, text, _)) if text == "two words")
+            matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), text, _)) if text == "two words")
         );
         assert!(a.take_music_request().is_none());
     }
+}
+
+#[test]
+fn music_sidebar_aligns_search_groups_and_mixes_without_account_controls() {
+    use vibes::app::music::{CatalogQuery, MusicRequest};
+    for (width, height, gap) in [(80, 24, 1), (120, 35, 2)] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(width, height);
+        a.set_browse_groups(&["Home", "Explore", "Charts"]);
+        a.show_music(signed_page(false));
+        let (x, y) = locate(&a, "Search");
+        let browse = y + gap;
+        let home = browse + gap;
+        let mixes = home + 2 + gap;
+        for (label, row) in [
+            ("BROWSE", browse),
+            ("Home", home),
+            ("Explore", home + 1),
+            ("Charts", home + 2),
+            ("MIXES", mixes),
+            ("Top Picks", mixes + gap),
+            ("Radio", mixes + gap + 1),
+            ("Discovery", mixes + gap + 2),
+        ] {
+            assert_eq!(locate(&a, label), (x, row), "{label}");
+        }
+        let buf = screen(&a);
+        assert!(
+            !buf.content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains("Account")
+        );
+        assert!(!pointer(&mut a, Down(Left), x, browse, 0));
+        assert!(!pointer(&mut a, Down(Left), x, mixes, 0));
+        type_text(&mut a, "a");
+        press(&mut a, KeyCode::End);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(
+            a.take_music_request(),
+            Some(MusicRequest::Catalog(CatalogQuery::Discovery))
+        );
+    }
+}
+
+#[test]
+fn search_shortcut_and_header_keep_the_popup_even_with_browse_focused() {
+    use vibes::app::music::{CatalogQuery, MusicRequest};
+    let mut a = App::music(Config::default(), true);
+    a.resize(80, 24);
+    a.set_browse_groups(&["For You", "Explore", "Charts"]);
+    a.show_music(signed_page(false));
+    let search = locate(&a, "Search");
+    click(&mut a, "For You");
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::Sections { group: 0 })
+    );
+    a.show_sections(0, (0..30).map(|i| format!("Section {i}")).collect());
+    assert_eq!(locate(&a, "Section 0").0, search.0 + 2);
+    press(&mut a, KeyCode::End);
+    let last = locate(&a, "Discovery");
+    ctrl(&mut a, ' ');
+    type_text(&mut a, "seaside");
+    locate(&a, "SEARCH   /   YouTube Music");
+    locate(&a, "> seaside_");
+    assert!(a.take_music_request().is_none());
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(locate(&a, "Discovery"), last);
+    press(&mut a, KeyCode::Home);
+    let (x, y) = locate(&a, "Playlists  Search");
+    let x = x + "Playlists  ".len() as u16;
+    assert!(pointer(&mut a, Down(Left), x, y, 0));
+    assert!(!pointer(&mut a, Up(Left), x, y, 0));
+    a.paste("seaside");
+    locate(&a, "SEARCH   /   YouTube Music");
+    assert_eq!(locate(&a, "Search"), search);
+    a.resize(60, 15);
+    locate(&a, "SEARCH   /   YouTube Music");
+    locate(&a, "> seaside_");
+    a.resize(80, 24);
+    locate(&a, "SEARCH   /   YouTube Music");
+    locate(&a, "> seaside_");
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::Catalog(CatalogQuery::Search(
+            "seaside".into()
+        )))
+    );
+    assert!(a.layer.is_none() && a.take_music_request().is_none());
+}
+
+#[test]
+fn sidebar_search_submits_the_same_query_without_opening_a_popup() {
+    use vibes::app::music::{CatalogQuery, MusicRequest};
+    let mut a = App::music(Config::default(), true);
+    a.resize(80, 24);
+    a.set_browse_groups(&["For You", "Explore", "Charts"]);
+    a.show_music(signed_page(false));
+    let search = locate(&a, "Search");
+    click(&mut a, "Search");
+    a.paste("an especially long title with 風");
+    assert_eq!(locate(&a, "… ").1, search.1);
+    assert_eq!(locate(&a, "with 風").1, search.1);
+    a.resize(60, 15);
+    let (x, y) = locate(&a, "an especially long title with 風");
+    assert_eq!(locate(&a, "For You"), (x, y + 1));
+    a.resize(80, 24);
+    assert_eq!(locate(&a, "with 風").1, search.1);
+    press(&mut a, KeyCode::Esc);
+    assert!(a.take_music_request().is_none());
+    a.reconfigure(Config::parse("schema_version=1\n[keys]\nmusic_search=[]"));
+    a.pins.browse = false;
+    click(&mut a, "Search");
+    assert!(a.browse_visible() && !a.pins.browse);
+    press(&mut a, KeyCode::Enter);
+    assert!(a.take_music_request().is_none());
+    a.paste("  seaside  ");
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::Catalog(CatalogQuery::Search(
+            "seaside".into()
+        )))
+    );
+    assert!(a.layer.is_none() && a.take_music_request().is_none());
 }
 
 #[test]
@@ -478,7 +606,7 @@ fn search_help_tracks_remaps_and_explicitly_disabled_shortcuts() {
     press(&mut a, KeyCode::F(3));
     assert!(matches!(
         a.layer,
-        Some(Layer::Edit(Editor::MusicSearch, ..))
+        Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), ..))
     ));
     assert!(Config::parse("schema_version=1\n[keys]\nhelp='Ctrl+Space'").is_err());
 }
@@ -841,17 +969,17 @@ fn play_pause_follows_navigation_across_panes_and_uses_the_configured_key() {
     a.show_music(signed_page(false));
     for keys in ["", "a", "dd", "z"] {
         type_text(&mut a, keys);
-        locate(&a, "WASD nav   ␣ Play/Pause");
+        locate(&a, "WASD nav   ␣ play/pause");
     }
     a.reconfigure(Config::parse("schema_version=1\n[keys]\npause='F7'"));
     type_text(&mut a, "a");
-    locate(&a, "WASD nav   F7 Play/Pause");
+    locate(&a, "WASD nav   F7 play/pause");
 
     for plain in [false, true] {
         let mut demo = left(40, 10);
         demo.config.ui.plain = plain;
         let key = if plain { "Space" } else { "␣" };
-        locate(&demo, &format!("WASD nav   {key} Play/Pause"));
+        locate(&demo, &format!("WASD nav   {key} play/pause"));
         locate(&demo, "quit");
     }
     let mut browser = App::music(Config::default(), false);
@@ -862,7 +990,7 @@ fn play_pause_follows_navigation_across_panes_and_uses_the_configured_key() {
         .iter()
         .map(|c| c.symbol())
         .collect();
-    assert!(!text.contains("Play/Pause"));
+    assert!(!text.contains("play/pause"));
 }
 
 #[test]
@@ -870,7 +998,7 @@ fn selection_hint_stays_the_same_for_playlists_songs_browse_and_queue() {
     let mut music = App::music(Config::default(), true);
     music.resize(80, 24);
     music.show_music(signed_page(false));
-    let hints = "WASD nav   ␣ Play/Pause   ↵ select";
+    let hints = "WASD nav   ␣ play/pause   ↵ select";
     locate(&music, hints);
     music.show_music(signed_page(true));
     locate(&music, hints);
@@ -887,7 +1015,7 @@ fn selection_hint_stays_the_same_for_playlists_songs_browse_and_queue() {
         }
         app.reconfigure(Config::parse("schema_version=1\n[keys]\nopen='F8'"));
         type_text(&mut app, "a");
-        locate(&app, "WASD nav   ␣ Play/Pause   F8 select");
+        locate(&app, "WASD nav   ␣ play/pause   F8 select");
     }
 }
 
@@ -899,7 +1027,7 @@ fn signed_in_song_shortcuts_survive_resizing_without_a_playlist_hint() {
         a.show_music(signed_page(false));
         a.show_music(signed_page(true));
         let prefix = if direct {
-            "WASD nav   ␣ Play/Pause   ↵ select"
+            "WASD nav   ␣ play/pause   ↵ select"
         } else {
             "WASD nav   ↵ select"
         };
@@ -961,7 +1089,7 @@ fn clicks_change_player_content_without_duplicating_controls_or_resetting_playba
             "Explore",
             "Lyrics | Comments | Related | Queue",
             "Winter sun  ·  Sundown",
-            "WASD nav   ␣ Play/Pause   ↵ select",
+            "WASD nav   ␣ play/pause   ↵ select",
         ] {
             assert_eq!(text.matches(label).count(), 1, "{label}");
         }
@@ -1042,13 +1170,13 @@ fn pausing_keeps_the_playbar_title_in_place() {
             } else {
                 "␣"
             };
-            locate(&a, &format!("WASD nav   {key} Play/Pause"));
+            locate(&a, &format!("WASD nav   {key} play/pause"));
             let footer: String = (0..w).map(|x| before[(x, h - 2)].symbol()).collect();
             assert!(!footer.contains("details"));
             assert_eq!(before[toggle].symbol(), pause);
             a.player.status = Status::Paused;
             a.player.paused = true;
-            locate(&a, &format!("WASD nav   {key} Play/Pause"));
+            locate(&a, &format!("WASD nav   {key} play/pause"));
             assert_eq!(locate(&a, label), title);
             assert_eq!(locate(&a, "filter"), filter);
             let after = screen(&a);
@@ -1162,10 +1290,10 @@ fn collapsed_panes_follow_focus_in_both_directions_even_in_compact_layouts() {
             a.resize(w, h);
             for (key, pane) in [
                 ("a", Pane::Browse),
+                ("a", Pane::Browse),
                 ("d", Pane::List),
                 ("d", Pane::Lyrics),
-                ("d", Pane::Browse),
-                ("a", Pane::Lyrics),
+                ("d", Pane::Lyrics),
                 ("a", Pane::List),
                 ("b", Pane::Browse),
                 ("b", Pane::List),
@@ -1186,14 +1314,51 @@ fn collapsed_panes_follow_focus_in_both_directions_even_in_compact_layouts() {
         type_text(&mut a, "ad");
         assert_eq!(a.focus, Pane::List);
         press(&mut a, KeyCode::F(7));
+        press(&mut a, KeyCode::F(7));
         assert_eq!(a.focus, Pane::Browse);
         press(&mut a, KeyCode::Esc);
         assert!(!a.browse_visible());
+        press(&mut a, KeyCode::F(8));
         press(&mut a, KeyCode::F(8));
         assert_eq!(a.visible_context(), Some(Pane::Lyrics));
         press(&mut a, KeyCode::Esc);
         assert_eq!(a.visible_context(), None);
     }
+}
+
+#[test]
+fn outward_steps_keep_pinned_selections_and_the_info_return_pane() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    a.set_browse_groups(&["Home", "Explore", "Charts"]);
+    a.show_music(signed_page(true));
+    a.play_music(11);
+    assert!(a.pins.browse && a.pins.info);
+    let pins = a.pins;
+    type_text(&mut a, "as");
+    let browse = screen(&a);
+    type_text(&mut a, "aa");
+    press(&mut a, KeyCode::BackTab);
+    assert_eq!(a.focus, Pane::Browse);
+    assert_eq!(screen(&a), browse);
+
+    // Queue opened from Browse. Pressing right at the edge must preserve Esc's destination.
+    type_text(&mut a, "zs");
+    let queue = screen(&a);
+    type_text(&mut a, "dd");
+    press(&mut a, KeyCode::Tab);
+    assert_eq!((a.focus, a.queue_cursor), (Pane::Queue, 1));
+    assert_eq!(screen(&a), queue);
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(a.focus, Pane::Browse);
+    type_text(&mut a, "d");
+    assert_eq!(a.focus, Pane::List);
+    type_text(&mut a, "d");
+    assert_eq!((a.focus, a.queue_cursor), (Pane::Queue, 1));
+    type_text(&mut a, "a");
+    assert_eq!(a.focus, Pane::List);
+    assert_eq!(a.pins, pins);
+    assert!(a.take_music_request().is_none());
 }
 
 #[test]
@@ -1939,20 +2104,17 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
         assert!(panels.browse.is_some() && panels.player.is_some());
         assert_eq!(panels.info.is_some(), width >= 100);
         assert!(panels.dialog.is_none());
+        let field = locate(&a, "Search");
         click(&mut a, "Search");
-        locate(&a, "SEARCH");
+        a.paste("ocean");
+        assert_eq!(locate(&a, "ocean_"), field);
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         let mut hits = Default::default();
         let search = ui::render_into(&mut buf, &a, false, &mut hits);
         assert_eq!(search.browse, panels.browse);
         assert_eq!(search.info, panels.info);
         assert_eq!(search.player, panels.player);
-        let dialog = search.dialog.expect("search panel");
-        let (x, y) = locate(&a, "SEARCH");
-        assert_eq!(dialog.rect.top(), y);
-        assert!(dialog.top_rule.left() > x);
-        assert!(dialog.top_rule.right() <= locate(&a, "[×]").0);
-        assert!(!dialog.rect.intersects(panels.player.unwrap().rect));
+        assert!(search.dialog.is_none());
         let click_cell = |a: &mut App, (column, row)| {
             a.mouse(
                 &hits,
@@ -1968,16 +2130,19 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
         let info = locate(&a, "Playlists");
         assert_eq!(buf[info].symbol(), "P");
         assert!(!click_cell(&mut a, info));
-        let close = (dialog.top_rule.right() + 2, y);
+        let close = (locate(&a, "[×]").0 + 1, field.1);
         assert_eq!(buf[close].symbol(), "×");
         assert!(click_cell(&mut a, close));
         assert!(a.layer.is_none());
-        type_text(&mut a, "a");
+        assert_eq!(a.focus, Pane::Browse);
         press(&mut a, KeyCode::Home);
         press(&mut a, KeyCode::Enter);
         assert!(matches!(
             a.layer,
-            Some(Layer::Edit(Editor::MusicSearch, ..))
+            Some(Layer::Edit(
+                Editor::MusicSearch(SearchPlacement::Sidebar),
+                ..
+            ))
         ));
         a.paste("Seaside");
         assert_eq!(surfaces(&a), search);
@@ -2041,13 +2206,13 @@ fn open_search_preserves_panel_choices_across_layout_thresholds() {
                     }
                     assert_eq!(panels.browse.is_some(), left);
                     assert_eq!(panels.info.is_some(), right && w >= 100);
-                    let dialog = panels.dialog.expect("search").rect;
-                    assert!(!dialog.intersects(panels.player.expect("player").rect));
-                    assert_eq!(dialog.intersection(buf.area), dialog);
+                    let dialog = panels.dialog.expect("shortcut opens the popup");
+                    assert!(!dialog.rect.intersects(panels.player.expect("player").rect));
+                    assert_eq!(dialog.rect.intersection(buf.area), dialog.rect);
                 }
             }
             assert!(
-                matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch, text, _)) if text == "風🎵")
+                matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), text, _)) if text == "風🎵")
             );
             press(&mut a, KeyCode::Esc);
             assert!(a.layer.is_none());
@@ -2141,7 +2306,8 @@ fn queue_remove_never_opens_account_access() {
         ("", KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
         ("remove='F4'", KeyCode::F(4).into()),
     ] {
-        let config = Config::parse(&format!("schema_version=1\n[keys]\n{keys}")).unwrap();
+        let config =
+            Config::parse(&format!("schema_version=1\n[keys]\nrevoke='F8'\n{keys}")).unwrap();
         let mut a = App::music(config, true);
         a.resize(80, 24);
         a.show_music(signed_page(true));
@@ -2155,7 +2321,7 @@ fn queue_remove_never_opens_account_access() {
         assert_eq!(a.take_music_request(), None);
         assert_eq!(a.player.queue().len(), 1);
         press(&mut a, KeyCode::Esc);
-        click(&mut a, "Account");
+        press(&mut a, KeyCode::F(8));
         assert_eq!(a.take_music_request(), Some(MusicRequest::Revoke));
     }
 }
@@ -2503,6 +2669,7 @@ fn search_corners_reach_the_terminal_over_wide_titles_and_restore_on_close() {
                         row.channel = Some(glyph.repeat(70));
                     }
                     a.show_music(page);
+                    a.pins.browse = false;
                     let before = screen(&a);
                     click(&mut a, "Search");
                     let (_, y) = locate(&a, "SEARCH");
@@ -2965,7 +3132,7 @@ fn signed_in_home_offers_music_without_loading_owned_playlists() {
     click(&mut a, "⌃␣ Search");
     assert!(matches!(
         a.layer,
-        Some(Layer::Edit(Editor::MusicSearch, ..))
+        Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), ..))
     ));
     press(&mut a, KeyCode::Esc);
     assert!(a.take_music_request().is_none());
@@ -3003,7 +3170,7 @@ fn editor_aliases_follow_reload_without_consuming_printable_text() {
     press(&mut a, KeyCode::F(6));
     type_text(&mut a, "kjgq ");
     a.paste("風");
-    locate(&a, "F4 select");
+    locate(&a, "F4 search");
     locate(&a, "F5 cancel");
     press(&mut a, KeyCode::F(5));
     assert!(a.layer.is_none() && a.take_music_request().is_none());

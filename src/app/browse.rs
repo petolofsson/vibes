@@ -31,7 +31,7 @@ impl Menu {
             }
         }
         self.rows
-            .extend([Recommendations, Radio, Discovery, RevokeAccess].map(Entry::Command));
+            .extend([Recommendations, Radio, Discovery].map(Entry::Command));
     }
 }
 
@@ -143,7 +143,6 @@ impl App {
                 .and_then(|m| m.menu.expanded.as_ref())
                 .map(|(_, labels)| labels[i].clone())
                 .unwrap_or_default(),
-            Some(Entry::Command(RevokeAccess)) => "Account".into(),
             Some(Entry::Command(action)) => self.label(action).into(),
             None => String::new(),
         }
@@ -181,6 +180,7 @@ impl App {
                 self.music_request(MusicRequest::Shelf { group, index });
             }
             Entry::Playlist(id) => self.push(Route::Collection(Item::Playlist(id))),
+            Entry::Command(MusicSearch) => self.open_music_search(SearchPlacement::Sidebar),
             Entry::Command(action) => {
                 if self.music.is_some() {
                     self.focus = Pane::List;
