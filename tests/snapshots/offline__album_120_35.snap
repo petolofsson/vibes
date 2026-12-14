@@ -16,7 +16,7 @@ expression: "screen(&a, false)"
  │ ────────────── │     05  Railway Glass          North Ferry         02:28  │  01:04  Green lights on the river     │
  │  SAVED         │   × 06  Signal Lights          North Ferry         03:46  │  01:11  Hands on the rail             │
  │                │   × 07  Twin Rivers            North Ferry         04:01  │                                       │
- │  Bus rides     │     08  Semaphore              North Ferry         03:18  >  01:17  Count every window            │
+ │  Bus rides     <     08  Semaphore              North Ferry         03:18  >  01:17  Count every window            │
  │  After dark    │     09  The Last Bridge        North Ferry         05:22  │                                       │
  │  Rainy days    │     10  Green Lamp             North Ferry         02:36  │  01:23  Watch the light turn pale     │
  │                │     11  Westbound              North Ferry         01:15  │  01:38  Wheels on the wire            │
@@ -32,7 +32,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━•────────────────────────────────────────────────────────────────── −03:00   │
  │                                                                                                                    │
- │   <      ⏸      >                          Window Seat  ·  North Ferry                           ▮▮▮▮▮▮▮▮▮▮  64%   │
+ │   <      ⏸      >                          Window Seat  ·  North Ferry                           ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ↵ open   / filter   Alt+A add   B browse   V sort   ⇧T theme   ⇧R reload                 ? help   ⌃C quit
+  WASD nav   ␣ Play/Pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   V sort   ⇧T theme   ? help   ⌃C quit

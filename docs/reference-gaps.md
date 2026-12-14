@@ -14,11 +14,11 @@ Reviewed public [overview](https://github.com/peternaame-boop/ytm-player#feature
 | Library, liked music, recent plays | Direct navigation | Partial preview · C3 open | Owner confirmed playlist names and entry order on one account. Verify a music-specific source for liked songs separately |
 | Playlist editing, likes and dislikes | Track actions, batch add, rating commands | Offline additions · Live blocked · C2/C3 | The demo previews additions to session playlists. Live edits and ratings require authority and ownership checks |
 | History and listening stats | CLI history and statistics | Deferred · 4 | Opt-in local history for permitted sources. Remote watch history unsupported through reviewed API |
-| Home, charts, new releases | Browse shelves and chart regions | Private preview · C1 open | Dynamic public Home, Explore and Charts sections support refresh and reuse for up to 24 hours. Personalized history remains open |
-| Recommendations, radio, discovery mixes | Radio seeds and discovery actions | Private preview · C1 open | Top Picks, Radio and Discovery fetch anonymous song lists with permission. Local mixes stay offline |
+| Home, charts, new releases | Browse shelves and chart regions | Private preview · C1 open | Dynamic public Home, Explore and Charts sections support refresh and reuse for up to 24 hours. [For You](personalized-home.md) enables signed-in Browse with session-only results. Verified offline only |
+| Recommendations, radio, discovery mixes | Radio seeds and discovery actions | Private preview · C1 open | Top Picks, Radio and Discovery use the selected public or signed-in Music session. Local mixes stay offline |
 | Public comments | Track discussion | Private preview · C2 open | [Public threads, comments and replies](authentication.md#public-comments) use the default login grant. Verify live access with consent |
 | Movement and history | Counts, pane focus, forward/back | Offline | Conventional keys and stable row and scroll anchors |
-| Filter, sort, multi-select | Marks persist when rows disappear | Offline | `/` and `f` filter, preview hidden rows before commit |
+| Filter, sort, multi-select | Marks persist when rows disappear | Offline | `/` filters the list. Preview hidden rows before committing |
 | Help, remapping and themes | Configured bindings, theme picker | Offline | Registry generates help and hints. Ctrl+P opens commands |
 | Mouse | Scrubbing, range marks | Offline | [Mouse controls](keybindings.md#mouse) cover navigation, lists, menus, playback buttons and the playlist picker. Mark and seek with keys |
 | Art | Cover controls | Deferred · 4 | Evaluate Kitty, Sixel and text fallback |

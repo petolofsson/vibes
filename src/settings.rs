@@ -5,7 +5,13 @@ use tokio::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use vibes::config::{Config, InputOptions, files::Source};
+use vibes::{
+    app::{App, SidebarPins},
+    config::{
+        Config, InputOptions,
+        files::{Source, pins::Store},
+    },
+};
 
 fn watch(path: &Path, changes: mpsc::Sender<()>) -> notify::Result<RecommendedWatcher> {
     let path = std::path::absolute(path)?;
@@ -37,6 +43,7 @@ struct Reload {
 
 pub struct Settings {
     source: Source,
+    pins: Option<(Store, SidebarPins)>,
     input: InputOptions,
     watcher: Option<RecommendedWatcher>,
     sender: mpsc::Sender<()>,
@@ -54,6 +61,7 @@ impl Settings {
         (
             Self {
                 source,
+                pins: None,
                 input,
                 watcher,
                 sender: tx,
@@ -64,6 +72,43 @@ impl Settings {
             },
             unavailable,
         )
+    }
+
+    pub async fn restore_pins(&mut self, app: &mut App) {
+        if self.source.path().is_none() {
+            return;
+        }
+        let Some(store) = Store::for_player(app) else {
+            return;
+        };
+        let reader = store.clone();
+        match tokio::task::spawn_blocking(move || reader.load()).await {
+            Ok(Ok(saved)) => {
+                if let Some(pins) = saved {
+                    app.pins = pins;
+                }
+                self.pins = Some((store, app.pins));
+            }
+            _ => app.notice = "Could not read sidebar preferences".into(),
+        }
+    }
+
+    pub async fn save_pins(&mut self, app: &mut App) {
+        let Some((store, previous)) = &mut self.pins else {
+            return;
+        };
+        let pins = app.pins;
+        if *previous == pins {
+            return;
+        }
+        *previous = pins;
+        let writer = store.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || writer.save(pins)).await,
+            Ok(Ok(()))
+        ) {
+            app.notice = "Could not save sidebar preferences".into();
+        }
     }
 
     pub fn request(&mut self) {

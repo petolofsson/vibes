@@ -14,6 +14,9 @@ impl Screen<'_> {
             ("Queue", Queue, Pane::Queue),
         ];
         let gap = " | ";
+        if self.app.focus == pane && (self.plain || self.p.select.bg.is_none()) {
+            self.put(left - 1, y, 1, self.cursor(), self.p.cursor);
+        }
         let mut x = left;
         for (name, action, which) in tabs {
             if !self.app.supported(action) {
@@ -25,6 +28,8 @@ impl Screen<'_> {
             }
             let style = if pane != which {
                 self.p.soft
+            } else if self.app.focus == which {
+                self.p.marked.underlined()
             } else if self.p.select.bg.is_some() {
                 self.p.marked
             } else {
@@ -35,7 +40,7 @@ impl Screen<'_> {
         }
     }
 
-    pub(super) fn context(&mut self, pane: Pane) {
+    pub(super) fn right_sidebar(&mut self, pane: Pane) {
         let a = self.app;
         let p = self.p;
         let body = a.info_body(pane);

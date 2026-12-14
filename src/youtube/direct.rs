@@ -287,7 +287,8 @@ async fn decode(
     commands: &mut watch::Receiver<Intent>,
     events: &watch::Sender<Update>,
 ) -> io::Result<Playback> {
-    timeout(PIPE_LIMIT, backend.load(media, 0)).await??;
+    let initial = *commands.borrow();
+    timeout(PIPE_LIMIT, backend.load(media, 0, initial)).await??;
     let mut previous: Option<Intent> = None;
     loop {
         let mut intent = *commands.borrow_and_update();
@@ -299,8 +300,7 @@ async fn decode(
         if previous.map_or(intent.seconds != 0, |p| p.seek != intent.seek) {
             let mut deadline = tokio::time::Instant::now() + SEEK_LIMIT;
             loop {
-                let step =
-                    tokio::time::timeout_at(deadline, backend.seek_pipe(intent.seconds)).await??;
+                let step = tokio::time::timeout_at(deadline, backend.seek_pipe(intent)).await??;
                 let latest = *commands.borrow_and_update();
                 if latest.seek != intent.seek {
                     // The decoder may be partway through the previous jump.

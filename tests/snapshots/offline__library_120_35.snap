@@ -16,7 +16,7 @@ expression: "screen(&a, true)"
  | -------------- |     05  Signals 👩‍🚀             Luna                03:34  |  01:04  Green lights on the river     |
  |  SAVED         |     06  We took the last trai~ Unknown artist      03:35  |  01:11  Hands on the rail             |
  |                |     07  Field recording        Test signal         03:36  |                                       |
- |  Bus rides     |     08  Untitled               North Ferry         03:37  > >01:17  Count every window            |
+ |  Bus rides     <     08  Untitled               North Ferry         03:37  > >01:17  Count every window            |
  |  After dark    |     09  North Ferry            Artist                     |                                       |
  |  Rainy days    |     10  Juniper                Artist                     |  01:23  Watch the light turn pale     |
  |                |     11  Evening Maps           Artist                     |  01:38  Wheels on the wire            |
@@ -32,7 +32,7 @@ expression: "screen(&a, true)"
  +--------------------------------------------------------------------------------------------------------------------+
  |   01:18  =============================|------------------------------------------------------------------ -03:00   |
  |                                                                                                                    |
- |   <     II      >                          Window Seat  /  North Ferry                           ######----  64%   |
+ |   <     II      >                          Window Seat  /  North Ferry                           ########--  80%   |
  +--------------------------------------------------------------------------------------------------------------------+
 
-  WASD nav   Enter open   / filter   Alt+A add   B browse   V sort   S-T theme   S-R reload           ? help   ^C quit
+  WASD nav   Space Play/Pause   Enter select   / filter   ^A add   B browse   V sort   S-T theme      ? help   ^C quit

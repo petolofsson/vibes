@@ -214,8 +214,10 @@ fn pieces(surface: Option<Surface>, side: Side, dialog: Rect) -> [Option<Piece>;
         if x == 1 && side == Side::BesideBrowse {
             continue;
         }
-        // Full-width Info keeps the Browse handle exposed on the outer frame.
-        if !s.has_handle || (outer && !(x == 1 && side == Side::FullInfo)) {
+        // Compact Info puts its own arrow on the right frame. When it fills
+        // the whole width, the left frame also carries the Browse arrow.
+        let overlay = matches!(side, Side::FullInfo | Side::BesideBrowse);
+        if !s.has_handle || (outer && !overlay) {
             add(slot, Rect::new(col, r.y + 1, 1, r.height - 2), x, 0);
         } else {
             let handle = r.y + (r.height - 1) / 2;
@@ -463,7 +465,10 @@ mod tests {
                             }
                         } else {
                             (left && (index != 2 || !s.has_handle || p.y != handle))
-                                || (right && (index != 1 || !s.has_handle || p.y != handle))
+                                || (right
+                                    && (!(index == 1 || full || shared)
+                                        || !s.has_handle
+                                        || p.y != handle))
                         };
                         if edge {
                             expected.insert((p.x, p.y));
@@ -622,14 +627,15 @@ mod tests {
         }
         // A compact Info panel can share the Browse divider or fill the frame.
         app.resize(80, 24);
-        for key in ['C', 'z', 'b', 'C', 'C', 'b'] {
-            press(&mut app, Char(key));
-            let frame = render(&app);
-            assert_eq!(
-                frame.info.is_some(),
-                app.focus != vibes::navigation::Pane::List
-            );
-            display.present(frame);
+        for pinned in [true, false] {
+            app.pins.browse = pinned;
+            for key in ['d', 'z', 'b', 'C', 'C', 'd', 'a'] {
+                press(&mut app, Char(key));
+                let frame = render(&app);
+                assert_eq!(frame.info.is_some(), app.visible_context().is_some());
+                display.present(frame);
+            }
+            press(&mut app, Esc);
         }
         app.resize(119, 41);
         display.present(render(&app));

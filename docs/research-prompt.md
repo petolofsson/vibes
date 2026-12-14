@@ -10,10 +10,10 @@ Read `AGENTS.md` and `BRIEF.md` in full. Check `ROADMAP.md`, `docs/decisions/`, 
 
 ## Start with a concrete rendering incident
 
-Opening **Browse → Search songs** previously made the rounded sidebar fills appear rectangular. Treat this as a regression case. The checkout may already contain a fix. Check whether it is still reproducible, whether the same mechanism affects other views and whether the tests would catch a recurrence. Do not assume one bug proves a structural problem.
+Opening **Browse → Search** previously made the rounded sidebar fills appear rectangular. Treat this as a regression case. The checkout may already contain a fix. Check whether it is still reproducible, whether the same mechanism affects other views and whether the tests would catch a recurrence. Do not assume one bug proves a structural problem.
 
 1. Trace mouse and keyboard actions through the active keymap, focus, layer state, layout, Ratatui buffer, hit targets, optional graphics, terminal writes and cleanup. Cite each transition. Compare the demo and signed-in paths.
-2. Compare the frame before opening Search songs, while typing, after resizing, after Esc and after submitting. Repeat with Filter, playlist picker, Queue, Help, theme preview, confirmation and playback errors. Include both sidebars open, one collapsed and neither visible. Identify intentional full-screen replacements.
+2. Compare the frame before opening Search, while typing, after resizing, after Esc and after submitting. Repeat with Filter, playlist picker, Queue, Help, theme preview, confirmation and playback errors. Include both sidebars open, one collapsed and neither visible. Identify intentional full-screen replacements.
 3. Distinguish a wrong cell background, absent overlay, overlapping tile, stale placement, terminal fallback and invalidated cache. Inspect actual emitted commands or a terminal emulator where possible. Text snapshots alone cannot demonstrate pixel coverage. Check that visible edges remain stable, headings and controls are unobscured, background clicks are blocked, and closing restores the appropriate frame. An unchanged frame should send no new graphics.
 4. Build a view-by-view table of who owns colors, state styles, panel fills, margins, padding, borders, titles, clipping, z-order, pointer geometry and terminal capabilities. Identify duplicated decisions, legitimate exceptions and missing shared rules. Show how a future dialog would reuse the proposed path. Evaluate the simplest change to the current renderer alongside any larger proposal.
 

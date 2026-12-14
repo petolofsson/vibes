@@ -60,7 +60,7 @@ The [left-hand layout](../keybindings.md) is the default. Keep Vim movement opt-
 
 ## Phase 6 · WASD and the progress bar · 2026-12-13
 
-Use W/S for rows and A/D for adjacent visible panes in the left-hand and classic layouts. Retain Tab and Shift+Tab. Shift+A and Shift+D now seek five seconds back and forward. Alt+A keeps the session playlist picker on the left hand. Preserve the Vim preset's movement and playlist controls. Leave Search songs, Top Picks, Radio, Discovery, Comments and Write comment unassigned. Show their labels with blank key columns in Help until the user assigns keys in TOML.
+Use W/S for rows and A/D for adjacent visible panes in the left-hand and classic layouts. Retain Tab and Shift+Tab. Shift+A and Shift+D now seek five seconds back and forward. Alt+A keeps the session playlist picker on the left hand. Preserve the Vim preset's movement and playlist controls. Leave Search, Top Picks, Radio, Discovery, Comments and Write comment unassigned. Show their labels with blank key columns in Help until the user assigns keys in TOML.
 
 The progress bar is an exception to the earlier restriction on dragging. Capture a left press on the line, preview the time under the pointer and seek once on release. Use the centered dot for the chosen [font](../../assets/fonts/README.md). Keep [theme files](../../assets/themes/collection.toml) in `assets/themes/` and fonts in `assets/fonts/`. Existing terminal installation paths stay the same.
 
@@ -145,4 +145,42 @@ On sign-in, keep the parent background beneath every outline glyph. Use the same
 
 ### Phase 6.1 · Signed-in navigation · 2026-12-13
 
-Keep Playlists and Search songs stable in the header. Edge arrows control Browse and Info. Keep Search songs reachable from Browse for keyboard users without a binding. The left pane accepts group names from the provider. Expand one group at a time, show its returned sections followed by Refresh, and scroll the menu to the selection. Show collections in the main list. Opening a group or collection never starts playback. Keep Queue inside Info.
+Keep Playlists and Search stable in the header. Edge arrows control Browse and Info. Keep Search reachable from Browse for keyboard users without a binding. The left pane accepts group names from the provider. Expand one group at a time, show its returned sections, and scroll the menu to the selection. Show collections in the main list. Opening a group or collection never starts playback. Keep Queue inside Info.
+
+### Phase 6.1 · Help and shortcut overrides · 2026-12-13
+
+The owner asked for a clear distinction between viewing the queue and adding to it. Put all three actions together at the top of Help when vibes manages playback. Use `z` to show or hide Queue, Ctrl+Q to add at the end and Ctrl+N to play after the current song. Ctrl+A opens the playlist destination picker. These defaults apply to all three presets. The classic preset drops its Ctrl+Q quit alias and Vim drops its Shift+A playlist alias.
+
+Keep physical shortcut assignments in [TOML](../../src/shortcuts.toml). Use the same resolved actions for keyboard input, sign-in prompts and hints. Mouse targets invoke actions directly. In text fields, reserve printable characters for typing. Use a preset nonprinting alternative only for essential editor commands that have no usable single key. Keep these alternatives inside the editor. See [custom shortcuts](../keybindings.md#custom-shortcuts).
+
+### Phase 6.1 · Left replaces Classic · 2026-12-13
+
+The owner selected Left (WASD) as the default and retired Classic. Ship two layouts in the [bundled TOML](../../src/shortcuts.toml). Vim overrides the default bindings for right-hand use. Accept `classic` as a compatibility alias for `left` in old configurations and command lines so upgrades keep loading user overrides. List only Left and Vim in CLI help and write the canonical name in new configurations. See the [migration notes](../keybindings.md#migrating-from-classic).
+
+### Phase 6.1 · Search · 2026-12-14
+
+Use Ctrl+Space for Search in the shared [TOML defaults](../../src/shortcuts.toml). The shortcut opens the signed-in search field. Enter submits the query. Keep Space for playback and `/` for filtering the focused list. Preserve explicit `music_search = []` overrides and keep search accessible through the header and Browse.
+
+## Phase 6.1 · Returning to a list · 2026-12-14
+
+The playbar offered Backspace even at the root, where pressing it produced an error. Remove browser-style Back and Forward. Keep a bounded stack of parent lists for Esc and the header chevron. Returning restores the filter, order, marks and cursor without a new provider read. Esc at the root is silent. The TOML action `erase` handles text deletion only.
+
+## Phase 6.1 · Sidebar focus and pins · 2026-12-14
+
+The owner confirmed that moving focus should open a collapsed sidebar for the duration of the visit. Keep the existing `prev_focus` and `focus` bindings and wrap through Browse, the main list and the last Info tab. The Browse, Info and tab commands move focus or return. This supersedes hiding a pinned pane with the Info command. Keep the active tab and row on return.
+
+Only clicking an arrow changes a pin. An inward arrow pins the sidebar even during a temporary visit. The reversed arrow unpins and hides it. Preserve the existing default layout where space permits. A compact overlay gives way to the list when focus leaves and the saved pin takes effect when the pane fits again. Store the [two flags](../configuration.md#sidebar-preferences) independently of account data and shortcut settings. Leave keyboard pin controls for a later decision.
+
+## Phase 6.1 · One component per player region · 2026-12-14
+
+The owner requested one top menu, left sidebar, main view, right sidebar and playbar. The [player layout](../../src/ui.rs) renders each region once when visible. Pass changes through application state, including provider results, tab choices, focus, selection and playback. Keep controls and pointer targets together. Use the same components when resizing, pinning and showing temporary sidebars. Help and dialogs can cover content.
+
+The earlier separate compact and expanded playbar paths allowed shortcut labels to drift. Keep [one playbar](../../src/ui/playbar.rs) and let the available space determine positioning and which hints fit. Give navigation, Play/Pause and select priority over optional list actions. Enter selects in Browse, the main view and Queue, including when selecting a song starts playback. Keep the Playlists command in Help and the signed-in top menu. Browser playback exposes its handoff action in the same component. See [brief revision 48](../../BRIEF.md#navigation).
+
+## Phase 6.1 · Volume meter · 2026-12-14
+
+The [30-step control](0002-audio.md#phase-61--logarithmic-volume--2026-12-14) supersedes the five percentage point increments in C3b. Keep the ten cells and right-aligned percentage. The owner chose to restore the original `▮` blocks. Dim the unused ones, substituting `▯` when the foreground colors match. Use `·` for one third and the original small square `▪` for two thirds. Plain text uses `#`, `-`, `.` and `+`. Over volume only, group same-direction reports within 20 ms of the last accepted step. Accept a reversal immediately. Round the displayed percentage from the step position. At zero show an empty meter. Reserve `MUTED` for the manual toggle so users can tell whether turning the volume up will restore sound.
+
+## Phase 6.1 · Main view refresh · 2026-12-14
+
+The owner selected option B. Show one `↻` button at the right of the main view header, with a three-cell click target and a `[Refresh]` plain-text fallback. Keep its position stable when the playlist action appears. Remove the sidebar Refresh rows. The button and the configured Refresh action target the open Browse section, its collection, Top Picks, Radio or Discovery. Keep the existing automatic account playlist sync and explicit search workflow. Replace a successful result in place so Esc still returns to the parent.

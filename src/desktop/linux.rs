@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 use tokio::{sync::watch, time::timeout};
-use vibes::playback::{Player, Status};
+use vibes::playback::{Player, Status, Volume};
 
 #[cfg(test)]
 mod tests;
@@ -203,7 +203,7 @@ struct State {
     track: Option<u64>,
     seek: u64,
     duration: u32,
-    volume: u8,
+    volume_step: u8,
     next: bool,
     previous: bool,
 }
@@ -225,7 +225,11 @@ impl From<&Player> for State {
             track: (!p.queue().is_empty()).then_some(intent.generation),
             seek: intent.seek,
             duration: p.duration(),
-            volume: if p.muted { 0 } else { p.volume() },
+            volume_step: if intent.muted {
+                0
+            } else {
+                intent.volume.step()
+            },
             next: can_skip(p, 1),
             previous: can_skip(p, -1),
         }
@@ -259,7 +263,10 @@ impl State {
             ("MinimumRate".into(), value(1.0)),
             ("MaximumRate".into(), value(1.0)),
             ("Metadata".into(), value(self.metadata())),
-            ("Volume".into(), value(f64::from(self.volume) / 100.0)),
+            (
+                "Volume".into(),
+                value(f64::from(self.volume_step) / f64::from(Volume::STEPS)),
+            ),
             ("CanGoNext".into(), value(self.next)),
             ("CanGoPrevious".into(), value(self.previous)),
             ("CanPlay".into(), value(self.track.is_some())),
@@ -337,7 +344,7 @@ fn respond(msg: &Message, p: &mut Player) -> Result<(Message, Event), MethodErr>
             end(&mut args)?;
             match (interface, name) {
                 (PLAYER, "Volume") if number.is_finite() => {
-                    p.set_volume((number.clamp(0.0, 1.0) * 100.0).round() as u8);
+                    p.set_volume_fraction(number);
                     p.muted = false;
                 }
                 (PLAYER, "Rate") if number == 1.0 => (),

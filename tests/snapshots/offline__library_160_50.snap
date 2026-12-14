@@ -23,7 +23,7 @@ expression: "screen(&a, true)"
  |                |     12  The Current                              Artist                                   |  02:05  A bell in the rain                    |
  |                |     13  Southbank                                Artist                                   |  02:38  Hold the door open                    |
  |  Queue     3   |     14  Sleepers                                 North Ferry                       02:17  |  03:02  Till we meet again                    |
- |                |     15  East Platform                            North Ferry                       03:21  >  03:25  Glass catches the sky                 |
+ |                <     15  East Platform                            North Ferry                       03:21  >  03:25  Glass catches the sky                 |
  |  Top Picks     |     16  South of Dawn                            North Ferry                       05:03  |  03:51  A town slips by                       |
  |  Radio         |  *  17  Window Seat                              North Ferry                       04:18  |                                               |
  |  Discovery     |     18  Railway Glass                            North Ferry                       02:28  |                                               |
@@ -47,7 +47,7 @@ expression: "screen(&a, true)"
  +------------------------------------------------------------------------------------------------------------------------------------------------------------+
  |   01:18  =========================================|---------------------------------------------------------------------------------------------- -03:00   |
  |                                                                                                                                                            |
- |   <     II      >                                              Window Seat  /  North Ferry                                               ######----  64%   |
+ |   <     II      >                                              Window Seat  /  North Ferry                                               ########--  80%   |
  +------------------------------------------------------------------------------------------------------------------------------------------------------------+
 
-  WASD nav   Enter open   / filter   Alt+A add   B browse   V sort   S-T theme   S-R reload                                                   ? help   ^C quit
+  WASD nav   Space Play/Pause   Enter select   / filter   ^A add   B browse   V sort   S-T theme   S-R reload                                 ? help   ^C quit

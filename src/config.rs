@@ -107,11 +107,15 @@ impl Config {
     pub fn format_key(&self, shortcut: &str) -> String {
         let uppercase_labels = self.ui.keymap != Keymap::Vim;
         let plain = self.ui.plain;
+        let space = match (plain, self.ui.nerd_font) {
+            (true, _) => "Space",
+            (false, true) => "\u{f1050}",
+            (false, false) => "␣",
+        };
         let format_part = |key: &str| match key {
             "Enter" if !plain => "↵".into(),
             "Shift+Tab" if !plain => "⇧Tab".into(),
-            "Space" if !plain && self.ui.nerd_font => "\u{f1050}".into(),
-            "Space" if !plain => "␣".into(),
+            "Space" => space.into(),
             "Alt+Right" if !plain => "Alt+→".into(),
             "Alt+Left" if !plain => "Alt+←".into(),
             "Alt+Up" if !plain => "Alt+↑".into(),
@@ -121,7 +125,12 @@ impl Config {
             "Up" if !plain => "↑".into(),
             "Down" if !plain => "↓".into(),
             _ if key.starts_with("Ctrl+") => {
-                format!("{}{}", if plain { "^" } else { "⌃" }, &key[5..])
+                let name = if key == "Ctrl+Space" {
+                    space
+                } else {
+                    &key[5..]
+                };
+                format!("{}{}", if plain { "^" } else { "⌃" }, name)
             }
             _ if key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase() => {
                 format!("{}{key}", if plain { "S-" } else { "⇧" })

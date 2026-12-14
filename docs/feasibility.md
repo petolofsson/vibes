@@ -44,6 +44,14 @@ The reference saves a browser session for catalog requests. Its separate resolve
 
 **Decision for Phase 3** — Keep the browser default. The separate [private adapter](authentication.md#private-audio-preview) requires explicit authorization. Its synthetic tests do not clear C4. [YouTube API policies](https://developers.google.com/youtube/terms/developer-policies) restrict audio separation and background playback for API clients. The [service terms](https://www.youtube.com/static?template=terms) independently restrict automated access. A separate extractor explains the technical path without resolving C4. No conclusion about another project's permissions follows from its code. The [local playback tests](acceptance.md) cover the downstream player. No browser session is needed to run them.
 
+### Personalized Home in ytm-player
+
+At `bcde51a`, the For You view in `ui/pages/browse.py:433–450,1469–1484` displays Home rows returned by YouTube Music. The app supplies its authentication manager in `app/_app.py:686–691`. The service in `services/ytmusic.py:229–245,457–468` calls [get_home](https://ytmusicapi.readthedocs.io/en/stable/reference/browsing.html) with the browser session loaded by `services/auth.py:929–969`. This path needs no separate history query. Charts still use a region.
+
+The [vibes catalog helper](../src/youtube/catalog.py) calls the same method anonymously by default. [For You](authentication.md#personalized-music-home) supplies a separate browser session for manual Browse lookups after consent. The Linux launch example follows ytm-player’s XDG path in `config/paths.py`. The [Rust client](../src/youtube/api.rs) uses Desktop OAuth for the YouTube Data API. Its [former Home filter](https://developers.google.com/youtube/data/reference/rest/v3/activities/list) now returns an empty response. No documented YouTube Music Home method was found there.
+
+The [personalized Home study](personalized-home.md) verified custom bearer header handling offline with ytmusicapi 1.12.4 (`auth/auth_parse.py:51–68`, `ytmusic.py:165–191`). The upstream TV OAuth experiment excludes Home. Acceptance of the current Desktop grant remains unverified. Keep the [existing credential boundary](decisions/0003-providers.md) in place.
+
 ## Playback decision for the owner
 
 The immediate test is one selected playlist entry producing audio. No search feature is needed for that test.
@@ -56,7 +64,7 @@ The immediate test is one selected playlist entry producing audio. No search fea
 | Candidate | Runtime and trust cost | Recommendation |
 |---|---|---|
 | Native Rust provider over HTTPS | One shared client, TLS roots and crypto, pagination buffers, token renewal, quota management. | For documented permitted endpoints only. Check status and capability per account before each operation. |
-| [ytmusicapi](https://ytmusicapi.readthedocs.io/en/stable/) | Python interpreter, dependencies, another process and copies of private data. It emulates web requests. Its [OAuth guide](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html) describes TV credentials and a credentials file. | Keep account access excluded. The private preview permits anonymous song queries only with express provider permission. Web emulation is fragile. C1 remains open. |
+| [ytmusicapi](https://ytmusicapi.readthedocs.io/en/stable/) | Python interpreter, dependencies, another process and copies of private data. It emulates web requests. Its [OAuth guide](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html) describes TV credentials and a credentials file. | The private preview requires express provider permission. Only For You accepts a separate user-supplied Music session. Web emulation is fragile. C1 remains open. |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp#dependencies) | For full YouTube functionality upstream identifies [EJS and a JS runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Budget interpreter or frozen binary, script distribution, runtime startup, child memory and update churn. | Exclude from the proposed YouTube path. If separately authorized for a different source, require a versioned adapter, pinned local components, no remote code downloads and a private input/output channel. Measure startup and peak tree cost before adoption. |
 | [mpv](https://mpv.io/manual/stable/) | A long-lived native child plus codecs and audio libraries. JSON IPC supports an inherited descriptor. IPC has no built-in authentication and includes dangerous commands. | Candidate for authorized sources only. Test a private socket pair, event observations, seek precision, exit cleanup, no playlist expansion and no implicit resolver. No gapless claim. |
 

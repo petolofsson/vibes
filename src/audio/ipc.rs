@@ -15,6 +15,14 @@ use tokio::{
 };
 use vibes::playback::{Intent, Status, Update};
 
+fn target_gain(intent: Intent) -> f64 {
+    if intent.muted {
+        0.0
+    } else {
+        intent.volume.gain()
+    }
+}
+
 const LIMIT: usize = 64 * 1024;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 
@@ -53,9 +61,10 @@ struct Observed {
     entry: Option<u64>,
     started: bool,
     loaded: bool,
+    ready: bool,
     ended: bool,
     paused: bool,
-    volume: Option<u8>,
+    volume: Option<f64>,
     muted: Option<bool>,
     position: f64,
     duration: u32,
@@ -88,6 +97,7 @@ impl Observed {
         match v["event"].as_str().ok_or(INVALID)? {
             "start-file" if ours => self.started = true,
             "file-loaded" if self.started => self.loaded = true,
+            "playback-restart" if self.loaded => self.ready = true,
             "end-file" if ours => match v["reason"].as_str() {
                 Some("eof") => self.ended = true,
                 Some("stop") => (),
@@ -110,7 +120,7 @@ impl Observed {
                         if volume > 100.0 {
                             return Err(INVALID.into());
                         }
-                        self.volume = Some(volume.round() as u8);
+                        self.volume = Some(volume);
                     }
                     Some("mute") => self.muted = Some(data.as_bool().ok_or(INVALID)?),
                     _ => (),
@@ -199,6 +209,7 @@ pub struct Backend {
     outbound: Vec<u8>,
     sequence: u64,
     observed: Observed,
+    initial_gain: Option<f64>,
 }
 
 impl Backend {
@@ -250,6 +261,8 @@ impl Backend {
                 "--no-cache",
                 "--pause",
                 "--volume-max=100",
+                "--volume=0",
+                "--audio-buffer=0.05",
             ]);
         if silent {
             cmd.arg("--ao=null");
@@ -268,6 +281,7 @@ impl Backend {
             outbound: Vec::new(),
             sequence: 0,
             observed: Observed::default(),
+            initial_gain: None,
         })
     }
 
@@ -316,9 +330,28 @@ impl Backend {
         self.rpc(json!(["stop"])).await?;
         Ok(())
     }
-    pub async fn load(&mut self, media: Media, position: u32) -> io::Result<()> {
+
+    // mpv rebuilds the filter on load and seek. Seed it before decoding so
+    // even the first buffered samples ramp to the current level.
+    async fn prepare_gain(&mut self, intent: Intent) -> io::Result<()> {
+        let gain = target_gain(intent);
+        if self.initial_gain != Some(gain) {
+            // Smooth the control signal only, then scale each music sample.
+            let filter = format!(
+                "@vibes:lavfi=[asplit=2[music][control];\
+                 [control]aeval=1:c=same,volume={gain}:precision=double,\
+                 lowpass=f=35:p=1:r=f64[gain];[music][gain]amultiply]"
+            );
+            self.rpc(json!(["af", "add", filter])).await?;
+            self.initial_gain = Some(gain);
+        }
+        Ok(())
+    }
+
+    pub async fn load(&mut self, media: Media, position: u32, intent: Intent) -> io::Result<()> {
         self.observed.clear_file();
         self.rpc(json!(["set_property", "pause", true])).await?;
+        self.prepare_gain(intent).await?;
         let mut options = json!({"demuxer-lavf-format":media.format,"start":position.to_string()});
         if media.is_pipe {
             // The input itself is forward-only. Keep a bounded, in-memory seek window.
@@ -338,7 +371,7 @@ impl Backend {
             ]))
             .await?;
         self.observed.entry = Some(loaded["playlist_entry_id"].as_u64().ok_or(INVALID)?);
-        while !self.observed.loaded && !self.observed.ended {
+        while !self.observed.ready && !self.observed.ended {
             self.event().await?;
         }
         Ok(())
@@ -358,7 +391,8 @@ impl Backend {
 
     /// Never issue an out-of-cache seek on a forward-only pipe. Moving the
     /// paused read head within the window lets the demuxer buffer more data.
-    pub async fn seek_pipe(&mut self, seconds: u32) -> io::Result<PipeSeek> {
+    pub async fn seek_pipe(&mut self, intent: Intent) -> io::Result<PipeSeek> {
+        let seconds = intent.seconds;
         if !self.observed.paused {
             self.rpc(json!(["set_property", "pause", true])).await?;
         }
@@ -370,6 +404,7 @@ impl Backend {
             PipeStep::Reopen => return Ok(PipeSeek::Reopen),
             PipeStep::Wait => tokio::time::sleep(Duration::from_millis(40)).await,
             PipeStep::Advance(to) | PipeStep::Land(to) => {
+                self.prepare_gain(intent).await?;
                 self.seek_exact(to).await?;
                 // Property notifications can lag playback-restart. Confirm the
                 // actual position before publishing a new seek revision.
@@ -389,25 +424,42 @@ impl Backend {
     }
 
     pub async fn control(&mut self, desired: Intent, previous: Option<Intent>) -> io::Result<()> {
-        if previous.is_none_or(|p| p.volume != desired.volume) {
-            self.rpc(json!(["set_property", "volume", desired.volume.percent()]))
-                .await?;
+        let seek = previous.is_some_and(|p| p.seek != desired.seek);
+        if seek {
+            self.rpc(json!(["set_property", "pause", true])).await?;
+            self.prepare_gain(desired).await?;
+            self.seek_exact(desired.seconds).await?;
+        }
+        // Confirm the filter accepts commands before releasing playback.
+        // Leave mpv's block-based mixer at unity except for a hard mute.
+        let volume = if desired.muted { 0.0 } else { 100.0 };
+        if !self.observed.ended
+            && (seek
+                || previous.is_none_or(|p| p.volume != desired.volume || p.muted != desired.muted))
+        {
+            let gain = target_gain(desired);
+            self.rpc(json!([
+                "af-command",
+                "vibes",
+                "volume",
+                gain.to_string(),
+                "volume"
+            ]))
+            .await?;
         }
         if previous.is_none_or(|p| p.muted != desired.muted) {
+            self.rpc(json!(["set_property", "volume", volume])).await?;
             self.rpc(json!(["set_property", "mute", desired.muted]))
                 .await?;
         }
-        if previous.is_some_and(|p| p.seek != desired.seek) {
-            self.seek_exact(desired.seconds).await?;
-        }
-        if previous.is_none_or(|p| p.paused != desired.paused) {
+        if seek || previous.is_none_or(|p| p.paused != desired.paused) {
             self.rpc(json!(["set_property", "pause", desired.paused]))
                 .await?;
         }
         while !self.observed.ended
             && (self.observed.paused != desired.paused
                 || self.observed.muted != Some(desired.muted)
-                || self.observed.volume != Some(desired.volume.percent()))
+                || self.observed.volume != Some(volume))
         {
             self.event().await?;
         }
@@ -466,6 +518,10 @@ fn supported(value: &str) -> bool {
         && parts.next().is_none()
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "volume_test.rs"]
+mod volume_test;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,6 +558,7 @@ mod tests {
                 outbound: Vec::new(),
                 sequence: 0,
                 observed: Observed::default(),
+                initial_gain: None,
             };
             let pid = backend.child.id().unwrap();
             let outcome = timeout(Duration::from_secs(5), backend.close())
@@ -586,7 +643,7 @@ mod tests {
         state.event(&volume(json!(99.8))).unwrap();
         for bad in [json!(-1), json!(100.1), json!(300), json!("quiet")] {
             assert_eq!(state.event(&volume(bad)).unwrap_err().kind(), INVALID);
-            assert_eq!(state.volume, Some(100));
+            assert_eq!(state.volume, Some(99.8));
         }
     }
 
@@ -608,7 +665,7 @@ mod tests {
             .event(&json!({"event":"property-change","name":"volume","data":64.0}))
             .unwrap();
         state.clear_file();
-        assert_eq!(state.volume, Some(64));
+        assert_eq!(state.volume, Some(64.0));
         assert!(!state.ended);
     }
 }

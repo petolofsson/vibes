@@ -1,4 +1,5 @@
 //! User settings only. Never search the current project for configuration.
+pub mod pins;
 use super::{Config, InputOptions};
 use crate::actions::{Action, Keymap};
 use rustix::{
@@ -79,7 +80,6 @@ fn template(map: Keymap) -> String {
     let name = match map {
         Keymap::Left => "left",
         Keymap::Vim => "vim",
-        Keymap::Classic => "classic",
     };
     let mut text = format!(
         "# vibes — keyboard shortcuts\nschema_version = 1\n\n[ui]\nkeymap = \"{name}\"\npadding = true\n\
@@ -111,6 +111,10 @@ pub fn init(path: &Path, map: Keymap) -> io::Result<()> {
 }
 
 fn publish(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_atomic(path, contents, false)
+}
+
+fn write_atomic(path: &Path, contents: &[u8], replace: bool) -> io::Result<()> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     if path.components().any(|part| part == Component::ParentDir) {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -127,10 +131,16 @@ fn publish(path: &Path, contents: &[u8]) -> io::Result<()> {
     let result = (|| {
         file.write_all(contents)?;
         file.sync_all()?;
-        fs::linkat(&dir, &tmp, &dir, name, AtFlags::empty())?;
+        if replace {
+            fs::renameat(&dir, &tmp, &dir, name)?;
+        } else {
+            fs::linkat(&dir, &tmp, &dir, name, AtFlags::empty())?;
+        }
         Ok(())
     })();
-    fs::unlinkat(&dir, &tmp, AtFlags::empty())?;
+    if !replace || result.is_err() {
+        fs::unlinkat(&dir, &tmp, AtFlags::empty())?;
+    }
     result
 }
 

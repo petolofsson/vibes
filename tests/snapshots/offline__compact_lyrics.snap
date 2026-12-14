@@ -7,10 +7,10 @@ expression: "screen(&a, false)"
 
  +----------------------------------------------------------------------------+
  |                                                                            |
- |  Lyrics | Comments | Related | Queue                                       |
+ | >Lyrics | Comments | Related | Queue                                       |
  |                                                                            |
  |  Window Seat                                                    Follow on  |
- |  ------------------------------------------------------------------------  |
+ >  ------------------------------------------------------------------------  >
  |                                                                            |
  |  01:11  Hands on the rail                                                 ||
  | >01:17  Count every window                                                #|
@@ -21,7 +21,7 @@ expression: "screen(&a, false)"
  +----------------------------------------------------------------------------+
  |   01:18  =================|-------------------------------------- -03:00   |
  |                                                                            |
- |   <    II     >        Window Seat  /  North Ferry       ######----  64%   |
+ |   <    II     >        Window Seat  /  North Ferry       ########--  80%   |
  +----------------------------------------------------------------------------+
 
-  WASD nav   Enter seek   Esc back   / filter   Z queue       ? help   ^C quit
+  WASD nav   Space Play/Pause   Enter seek   Esc back         ? help   ^C quit

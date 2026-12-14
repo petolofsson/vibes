@@ -1,10 +1,16 @@
-//! Anonymous provider snapshots. Only titles and local indices reach the TUI.
-use super::{FAILED, Row, Song, clean, json, request};
+//! Public and session-only provider snapshots. Only titles and local indices reach the TUI.
+use super::{FAILED, Row, Song, clean, fetch, json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use vibes::app::music::MusicPage;
 
 pub const GROUPS: [&str; 3] = ["Home", "Explore", "Charts"];
+
+#[derive(Clone)]
+pub struct BrowseSession {
+    pub file: std::path::PathBuf,
+    pub channel: String,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -19,9 +25,16 @@ enum Kind {
 pub struct Target {
     folder: Kind,
     pub key: String,
+    // This capability must never be selectable by data from disk or the network.
+    #[serde(skip)]
+    personal: bool,
 }
 
 impl Target {
+    pub fn is_personal(&self) -> bool {
+        self.personal
+    }
+
     pub fn label(&self) -> &'static str {
         match self.folder {
             Kind::Album => "Album",
@@ -31,9 +44,18 @@ impl Target {
         }
     }
 
-    pub async fn fetch(&self) -> Result<Vec<Card>, &'static str> {
-        let data = request(&json!({"kind":"folder","folder":self.folder,"key":self.key})).await?;
-        cards(serde_json::from_slice(&data).map_err(|_| FAILED)?)
+    pub async fn fetch(&self, account: Option<&BrowseSession>) -> Result<Vec<Card>, &'static str> {
+        let body = json!({"kind":"folder","folder":self.folder,"key":self.key});
+        let session = if self.personal {
+            Some(account.ok_or(FAILED)?)
+        } else {
+            None
+        };
+        let data = fetch(&body, session).await?;
+        cards(
+            serde_json::from_slice(&data).map_err(|_| FAILED)?,
+            self.personal,
+        )
     }
 }
 
@@ -60,7 +82,7 @@ pub struct Shelf {
     pub page: Option<Arc<MusicPage>>,
 }
 
-fn cards(raw: Vec<RawCard>) -> Result<Vec<Card>, &'static str> {
+fn cards(raw: Vec<RawCard>, personal: bool) -> Result<Vec<Card>, &'static str> {
     if raw.len() > 100 {
         return Err(FAILED);
     }
@@ -73,7 +95,8 @@ fn cards(raw: Vec<RawCard>) -> Result<Vec<Card>, &'static str> {
                     result.push(Card::Song(row));
                 }
             }
-            RawCard::Folder { title, target } => {
+            RawCard::Folder { title, mut target } => {
+                target.personal = personal;
                 if !(1..=256).contains(&target.key.len())
                     || !target
                         .key
@@ -93,6 +116,10 @@ fn cards(raw: Vec<RawCard>) -> Result<Vec<Card>, &'static str> {
 }
 
 pub(in crate::youtube) fn parse(data: &[u8]) -> Result<Vec<Shelf>, &'static str> {
+    shelves(data, false)
+}
+
+fn shelves(data: &[u8], personal: bool) -> Result<Vec<Shelf>, &'static str> {
     #[derive(Deserialize)]
     struct Section {
         title: String,
@@ -105,7 +132,7 @@ pub(in crate::youtube) fn parse(data: &[u8]) -> Result<Vec<Shelf>, &'static str>
     let mut shelves = Vec::new();
     for section in raw {
         let title = clean(section.title.trim());
-        let cards = cards(section.cards)?;
+        let cards = cards(section.cards, personal)?;
         if !title.trim().is_empty() && !cards.is_empty() {
             shelves.push(Shelf {
                 title,
@@ -119,14 +146,61 @@ pub(in crate::youtube) fn parse(data: &[u8]) -> Result<Vec<Shelf>, &'static str>
 
 pub struct Feed {
     pub shelves: Vec<Shelf>,
-    pub body: Arc<str>,
+    pub public_body: Option<Arc<str>>,
 }
 
-pub async fn sections(group: usize) -> Result<Feed, &'static str> {
+impl Feed {
+    pub fn from_response(body: Vec<u8>, personal: bool) -> Result<Self, &'static str> {
+        let shelves = shelves(&body, personal)?;
+        let public_body = if personal {
+            None
+        } else {
+            Some(String::from_utf8(body).map_err(|_| FAILED)?.into())
+        };
+        Ok(Self {
+            shelves,
+            public_body,
+        })
+    }
+}
+
+pub async fn sections(group: usize, account: Option<&BrowseSession>) -> Result<Feed, &'static str> {
     let name = GROUPS.get(group).ok_or(FAILED)?.to_ascii_lowercase();
-    let body = request(&json!({"kind":"sections","group":name})).await?;
-    Ok(Feed {
-        shelves: parse(&body)?,
-        body: String::from_utf8(body).map_err(|_| FAILED)?.into(),
-    })
+    let body = fetch(&json!({"kind":"sections","group":name}), account).await?;
+    Feed::from_response(body, account.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_access_is_inherited_from_the_request_only() {
+        let data = br#"[{"title":"Listen again","cards":[
+            {"title":"Mix","key":"RD0123456789","folder":"playlist","personal":true},
+            {"title":"Album","key":"MPRE01234567","folder":"album","personal":true}
+        ]}]"#;
+        let public = Feed::from_response(data.to_vec(), false).unwrap();
+        let personal = Feed::from_response(data.to_vec(), true).unwrap();
+        assert!(public.public_body.is_some() && personal.public_body.is_none());
+        let [Card::Folder(_, first), Card::Folder(_, second)] = public.shelves[0].cards.as_slice()
+        else {
+            panic!("expected two public folders");
+        };
+        let [Card::Folder(_, mix), Card::Folder(_, album)] = personal.shelves[0].cards.as_slice()
+        else {
+            panic!("expected two personal folders");
+        };
+        assert!(!first.personal && !second.personal);
+        assert!(mix.personal && mix != first);
+        assert!(album.personal && album != second);
+        let nested = br#"[{"title":"Artist","key":"UC0123456789012345678901","folder":"artist","personal":false}]"#;
+        for parent in [album, second] {
+            let child = cards(serde_json::from_slice(nested).unwrap(), parent.personal).unwrap();
+            let Card::Folder(_, target) = &child[0] else {
+                panic!("expected artist")
+            };
+            assert_eq!(target.personal, parent.personal);
+        }
+    }
 }

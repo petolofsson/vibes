@@ -17,10 +17,10 @@ fn send(app: &mut App, key: crossterm::event::KeyCode) {
 }
 fn keys(app: &mut App, text: &str) {
     for c in text.chars() {
-        if matches!(c, '\x01' | '\x03') {
+        if matches!(c, '\x11' | '\x03') {
             app.input(
                 KeyEvent::new(
-                    Char(if c == '\x01' { 'a' } else { 'c' }),
+                    Char(if c == '\x11' { 'q' } else { 'c' }),
                     KeyModifiers::CONTROL,
                 ),
                 0,
@@ -32,7 +32,6 @@ fn keys(app: &mut App, text: &str) {
             match c {
                 '\n' => Enter,
                 '\x1b' => Esc,
-                '\x08' => Backspace,
                 c => Char(c),
             },
         )
@@ -79,7 +78,7 @@ fn journey() {
         send(&mut a, Enter);
         assert_eq!((a.view().loaded, a.view().total), (100, 120));
         assert_eq!(a.view().rows.iter().collect::<BTreeSet<_>>().len(), 101);
-        keys(&mut a, "fferry\n");
+        keys(&mut a, "/ferry\n");
         assert_eq!(a.view().rows.len(), 43); // includes More
         a.player.advance(1);
         for _ in 0..35 {
@@ -97,7 +96,7 @@ fn journey() {
         keys(&mut a, "V");
         send(&mut a, Down);
         keys(&mut a, "V");
-        a.input(KeyEvent::new(Char('a'), KeyModifiers::CONTROL), 0);
+        a.input(KeyEvent::new(Char('q'), KeyModifiers::CONTROL), 0);
         assert_eq!(a.player.queue().len(), 3);
         assert!(matches!(a.layer,Some(Layer::Preview(ref p)) if p.choice==0 && p.tracks==[6,7]));
         let rendered = screen(&a, true);
@@ -123,14 +122,14 @@ fn journey() {
         assert!(screen(&a, true).contains("Count every window"));
         send(&mut a, Down);
         assert!(a.lyric.is_some());
-        keys(&mut a, "\x1b\x08");
+        keys(&mut a, "\x1b\x1b");
         assert_eq!(a.view(), &original);
         a.player.advance(1);
-        a.input(KeyEvent::new(Right, KeyModifiers::ALT), 0);
-        assert_eq!(a.view().selected(), Some(Item::Track(7)));
+        send(&mut a, Enter);
+        assert_eq!(a.view().selected(), Some(Item::Track(1)));
         a.resize(60, 15);
         a.resize(w, h);
-        send(&mut a, Backspace);
+        send(&mut a, Esc);
         assert_eq!(a.view(), &original);
         a.player.advance(1);
         assert_eq!(a.player.seconds, 84);
@@ -171,7 +170,7 @@ fn edit_shortcuts_prefixes_and_reload() {
             a.player.playing().track.get(),
             a.view().cursor
         ),
-        (64, WINDOW, 0)
+        (80, WINDOW, 0)
     );
     assert!(!a.quit && !a.player.paused);
     keys(&mut a, "\x1b");
@@ -183,7 +182,7 @@ fn edit_shortcuts_prefixes_and_reload() {
     keys(&mut a, "g");
     assert!(!a.on_time(349));
     assert!(a.on_time(350));
-    assert!(screen(&a, false).contains("X Filter view"));
+    assert!(screen(&a, false).contains("X Filter focused pane"));
     assert!(a.on_time(1500));
     assert!(!a.prefix.active());
     keys(&mut a, "gq");
@@ -214,20 +213,20 @@ fn edit_shortcuts_prefixes_and_reload() {
 #[test]
 fn hidden_marks_preview_and_stale_confirmation() {
     let mut a = App::default();
-    keys(&mut a, "5sVsVfsignal\n\x01");
+    keys(&mut a, "5sVsV/signal\n\x11");
     assert!(screen(&a, false).contains("1 hidden"));
     send(&mut a, Enter);
     assert_eq!(a.player.queue().len(), 3);
-    keys(&mut a, "\x01s");
+    keys(&mut a, "\x11s");
     assert!(a.player.append(&[2]));
     send(&mut a, Enter);
     assert_eq!(a.player.queue().len(), 4);
-    keys(&mut a, "\x01ss\n");
+    keys(&mut a, "\x11ss\n");
     assert_eq!(a.player.queue().last().unwrap().track.get(), 6);
     assert_eq!(a.view().marks, BTreeSet::from([7]));
     keys(&mut a, "u");
     assert_eq!(a.player.queue().len(), 4);
-    keys(&mut a, "f");
+    keys(&mut a, "/");
     for _ in 0..6 {
         send(&mut a, Backspace)
     }
@@ -236,7 +235,7 @@ fn hidden_marks_preview_and_stale_confirmation() {
 }
 
 #[test]
-fn stale_pages_retry_and_history_bound() {
+fn stale_pages_retry_and_parent_bound() {
     let mut a = App::default();
     a.nav.push(Route::Search("night".into()));
     let submit = KeyEvent::new(Enter, KeyModifiers::NONE);
@@ -261,7 +260,7 @@ fn stale_pages_retry_and_history_bound() {
     for _ in 0..80 {
         keys(&mut a, "gh")
     }
-    assert_eq!(a.nav.back.len(), 64);
+    assert_eq!(a.nav.parents.len(), 64);
 }
 
 proptest! {
@@ -296,10 +295,10 @@ fn transport_and_tiny_screen_safeguards() {
     keys(&mut a, " D+m");
     a.player.advance(30);
     assert!(a.player.paused && a.player.muted);
-    assert_eq!((a.player.volume(), a.player.seconds), (69, 83));
+    assert_eq!((a.player.volume(), a.player.seconds), (83, 83));
     keys(&mut a, "A-m ");
     a.player.advance(2);
-    assert_eq!((a.player.volume(), a.player.seconds), (64, 80));
+    assert_eq!((a.player.volume(), a.player.seconds), (80, 80));
     assert!(!a.player.paused && !a.player.muted);
     keys(&mut a, "Ls\n");
     assert_eq!(a.player.seconds, 83);
@@ -308,7 +307,7 @@ fn transport_and_tiny_screen_safeguards() {
         (a.player.playing().track.get(), a.player.seconds),
         (WINDOW, 0)
     );
-    keys(&mut a, "\x01s");
+    keys(&mut a, "\x11s");
     a.resize(1, 1);
     keys(&mut a, "\n");
     assert_eq!(a.player.queue().len(), 3);
@@ -378,9 +377,9 @@ fn local_queue_shortcuts_follow_overrides_and_never_open_demo_catalog() {
     let mut a = App::local(vec!["Luna.wav".into(), "Sea.flac".into()], true, false);
     a.config = Config::parse("schema_version=1\n[keys]\nplay_next='y'\nremove='r'\nmove_down='x'")
         .unwrap();
-    keys(&mut a, "ghgligp\x08Lbb");
+    keys(&mut a, "ghgligp\x1bLbb");
     assert!(a.is_local());
-    assert!(a.nav.back.is_empty());
+    assert!(a.nav.parents.is_empty());
     assert!(!screen(&a, true).contains("Lyrics"));
     keys(&mut a, "/sea\n");
     assert_eq!(a.view().rows.len(), 1);
@@ -419,7 +418,7 @@ fn preview_play_next_expires_if_current_occurrence_changes() {
 
 #[test]
 fn help_logo_adapts_to_space_and_leaves_the_player_untouched() {
-    for map in ["left", "vim", "classic"] {
+    for map in ["left", "vim"] {
         let mut a = App::default();
         a.config = Config::parse(&format!("schema_version=1\n[ui]\nkeymap='{map}'")).unwrap();
         for (w, h, peak) in [(80, 24, "^^"), (120, 35, ".^.")] {
@@ -430,9 +429,9 @@ fn help_logo_adapts_to_space_and_leaves_the_player_untouched() {
             keys(&mut a, "?");
             let help = screen(&a, true);
             assert!(help.contains(peak) && help.contains("▀▀▀▀▀"));
-            assert!(help.contains("Sort by title / original"));
+            assert!(help.contains("Toggle title sort"));
             // The monochrome meter distinguishes empty ticks by shape.
-            assert!(help.contains("▮▮▮▮▮▮▯▯▯▯"));
+            assert!(help.contains("▮▮▮▮▮▮▮▮▯▯"));
             assert_eq!(screen(&a, false), help.replace('▯', "▮"));
             a.resize(79, 24);
             assert!(!screen(&a, true).contains("▀▀▀▀▀"));

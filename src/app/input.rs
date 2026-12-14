@@ -1,20 +1,6 @@
 use super::*;
 
-// Text, prefixes and local editing keys always belong to the editor.
-fn editor_key(key: &str) -> bool {
-    key.len() > 1 && !key.contains(' ') && !matches!(key, "Space" | "Backspace" | "Home" | "End")
-}
-
 impl App {
-    pub(crate) fn editor_binding(&self, action: Action) -> &str {
-        self.config
-            .keys
-            .aliases(action)
-            .iter()
-            .find(|k| editor_key(k))
-            .map_or("", String::as_str)
-    }
-
     #[must_use]
     pub fn on_time(&mut self, ms: u64) -> bool {
         if !self.prefix.active() {
@@ -51,31 +37,35 @@ impl App {
         let _ = self.on_time(ms);
         self.notice.clear();
         let editing = matches!(self.layer, Some(Layer::Edit(..)));
-        if (!editing
-            || !matches!(event.code, KeyCode::Char(_))
-            || event
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT))
-            && chord(event).is_some_and(|key| self.config.keys.find(&key) == Some(Quit))
+        if editing
+            && let KeyCode::Char(c) = event.code
+            && (event.modifiers - KeyModifiers::SHIFT).is_empty()
         {
-            self.prefix = Prefix::default();
-            self.action(Quit);
-            return;
-        }
-        if editing {
-            // Reserve printable keys, including command prefixes, for text.
-            let action = chord(event)
-                .filter(|key| editor_key(key))
-                .and_then(|key| self.config.keys.find(&key))
-                .filter(|action| matches!(action, Open | Cancel | Up | Down));
-            self.modal(event, action);
+            self.modal(None, Some(c));
             return;
         }
         let Some(key) = chord(event) else {
             self.prefix = Prefix::default();
             return;
         };
-        if key == "Esc" && self.prefix.active() {
+        let keys = &self.config.keys;
+        let single = if editing {
+            keys.find_editor(&key)
+        } else {
+            keys.find(&key)
+        };
+        if single == Some(Quit) {
+            self.prefix = Prefix::default();
+            self.action(Quit);
+            return;
+        }
+        if editing {
+            if let Some(action) = single {
+                self.modal(Some(action), None);
+            }
+            return;
+        }
+        if single == Some(Cancel) && self.prefix.active() {
             self.prefix = Prefix::default();
             return;
         }
@@ -89,7 +79,6 @@ impl App {
             self.prefix.hinted = false;
             return;
         }
-        let keys = &self.config.keys;
         if self.prefix.first.is_empty() && !keys.continuations(&key).is_empty() {
             self.prefix.first = key;
             self.prefix.hinted = false;
@@ -97,14 +86,17 @@ impl App {
             return;
         }
         let prefix = std::mem::take(&mut self.prefix);
-        let seq = if prefix.first.is_empty() {
-            key
+        let action = if prefix.first.is_empty() {
+            single
         } else {
-            format!("{} {key}", prefix.first)
+            keys.find(&format!("{} {key}", prefix.first))
         };
-        let Some(action) = keys.find(&seq) else {
+        let Some(action) = action else {
             return;
         };
+        if action == Erase {
+            return;
+        }
         if self.small()
             && !matches!(action, Cancel | Quit)
             && !matches!(self.layer, Some(Layer::ConfirmQuit(_)))
@@ -112,10 +104,10 @@ impl App {
             return;
         }
         if self.layer.is_some() {
-            self.modal(event, Some(action));
+            self.modal(Some(action), None);
             return;
         }
-        if matches!(action, Cancel | Back) && self.music_loading().is_some() {
+        if action == Cancel && self.music_loading().is_some() {
             self.set_music_loading(None);
             return;
         }

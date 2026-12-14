@@ -210,6 +210,7 @@ pub async fn run(
         }
     };
     app.config = config;
+    settings.restore_pins(&mut app).await;
     let mono = std::env::var_os("NO_COLOR").is_some();
     let start = Instant::now();
     let mut next_tick = start + Duration::from_secs(1);
@@ -302,7 +303,7 @@ pub async fn run(
                         }
                         Some(Event::Mouse(mouse)) if crate::terminal::frame::mouse(
                             &mut screen, Some(&mut guard), &mut app, mono, &mut hits, mouse, ms,
-                        )? => {}
+                        )? => settings.save_pins(&mut app).await,
                         Some(Event::Paste(text)) => {
                             app.paste(&text);
                             dirty = true;

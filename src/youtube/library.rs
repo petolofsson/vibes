@@ -3,7 +3,7 @@
 use super::{
     api::{Page, Read, Row, Source},
     cache::Cache,
-    catalog::browse::{Card, Shelf, Target},
+    catalog::browse::{BrowseSession, Card, Shelf, Target},
 };
 use std::collections::HashMap;
 use std::{sync::Arc, time::Duration};
@@ -36,10 +36,16 @@ pub(super) fn text_bytes(rows: &[Row]) -> usize {
         .sum()
 }
 
+#[derive(Clone)]
+pub(super) enum BrowseSource {
+    Shelf { group: usize, occurrence: usize },
+    Folder(Target),
+}
+
 enum Origin {
     Account(Source),
     Catalog(CatalogQuery, Instant),
-    Browse(Option<Target>, HashMap<u16, Target>),
+    Browse(BrowseSource, HashMap<u16, Target>),
     Continuation,
 }
 
@@ -51,6 +57,7 @@ struct Stored {
 #[derive(Default)]
 pub(super) struct Library {
     pub cache: Option<Cache>,
+    pub browse_session: Option<BrowseSession>,
     pub feeds: HashMap<usize, Vec<Shelf>>,
     lists: Vec<(Stored, Arc<MusicPage>)>,
     tracks: Vec<(usize, usize)>,
@@ -393,15 +400,29 @@ impl Library {
     }
 
     pub fn shelf(&mut self, group: usize, index: usize) -> Option<Arc<MusicPage>> {
-        let shelf = self.feeds.get(&group)?.get(index)?;
+        let shelves = self.feeds.get(&group)?;
+        let shelf = shelves.get(index)?;
         if let Some(page) = &shelf.page {
             return Some(page.clone());
         }
-        let page = self.store_browse(shelf.title.clone(), shelf.cards.clone(), None)?;
+        let occurrence = shelves[..index]
+            .iter()
+            .filter(|s| s.title == shelf.title)
+            .count();
+        let source = BrowseSource::Shelf { group, occurrence };
+        let page = self.store_browse(shelf.title.clone(), shelf.cards.clone(), source)?;
         let shelf = self.feeds.get_mut(&group)?.get_mut(index)?;
         shelf.cards = Vec::new();
         shelf.page = Some(page.clone());
         Some(page)
+    }
+
+    pub fn browse_source(&self, page: usize) -> Option<(String, BrowseSource)> {
+        let (stored, view) = self.lists.get(page)?;
+        let Origin::Browse(source, _) = &stored.origin else {
+            return None;
+        };
+        Some((view.title.clone(), source.clone()))
     }
 
     pub fn folder(&self, page: usize, index: u16) -> Option<(String, Target)> {
@@ -416,8 +437,8 @@ impl Library {
     }
 
     pub fn cached_folder(&self, target: &Target) -> Option<Arc<MusicPage>> {
-        self.lists.iter().find_map(|(data, page)| {
-            matches!(&data.origin, Origin::Browse(Some(key), _) if target == key)
+        self.lists.iter().rev().find_map(|(data, page)| {
+            matches!(&data.origin, Origin::Browse(BrowseSource::Folder(key), _) if target == key)
                 .then(|| page.clone())
         })
     }
@@ -426,7 +447,7 @@ impl Library {
         &mut self,
         title: String,
         cards: Vec<Card>,
-        parent: Option<Target>,
+        parent: BrowseSource,
     ) -> Option<Arc<MusicPage>> {
         let mut folders = HashMap::new();
         let mut rows = Vec::new();
@@ -466,11 +487,13 @@ impl Library {
         let key = self.lists.len();
         let key_bytes = match &page.origin {
             Origin::Catalog(CatalogQuery::Search(query), _) => query.len(),
-            Origin::Browse(parent, folders) => parent
-                .iter()
-                .chain(folders.values())
-                .map(|t| t.key.len())
-                .sum(),
+            Origin::Browse(parent, folders) => {
+                let key = match parent {
+                    BrowseSource::Folder(target) => target.key.len(),
+                    BrowseSource::Shelf { .. } => 0,
+                };
+                key + folders.values().map(|t| t.key.len()).sum::<usize>()
+            }
             _ => 0,
         };
         let text = self.text + text_bytes(&page.rows) + title.len() + key_bytes;

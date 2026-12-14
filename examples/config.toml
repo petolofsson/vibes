@@ -16,5 +16,5 @@ playing = "green"
 marked = "yellow"
 
 [keys]
-filter = ["/", "f"]
+filter = ["/"]
 help = ["F1", "?"]

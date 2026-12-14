@@ -10,7 +10,7 @@ expression: "screen(&a, false)"
  │  ────────────────────────────────────────────────────────────────────────  │
  │     01  Sleepers                        North Ferry                 02:17  │
  │     02  East Platform                   North Ferry                 03:21  │
- │     03  South of Dawn                   North Ferry                 05:03  │
+ >     03  South of Dawn                   North Ferry                 05:03  <
  │  ⏵  04  Window Seat                     North Ferry                 04:18  │
  │     05  Railway Glass                   North Ferry                 02:28  │
  │   × 06  Signal Lights                   North Ferry                 03:46  │
@@ -21,7 +21,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━•────────────────────────────────────── −03:00   │
  │                                                                            │
- │   <     ⏸     >        Window Seat  ·  North Ferry       ▮▮▮▮▮▮▮▮▮▮  64%   │
+ │   <     ⏸     >        Window Seat  ·  North Ferry       ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ↵ open   ⌃A append   / filter   Alt+A add        ? help   ⌃C quit
+  WASD nav   ␣ Play/Pause   ↵ select   ⌃Q append   / filter   ? help   ⌃C quit

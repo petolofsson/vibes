@@ -49,7 +49,7 @@ impl Related {
         app.display_related(id, None, "Loading recommendations...");
         self.read = Some(Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(350)).await;
-            query.fetch().await
+            query.fetch(None).await
         }));
     }
 

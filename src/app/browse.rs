@@ -5,8 +5,8 @@ use super::*;
 pub(crate) enum Entry {
     Group(usize),
     Section(usize, usize),
-    Reload(usize),
     Command(Action),
+    Playlist(u16),
 }
 
 #[derive(Default, Debug)]
@@ -19,7 +19,7 @@ pub(super) struct Menu {
 impl Menu {
     fn rebuild(&mut self) {
         self.rows.clear();
-        // Search has no default shortcut. Keep it keyboard accessible.
+        // Keep Search reachable even when its shortcut is disabled.
         self.rows.push(Entry::Command(MusicSearch));
         for group in 0..self.groups.len() {
             self.rows.push(Entry::Group(group));
@@ -28,7 +28,6 @@ impl Menu {
             {
                 self.rows
                     .extend((0..sections.len()).map(|i| Entry::Section(group, i)));
-                self.rows.push(Entry::Reload(group));
             }
         }
         self.rows
@@ -39,13 +38,12 @@ impl Menu {
 impl App {
     pub fn browse_request_current(&self, request: &MusicRequest) -> bool {
         match *request {
-            MusicRequest::Sections { group, refresh } => {
-                let row = if refresh {
-                    Entry::Reload(group)
-                } else {
-                    Entry::Group(group)
-                };
-                self.focus == Pane::Browse && self.browse_entry(self.browse) == Some(row)
+            MusicRequest::Sections { group } => {
+                self.focus == Pane::Browse
+                    && self.browse_entry(self.browse) == Some(Entry::Group(group))
+            }
+            MusicRequest::RefreshBrowse { page } => {
+                self.music_page().and_then(|p| p.key) == Some(page)
             }
             MusicRequest::Folder { page, index } => {
                 self.focus == Pane::List
@@ -81,30 +79,70 @@ impl App {
         }
     }
 
+    /// A refresh follows the open page even if the sidebar has since moved.
+    pub fn refresh_sections(&mut self, group: usize, titles: Vec<String>, index: usize) {
+        if self.expanded_group() == Some(group) && index < titles.len() {
+            self.show_sections(group, titles);
+            self.browse += 1 + index;
+        }
+    }
+
+    pub(super) fn browse_entries(&self) -> &[Entry] {
+        use Entry::{Command, Playlist};
+        if let Some(music) = &self.music {
+            &music.menu.rows
+        } else if self.is_local() {
+            &[
+                Command(Home),
+                Command(Recommendations),
+                Command(Playlists),
+                Playlist(0),
+                Playlist(1),
+                Playlist(2),
+                Command(Queue),
+                Command(Radio),
+                Command(Discovery),
+            ]
+        } else {
+            &[
+                Command(Home),
+                Command(Library),
+                Command(Playlists),
+                Playlist(0),
+                Playlist(1),
+                Playlist(2),
+                Command(Queue),
+                Command(Recommendations),
+                Command(Radio),
+                Command(Discovery),
+            ]
+        }
+    }
+
     pub(crate) fn browse_len(&self) -> usize {
-        self.music
-            .as_ref()
-            .map_or_else(|| self.sidebar().len(), |m| m.menu.rows.len())
+        self.browse_entries().len()
     }
 
     pub(crate) fn browse_entry(&self, index: usize) -> Option<Entry> {
-        self.music.as_ref()?.menu.rows.get(index).copied()
+        self.browse_entries().get(index).copied()
     }
 
-    pub(super) fn music_browse_title(&self, index: usize) -> String {
-        let Some(music) = &self.music else {
-            return String::new();
-        };
+    pub(crate) fn browse_title(&self, index: usize) -> String {
         match self.browse_entry(index) {
-            Some(Entry::Group(group)) => music.menu.groups[group].clone(),
-            Some(Entry::Section(_, i)) => music
-                .menu
-                .expanded
+            Some(Entry::Playlist(id)) => PLAYLISTS[usize::from(id)].into(),
+            Some(Entry::Command(Queue)) => format!("Queue   {:>3}", self.player.queue().len()),
+            Some(Entry::Command(Home)) if self.is_local() => "Local files".into(),
+            Some(Entry::Group(group)) => self
+                .music
                 .as_ref()
-                .and_then(|(_, labels)| labels.get(i))
-                .cloned()
+                .map(|m| m.menu.groups[group].clone())
                 .unwrap_or_default(),
-            Some(Entry::Reload(_)) => "Refresh".into(),
+            Some(Entry::Section(_, i)) => self
+                .music
+                .as_ref()
+                .and_then(|m| m.menu.expanded.as_ref())
+                .map(|(_, labels)| labels[i].clone())
+                .unwrap_or_default(),
             Some(Entry::Command(RevokeAccess)) => "Account".into(),
             Some(Entry::Command(action)) => self.label(action).into(),
             None => String::new(),
@@ -138,17 +176,15 @@ impl App {
                         .unwrap_or_default();
                 }
             }
-            Entry::Group(group) | Entry::Reload(group) => {
-                self.music_request(MusicRequest::Sections {
-                    group,
-                    refresh: matches!(entry, Entry::Reload(_)),
-                });
-            }
+            Entry::Group(group) => self.music_request(MusicRequest::Sections { group }),
             Entry::Section(group, index) => {
                 self.music_request(MusicRequest::Shelf { group, index });
             }
+            Entry::Playlist(id) => self.push(Route::Collection(Item::Playlist(id))),
             Entry::Command(action) => {
-                self.focus = Pane::List;
+                if self.music.is_some() {
+                    self.focus = Pane::List;
+                }
                 self.action(action);
             }
         }

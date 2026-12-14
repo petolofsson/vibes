@@ -1,0 +1,261 @@
+//! One timeline, transport, current track, volume and hint row.
+//! Space determines their placement. Browser playback delegates transport.
+use super::*;
+
+impl Screen<'_> {
+    pub(super) fn playbar(&mut self) {
+        let a = self.app;
+        let expanded = a.expanded_playbar();
+        let top = a.frame_bottom(self.area.height);
+        let content = if expanded {
+            self.player_surface(top + 2)
+        } else {
+            self.put(0, top, 1, self.glyph("+", "├"), self.p.rule);
+            self.put(
+                self.area.width - 1,
+                top,
+                1,
+                self.glyph("+", "┤"),
+                self.p.rule,
+            );
+            Rect::new(1, top, self.area.width - 2, 2)
+        };
+        let y = content.bottom() - 1;
+        // Keep the seek span fixed as the remaining minutes count down.
+        let inset = if expanded {
+            clock(a.player.duration().max(a.player.seconds)).len() as u16 + 2
+        } else {
+            0
+        };
+        let seconds = self.progress(
+            content.left() + inset,
+            content.top(),
+            content.width - 2 * inset,
+        );
+        if a.external_music() {
+            self.browser_action(y);
+        } else {
+            let start = self.transport(content.left() + u16::from(!expanded), y);
+            let end = self.volume(content.right(), y);
+            let right = self.times(content, seconds, inset, end);
+            self.current_track(content, start, right);
+        }
+        self.playbar_hints();
+    }
+
+    fn browser_action(&mut self, y: u16) {
+        let a = self.app;
+        let p = self.p;
+        if a.music_page().is_some_and(|page| page.songs()) {
+            self.button(2, y, "Open in YouTube Music", Pause, p.playing.bold());
+            self.put(
+                25,
+                y,
+                self.area.width.saturating_sub(26),
+                format!("{}  External player", self.keycap(Pause)),
+                p.soft,
+            );
+        } else {
+            self.put(
+                2,
+                y,
+                self.area.width - 4,
+                "YouTube Music   /   External player",
+                p.soft,
+            );
+        }
+    }
+
+    fn transport(&mut self, left: u16, y: u16) -> u16 {
+        let p = self.p;
+        let (previous, play, pause, next, gap) = if self.plain {
+            (" < ", " > ", "II ", " > ", 1)
+        } else if !self.app.config.ui.nerd_font {
+            (" < ", " ▶ ", " ⏸ ", " > ", 1)
+        } else if self.area.width < 60 {
+            ("  ", "  ", "  ", "  ", 1)
+        } else if self.app.expanded_playbar() {
+            // The Material glyphs fill more of a single Nerd Font Mono cell.
+            (" 󰒮 ", "  󰐊  ", "  󰏤  ", " 󰒭 ", 3)
+        } else {
+            ("  ", "    ", "    ", "  ", 3)
+        };
+        let (toggle, ink) = if self.app.player.paused {
+            (play, p.play)
+        } else {
+            (pause, p.pause)
+        };
+        let expanded = self.app.expanded_playbar();
+        let skip = if expanded { p.soft } else { p.chrome };
+        let accent = if expanded {
+            ink.bold()
+        } else {
+            p.bar.patch(ink)
+        };
+        let mut x = left;
+        let mut center = left;
+        for (text, action, style) in [
+            (previous, Previous, skip),
+            (toggle, Pause, accent),
+            (next, Next, skip),
+        ] {
+            if expanded {
+                x = center - text.width() as u16 / 2;
+                center += if self.area.width >= 100 { 7 } else { 6 };
+            }
+            self.button(x, y, text, action, style);
+            x += text.width() as u16 + gap;
+        }
+        x
+    }
+
+    fn progress(&mut self, x: u16, y: u16, width: u16) -> u32 {
+        let a = self.app;
+        let p = self.p;
+        let (done, seconds) = a.playhead(width);
+        let (line, played, rest, marker) = if a.expanded_playbar() {
+            ("━", p.pause, p.chrome, p.text)
+        } else {
+            ("─", p.playing, p.rule, p.playing)
+        };
+        self.rule(x, y, width, self.glyph("-", "─"), rest);
+        self.rule(x, y, done, self.glyph("=", line), played);
+        let dot = if a.config.ui.nerd_font { "" } else { "•" };
+        self.put(x + done, y, 1, self.glyph("|", dot), marker);
+        if a.can_scrub() {
+            self.hit(x, y, width, Target::Progress);
+        }
+        seconds
+    }
+
+    fn times(&mut self, content: Rect, seconds: u32, inset: u16, end: u16) -> u16 {
+        let p = self.p;
+        let duration = self.app.player.duration();
+        if inset == 0 {
+            let right = end - if self.area.width < 60 { 14 } else { 17 };
+            self.put(
+                right,
+                content.bottom() - 1,
+                13,
+                format!("{} / {}", clock(seconds), clock(duration)),
+                p.playing,
+            );
+            return right;
+        }
+        let y = content.top();
+        let time_width = inset - 2;
+        self.put(content.left(), y, time_width, clock(seconds), p.text);
+        let remaining = if duration == 0 {
+            "--:--".to_owned()
+        } else {
+            format!(
+                "{}{}",
+                self.glyph("-", "−"),
+                clock(duration.saturating_sub(seconds))
+            )
+        };
+        let len = remaining.width() as u16;
+        self.put(content.right() - len, y, len, remaining, p.soft);
+
+        end
+    }
+
+    fn volume(&mut self, end: u16, y: u16) -> u16 {
+        if self.area.width < 60 {
+            return end;
+        }
+        let a = self.app;
+        let p = self.p;
+        let volume = a.player.volume();
+        let expanded = a.expanded_playbar();
+        let width = if expanded { 15 } else { 10 };
+        let x = end - width;
+        self.hit(x, y, width, Target::Volume);
+        if !expanded {
+            let label = if a.player.muted { "MUTED" } else { "VOL" };
+            self.put(x, y, width, format!("{label} {volume}%"), p.soft);
+            return x;
+        }
+        if a.player.muted {
+            self.put(x + 5, y, 5, "MUTED", p.soft);
+        } else {
+            // Each of the ten ticks spans three volume steps.
+            let steps = u16::from(a.player.volume_step());
+            let ticks = steps / 3;
+            // The original meter dims unused blocks. Keep them distinct without color.
+            let empty = if p.play.fg == p.chrome.fg {
+                "▯"
+            } else {
+                "▮"
+            };
+            self.rule(x, y, ticks, self.glyph("#", "▮"), p.play);
+            match steps % 3 {
+                1 => self.put(x + ticks, y, 1, self.glyph(".", "·"), p.play),
+                2 => self.put(x + ticks, y, 1, self.glyph("+", "▪"), p.play),
+                _ => (),
+            }
+            let used = steps.div_ceil(3);
+            self.rule(x + used, y, 10 - used, self.glyph("-", empty), p.chrome);
+        }
+        self.put(end - 4, y, 4, format!("{volume:>3}%"), p.text);
+        x
+    }
+
+    fn current_track(&mut self, content: Rect, start: u16, end: u16) {
+        let a = self.app;
+        let player = &a.player;
+        let id = player.playing().track.get();
+        let item = Item::Track(id);
+        let expanded = a.expanded_playbar();
+        let (title, artist) = if player.queue().is_empty() {
+            ("Queue empty".into(), "".into())
+        } else {
+            let title = a.title_of(item);
+            let status = match player.status {
+                Status::Loading if a.music_page().is_some() && player.paused => "Ready",
+                status => status.label(),
+            };
+            match player.status {
+                Status::Demo => (title, item.subtitle()),
+                _ if !expanded => (format!("{status:<7}  {title}").into(), "".into()),
+                Status::Playing | Status::Paused => {
+                    (title, a.track_channel(id).unwrap_or_default().into())
+                }
+                _ => (status.into(), title),
+            }
+        };
+        if !expanded {
+            let text = if a.width >= 80 && !artist.is_empty() {
+                format!("{title}  /  {artist}").into()
+            } else {
+                title
+            };
+            self.put(
+                start + 1,
+                content.bottom() - 1,
+                end - start - 2,
+                text,
+                self.p.text.bold(),
+            );
+            return;
+        }
+        // Reserve equal space at both ends, even for three-digit volume.
+        let y = content.bottom() - 1;
+        let room = content.width - 2 * 18;
+        let gap = if artist.is_empty() { 0 } else { 5 };
+        let artist_w = artist.width().min(usize::from((room - gap) / 2)) as u16;
+        let title_w = title.width().min(usize::from(room - gap - artist_w)) as u16;
+        let x = content.left() + (content.width - title_w - gap - artist_w) / 2;
+        self.clipped(x, y, title_w, &title, self.p.text.bold());
+        if gap != 0 {
+            self.put(
+                x + title_w + 2,
+                y,
+                1,
+                self.glyph("/", "·"),
+                self.p.pause.bold(),
+            );
+            self.clipped(x + title_w + gap, y, artist_w, &artist, self.p.soft);
+        }
+    }
+}

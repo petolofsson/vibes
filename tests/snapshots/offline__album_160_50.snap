@@ -23,7 +23,7 @@ expression: "screen(&a, false)"
  │                │     12  Snow in May                              North Ferry                       02:38  │  02:05  A bell in the rain                    │
  │                │     13  Lost Minutes                             North Ferry                       03:13  │  02:38  Hold the door open                    │
  │  Queue     3   │     14  Overpass                                 North Ferry                       02:56  │  03:02  Till we meet again                    │
- │                │     15  Near Home                                North Ferry                       03:37  >  03:25  Glass catches the sky                 │
+ │                <     15  Near Home                                North Ferry                       03:37  >  03:25  Glass catches the sky                 │
  │  Top Picks     │     16  First Birds                              North Ferry                       03:52  │  03:51  A town slips by                       │
  │  Radio         │     17  Half Past Blue                           North Ferry                       04:30  │                                               │
  │  Discovery     │     18  Footpath                                 North Ferry                       03:06  │                                               │
@@ -47,7 +47,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━•────────────────────────────────────────────────────────────────────────────────────────────── −03:00   │
  │                                                                                                                                                            │
- │   <      ⏸      >                                              Window Seat  ·  North Ferry                                               ▮▮▮▮▮▮▮▮▮▮  64%   │
+ │   <      ⏸      >                                              Window Seat  ·  North Ferry                                               ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ↵ open   / filter   Alt+A add   B browse   V sort   ⇧T theme   ⇧R reload                                                         ? help   ⌃C quit
+  WASD nav   ␣ Play/Pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   V sort   ⇧T theme   ⇧R reload                               ? help   ⌃C quit

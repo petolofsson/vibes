@@ -91,7 +91,7 @@ fn config_init_lists_all_presets_and_never_overwrites() {
     use vibes::{actions::Action, config::Config};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    for mode in ["left", "vim", "classic"] {
+    for (mode, canonical) in [("left", "left"), ("vim", "vim"), ("classic", "left")] {
         let dir = root.join(mode);
         let path = dir.join("config.toml");
         let init = || {
@@ -104,6 +104,7 @@ fn config_init_lists_all_presets_and_never_overwrites() {
         };
         assert!(init().status.success());
         let starter = fs::read_to_string(&path).unwrap();
+        assert!(starter.contains(&format!("keymap = \"{canonical}\"")));
         assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
         let defaults = Config::parse(&starter).unwrap();
@@ -230,7 +231,7 @@ fn setup_reports_each_live_blocker_separately_from_local_playback() {
         assert_eq!(item["reason"], reason);
         if capability == "search" {
             let message = item["message"].as_str().unwrap();
-            assert!(message.contains("Search songs in vibes login"));
+            assert!(message.contains("Use Search in vibes login"));
             assert!(message.contains("CLI search uses demo data"));
         } else if capability == "playback" {
             let message = item["message"].as_str().unwrap();
@@ -260,9 +261,9 @@ fn setup_checks_installs_the_collection_preserves_edits_and_rejects_credentials(
         }
         out
     };
-    let out = invoke(&["--keymap", "classic", "setup", "--check"]);
+    let out = invoke(&["setup", "--check"]);
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("⌃C Quit"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("⌃C Ask to quit"));
     assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
 
     let path = root.join("CANARY.toml");
@@ -357,6 +358,20 @@ fn login_validates_only_a_private_desktop_registration_without_echoing_it() {
     let checked = check(file, 0);
     assert_eq!(checked["data"]["network"], "skipped");
     assert_eq!(checked["data"]["storage"], "memory");
+    let home_check = json(
+        &[
+            "login",
+            "--music-home",
+            "CANARY-missing",
+            "--check",
+            "--client-file",
+            file,
+            "--json",
+        ],
+        0,
+    );
+    assert!(!home_check.to_string().contains("CANARY"));
+    assert_eq!(home_check["data"]["network"], "skipped");
     let remembered = json(
         &[
             "login",

@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 #[serde(rename_all = "lowercase")]
 pub enum Keymap {
     #[default]
+    #[serde(alias = "classic")]
+    #[value(alias = "classic")]
     Left,
     Vim,
-    Classic,
 }
 
 macro_rules! registry {
@@ -23,69 +24,68 @@ macro_rules! registry {
 }
 
 registry! {
-    Append,"append","Append to queue";
-    Forward,"forward","Forward";
-    Back,"back","Back";
-    Focus,"focus","Switch pane";
-    PrevFocus,"prev_focus","Previous pane";
-    Artist,"artist","Open artist";
-    Sort,"sort","Sort by title / original";
-    Follow,"follow","Follow lyrics";
-    Jump,"jump","Show playing entry";
-    Browse,"browse","Toggle navigation";
-    Context,"context","Toggle Info";
-    Theme,"theme","Preview theme";
-    Reload,"reload","Reload config";
+    Queue,"queue","Focus Queue or return";
+    Append,"append","Add to end of queue";
+    PlayNext,"play_next","Play after current song";
+    Focus,"focus","Move one pane right";
+    PrevFocus,"prev_focus","Move one pane left";
+    Artist,"artist","Open selected artist";
+    Sort,"sort","Toggle title sort";
+    Follow,"follow","Resume lyric tracking";
+    Jump,"jump","Find song now playing";
+    Browse,"browse","Focus Browse or return";
+    Context,"context","Focus Info or return";
+    Theme,"theme","Preview themes";
+    Reload,"reload","Reload settings";
     Help,"help","Help";
-    AddToPlaylist,"add_to_playlist","Add to playlist";
-    Filter,"filter","Filter view";
+    AddToPlaylist,"add_to_playlist","Add to playlist copy";
+    Filter,"filter","Filter focused pane";
     Home,"home","Home";
     Library,"library","Library";
     Playlists,"playlists","Playlists";
     Lyrics,"lyrics","Lyrics";
-    Queue,"queue","Queue";
-    Range,"range","Start / finish range";
+    Range,"range","Start or end selection";
     Undo,"undo","Undo queue edit";
-    Pause,"pause","Pause / resume";
-    Next,"next","Next track";
-    Previous,"previous","Previous track";
+    Pause,"pause","Pause or resume";
+    Next,"next","Skip to next song";
+    Previous,"previous","Go to previous song";
     Louder,"louder","Volume up";
     Quieter,"quieter","Volume down";
-    Mute,"mute","Mute";
-    Rewind,"rewind","Back 5 seconds";
-    Seek,"seek","Ahead 5 seconds";
+    Mute,"mute","Mute or unmute";
+    Rewind,"rewind","Seek back 5 seconds";
+    Seek,"seek","Seek forward 5 seconds";
     Up,"up","Move up";
     Down,"down","Move down";
     First,"first","First row";
     Last,"last","Last row";
     PageUp,"page_up","Page up";
     PageDown,"page_down","Page down";
-    Open,"open","Select / play";
-    Cancel,"cancel","Cancel";
-    Quit,"quit","Quit";
-    PlayNext,"play_next","Play next";
-    MoveUp,"move_up","Move entry up";
-    MoveDown,"move_down","Move entry down";
-    Remove,"remove","Remove queue entry";
+    Open,"open","Select or confirm";
+    Cancel,"cancel","Dismiss or go up a level";
+    Erase,"erase","Delete last character";
+    Quit,"quit","Ask to quit";
+    MoveUp,"move_up","Move queue item up";
+    MoveDown,"move_down","Move queue item down";
+    Remove,"remove","Remove from queue";
     RevokeAccess,"revoke","Revoke Google access...";
-    Repeat,"repeat","Cycle repeat";
-    Shuffle,"shuffle","Toggle shuffle";
-    MusicSearch,"music_search","Search songs";
+    Repeat,"repeat","Change repeat mode";
+    Shuffle,"shuffle","Toggle queue shuffle";
+    MusicSearch,"music_search","Search";
     Recommendations,"recommendations","Top Picks";
     Radio,"radio","Radio";
     Discovery,"discovery","Discovery";
-    Refresh,"refresh","Refresh results";
+    Refresh,"refresh","Refresh current list";
     Comments,"comments","Comments";
     Related,"related","Related";
-    WriteComment,"write_comment","Write session comment";
-    Transliteration,"transliteration","Toggle transliteration";
+    WriteComment,"write_comment","Write a private note";
+    Transliteration,"transliteration","Switch lyric script";
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Shortcuts {
     keys: BTreeMap<String, Vec<String>>,
     vim: BTreeMap<String, Vec<String>>,
-    classic: BTreeMap<String, Vec<String>>,
 }
 
 impl Keymap {
@@ -93,12 +93,9 @@ impl Keymap {
         static DEFAULTS: std::sync::LazyLock<Shortcuts> = std::sync::LazyLock::new(|| {
             toml::from_str(include_str!("shortcuts.toml")).expect("valid bundled shortcuts")
         });
-        let preset = match self {
-            Self::Left => &DEFAULTS.keys,
-            Self::Vim => &DEFAULTS.vim,
-            Self::Classic => &DEFAULTS.classic,
-        };
-        if let Some(keys) = preset.get(action.id()) {
+        if self == Self::Vim
+            && let Some(keys) = DEFAULTS.vim.get(action.id())
+        {
             return keys;
         }
         &DEFAULTS.keys[action.id()]
@@ -106,7 +103,10 @@ impl Keymap {
 }
 
 #[derive(Clone, Debug)]
-pub struct Keys(Vec<(Action, Vec<String>)>);
+pub struct Keys {
+    bindings: Vec<(Action, Vec<String>)>,
+    editor_bindings: Vec<(Action, String)>,
+}
 
 fn normalize(key: &str) -> Option<&str> {
     match key {
@@ -116,7 +116,7 @@ fn normalize(key: &str) -> Option<&str> {
         "Ctrl+[" => Some("Esc"),
         "Enter" | "Esc" | "Backspace" | "Tab" | "Shift+Tab" | "Up" | "Down" | "Home" | "End"
         | "PageUp" | "PageDown" | "Left" | "Right" | "Alt+Left" | "Alt+Right" | "Alt+Up"
-        | "Alt+Down" | "Space" => Some(key),
+        | "Alt+Down" | "Space" | "Ctrl+Space" => Some(key),
         _ if key.starts_with("Alt+")
             && key.len() == 5
             && key.as_bytes()[4].is_ascii_uppercase() =>
@@ -155,21 +155,20 @@ fn normalize(key: &str) -> Option<&str> {
 impl Keys {
     pub fn new(map: Keymap, mut overrides: BTreeMap<String, Vec<String>>) -> Result<Self, String> {
         let mut bindings: Vec<(Action, Vec<String>)> = Vec::new();
+        let mut editor_bindings: Vec<(Action, String)> = Vec::new();
         for &a in Action::ALL {
             let raw = overrides
                 .remove(a.id())
                 .unwrap_or_else(|| map.bindings(a).to_vec());
-            // An empty preset keeps a menu action available without a shortcut.
-            if (raw.is_empty() && !map.bindings(a).is_empty()) || raw.len() > 8 {
+            // Search remains optional for configs that explicitly disabled its shortcut.
+            let optional = a == Action::MusicSearch || map.bindings(a).is_empty();
+            if (raw.is_empty() && !optional) || raw.len() > 8 {
                 return Err(format!("Invalid bindings for {}", a.id()));
             }
             let mut keys: Vec<String> = vec![];
             for key in raw {
                 let parts: Vec<_> = key.split(' ').collect();
-                if parts.len() > 2
-                    || parts.iter().any(|k| normalize(k).is_none())
-                    || parts.get(1).is_some_and(|k| normalize(k) == Some("Esc"))
-                {
+                if parts.len() > 2 || parts.iter().any(|k| normalize(k).is_none()) {
                     return Err(format!("Invalid shortcut for {}", a.id()));
                 }
                 keys.push(
@@ -179,20 +178,6 @@ impl Keys {
                         .collect::<Vec<_>>()
                         .join(" "),
                 );
-            }
-            // Preserve conventional keys for editors and recovery while allowing a
-            // different primary key in the shortcut bar and in menus.
-            if matches!(
-                a,
-                Action::Cancel | Action::Open | Action::Back | Action::Down | Action::Up
-            ) {
-                let fallback = map
-                    .bindings(a)
-                    .last()
-                    .expect("recovery actions have default bindings");
-                if !keys.iter().any(|key| key == fallback) {
-                    keys.push(fallback.clone());
-                }
             }
             for (index, key) in keys.iter().enumerate() {
                 for (other, existing) in bindings
@@ -209,28 +194,86 @@ impl Keys {
                     }
                 }
             }
+            // Printable keys insert text. Keep essential commands usable inside
+            // an editor even when the normal binding is a letter or sequence.
+            use Action::*;
+            if matches!(a, Open | Cancel | Erase | Up | Down | First | Last | Quit) {
+                let mut editor = keys
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|key| Self::editor_key(key))
+                    .peekable();
+                let fallback =
+                    if editor.peek().is_none() && matches!(a, Open | Cancel | Erase | Up | Down) {
+                        map.bindings(a)
+                            .iter()
+                            .filter_map(|k| normalize(k))
+                            .find(|key| Self::editor_key(key))
+                    } else {
+                        None
+                    };
+                for key in editor.chain(fallback) {
+                    if let Some((other, _)) = editor_bindings.iter().find(|(_, k)| k == key) {
+                        return Err(format!(
+                            "Editor key conflict: {} and {}",
+                            other.id(),
+                            a.id()
+                        ));
+                    }
+                    editor_bindings.push((a, key.to_owned()));
+                }
+            }
             bindings.push((a, keys));
         }
         if !overrides.is_empty() {
             return Err("Unknown action in keys".into());
         }
-        Ok(Self(bindings))
+        let keys = Self {
+            bindings,
+            editor_bindings,
+        };
+        for (action, aliases) in &keys.bindings {
+            for second in aliases
+                .iter()
+                .filter_map(|k| k.split_once(' ').map(|(_, k)| k))
+            {
+                if matches!(keys.find(second), Some(Action::Cancel | Action::Quit)) {
+                    return Err(format!("Invalid shortcut for {}", action.id()));
+                }
+            }
+        }
+        Ok(keys)
+    }
+    pub(crate) fn editor_binding(&self, action: Action) -> &str {
+        self.editor_bindings
+            .iter()
+            .find(|(a, _)| *a == action)
+            .map_or("", |(_, k)| k)
+    }
+    pub(crate) fn find_editor(&self, key: &str) -> Option<Action> {
+        self.editor_bindings
+            .iter()
+            .find(|(_, k)| k == key)
+            .map(|(a, _)| *a)
+    }
+    fn editor_key(key: &str) -> bool {
+        key.len() > 1 && !key.contains(' ') && key != "Space"
     }
     pub fn aliases(&self, a: Action) -> &[String] {
-        &self.0[a as usize].1
+        &self.bindings[a as usize].1
     }
     pub fn key(&self, a: Action) -> &str {
         self.aliases(a).first().map_or("", String::as_str)
     }
     pub fn find(&self, key: &str) -> Option<Action> {
-        self.0
+        self.bindings
             .iter()
             .find(|(_, keys)| keys.iter().any(|k| k == key))
             .map(|(a, _)| *a)
     }
     pub fn continuations(&self, key: &str) -> Vec<(&str, Action)> {
         let prefix = format!("{key} ");
-        self.0
+        self.bindings
             .iter()
             .flat_map(|(a, keys)| {
                 keys.iter()
@@ -246,6 +289,9 @@ pub fn chord(event: KeyEvent) -> Option<String> {
     if mods == KeyModifiers::CONTROL
         && let Char(c) = event.code
     {
+        if c == ' ' {
+            return Some("Ctrl+Space".into());
+        }
         return normalize(&format!("Ctrl+{}", c.to_ascii_uppercase())).map(str::to_owned);
     }
     if mods == KeyModifiers::ALT {

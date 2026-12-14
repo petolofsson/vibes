@@ -23,7 +23,7 @@ Both commands build `target/release/vibes`. Build on your target distribution or
 
 ### Music and playlists
 
-- Open **Playlists** in the main view with `g p` or the **Playlists** button. Use `/` or `f` to filter, move with arrows or the wheel and press Enter to open the selection.
+- Open **Playlists** in the main view with `g p` or the **Playlists** button. Use `/` to filter, move with arrows or the wheel and press Enter to open the selection.
 - In the demo and local player, select **Top Picks**, **Radio** or **Discovery** in Browse. Results use the current catalog. Press Enter to play a song. Radio starts with the selected track and marks the mix for a queue action.
 - Click **Comments** and then **+ Comment** to write a private note. Use `g e` for Related. Notes and local playlist additions last until exit. Public comments are available in the signed-in player.
 - Try `cargo run --release -- play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Use `L` for Lyrics, arrows to scroll, Enter to seek and `g t` to toggle a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
@@ -48,21 +48,23 @@ Login requests [public comment access](docs/authentication.md#public-comments) b
 
 To [stay signed in](docs/authentication.md#remember-a-sign-in) for up to seven days, add `--remember` on each launch, for example `vibes login --authorized-audio --remember`. Agree once. On later launches, vibes validates the saved grant before showing sign-in. If it is valid and your permissions and settings match, you go straight to Playlists. Linux uses Secret Service through `/usr/bin/secret-tool`. The macOS Keychain path awaits native testing. Foreground sessions last up to one hour. Run `vibes logout` to forget the saved grant locally.
 
+For [signed-in Music Browse](docs/authentication.md#personalized-music-home), the private preview accepts `--music-home <FILE>` with your own existing ytmusicapi browser session. This requires provider permission and carries an unknown risk of account suspension. Each login asks whether to use that session for manual Browse requests. **For You** replaces Home after the file check. The status line confirms successful channel verification. The remembered Google sign-in alone keeps Browse public.
+
 Sign-in opens **Playlists** with the lists owned by your channel. Return to this list with **Playlists** in the header, or press `g l` or `g p`. Highlight an uncached playlist for 450 ms and vibes can preload the first 50 entries. Enter reuses that request. You can play and filter the first songs while the rest arrive in the same scrollable list. Esc cancels an opening request.
 
 After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. The cache excludes audio and credentials. Identical song searches reuse results for five minutes in the current session.
 
 In-app audio continues through the queue. After playback starts, vibes can prepare the next song link and reuse recent links in memory. It never saves audio to disk. With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
 
-1. Select a playlist and press **Enter** to see its songs in the main view. Scroll with the wheel or arrow keys, or click the scrollbar. Use `/` or `f` to filter the focused list locally.
+1. Select a playlist and press **Enter** to see its songs in the main view. Scroll with the wheel or arrow keys, or click the scrollbar. Use `/` to filter the focused list locally.
 2. Select a song and press **Enter** to play. Press `i` for the uploader and description. Mixed playlists may include non-music entries.
-3. For in-app playback, **Space** pauses or resumes, `⇧Q` and `⇧E` move through the queue, and each wheel step over volume changes it by five percentage points. Click the progress line or drag the dot and release to jump. Long jumps can take a moment while audio loads. With external playback, Linux desktop controls require a matching browser player. Open the link manually if prompted.
-4. Open Browse with the left arrow on the frame or press `a` from the main list. Expand **Home**, **Explore** or **Charts**. The sections come from the public YouTube Music catalog and can vary by region and date. Choose a section to see its results, then open a collection or select a song. Use the group's Refresh row to update it.
-5. Choose **Search songs** in the header or Browse to search YouTube Music, including live recordings. **Top Picks** uses a song or public Home. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **Refresh** or press `Alt+R` for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
+3. For in-app playback, **Space** pauses or resumes, `⇧Q` and `⇧E` move through the queue, and each wheel notch over volume moves one of 30 steps (about 2 dB). At 0% the player is silent. Click the progress line or drag the dot and release to jump. Long jumps can take a moment while audio loads. With external playback, Linux desktop controls require a matching browser player. Open the link manually if prompted.
+4. Open Browse with the left arrow on the frame or press `a` from the main list. Expand **Home**, **Explore** or **Charts**. By default the sections come from the public YouTube Music catalog and can vary by region and date. Choose a section to see its results, then open a collection or select a song. Click **↻** at the right of the main view header to refresh the open section or collection.
+5. Press **Ctrl+Space** or choose **Search** in the header or Browse to search YouTube Music, including live recordings. **Top Picks** uses a song or the current Home feed. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **↻** or press `Alt+R` for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
 6. Click the right edge arrow to hide or restore the last tab. For in-app playback, select **Queue** in Info or press `z`. **Lyrics** uses the [catalog helper](docs/authentication.md#youtube-music-catalog) for timed or plain lyrics with permission. You can also load a local `.lrc` or `.txt` file. **Related** gets recommendations for the current song with catalog permission. Choose **+ Queue** to add a song. In **Queue**, select another track to move it next or remove it. In **Comments**, press Enter to read a public thread and its replies unless you used `--read-only`.
-7. Use **Backspace** to return to the previous selection and Ctrl+C then Enter to end the session. In-app audio stops on exit. External playback can continue.
+7. Use **Esc** to return to the previous selection and Ctrl+C then Enter to end the session. In-app audio stops on exit. External playback can continue.
 
-The signed-in library is read-only. Alt+A adds songs to a session copy of a playlist. These edits disappear on exit. Liked songs remain unavailable. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
+The signed-in library is read-only. Ctrl+A adds songs to a session copy of a playlist. These edits disappear on exit. Liked songs remain unavailable. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
 
 ### Play local files on Linux
 
@@ -93,14 +95,15 @@ vibes play --background --mpris examples/first-light.ogg &
 
 ### Left-hand controls
 
-- Move up and down with `w` and `s` or the arrows. Use `a` and `d` to move between visible panes. Enter selects or plays the highlighted song. Space controls playback. Click the progress bar or drag the dot and release to seek. Press `?` for Help. `⌃` means Ctrl and `⇧` means Shift. Space appears as `␣` or the Nerd Font spacebar icon. Plain mode spells out Space.
-- Filter the focused list with `/` or `f` and press Enter. Clear the query to restore the full list. Backspace goes back and Alt+Right goes forward.
+- Move up and down with `w` and `s` or the arrows. Use `a` and `d` to move through Browse, the main list and Info. A collapsed sidebar opens while you’re in it and closes when you leave. Enter selects or plays the highlighted song. Space controls playback. Click the progress bar or drag the dot and release to seek. Press `?` for Help. `⌃` means Ctrl and `⇧` means Shift. Space appears as `␣` or the Nerd Font spacebar icon. Plain mode spells out Space.
+- Filter the focused list with `/` and press Enter. Clear the query to restore the full list. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
 - Press `v` to toggle title sorting and `⇧T` to preview a theme.
-- Press `Alt+A` to choose a destination playlist. Enter adds to the session copy and Esc cancels. To select a range, press `⇧V` on the first song and again on the last.
-- Press `⌃A` to review a queue append. Use `z` for Queue and `⇧L` for Lyrics. Click the right edge arrow or press `⇧C` to toggle the side pane.
+- Press `Ctrl+A` to choose a destination playlist. Enter adds to the session copy and Esc cancels. To select a range, press `⇧V` on the first song and again on the last.
+- Press `z` to focus Queue and press it again to return. From the song list, `⌃Q` adds to the end and `⌃N` adds right after the current song. Review the selection and confirm.
+- Use `⇧L` for Lyrics and `⇧C` to focus Info or return. Click an inward arrow to pin that sidebar open. Click its outward arrow to hide it. Both choices survive a restart.
 - Press `⌃C` and Enter to quit or Esc to keep playing.
 
-Run `vibes --keymap vim` for [right-hand Vim movement](docs/keybindings.md#vim-keymap). The [classic preset](docs/keybindings.md#classic-keymap) is also available.
+Run `vibes --keymap vim` for [right-hand Vim movement](docs/keybindings.md#vim-keymap).
 
 At 80×24 and larger the player leaves one blank cell on each side. Set `padding = false` in `[ui]` to use the full grid or [set the gap in your terminal](docs/themes.md#window-padding).
 

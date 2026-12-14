@@ -33,7 +33,7 @@ pub async fn run(ui: &mut Ui) -> Result<()> {
     loop {
         match ui.action(&prompt).await? {
             Open => break,
-            Cancel | Back => return Ok(()),
+            Cancel => return Ok(()),
             _ => (),
         }
     }
@@ -116,7 +116,7 @@ async fn dashboard(ui: &mut Ui, session: &mut Session) -> Result<()> {
                 );
                 status[selected] = ui.wait(pending, session.check(check)).await?;
             }
-            Cancel | Back => return Ok(()),
+            Cancel => return Ok(()),
             _ => (),
         }
     }

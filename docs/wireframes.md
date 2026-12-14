@@ -91,7 +91,7 @@ The pictures use a cyan focus label, amber cursor, green play indicator and a cr
     14   Overpass                                North Ferry            2:56
     15   Near Home                               North Ferry            3:37
     16   First Birds                             North Ferry            3:52
- v Mark    V Range    Enter Play    Backspace Search
+ v Mark    V Range    Enter Play    Esc Return
 --------------------------------------------------------------------------------
  * PLAY   Window Seat  /  North Ferry                  01:18 / 04:18    vol 64%
  Space Pause   a Actions   z Queue   L Lyrics   ? Help   q Quit
@@ -164,7 +164,7 @@ The pictures use a cyan focus label, amber cursor, green play indicator and a cr
                               11 more tracks
 --------------------------------------------------------------------------------
  L Lyrics   Window Seat     z Queue (3)     Tab Focus
- Enter Play    v Mark    Backspace Search
+ Enter Play    v Mark    Esc Return
 --------------------------------------------------------------------------------
  * PLAY   Window Seat  /  North Ferry                  01:18 / 04:18    vol 64%
  Space Pause   a Actions   z Queue   L Lyrics   ? Help   q Quit

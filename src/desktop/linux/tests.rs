@@ -125,7 +125,12 @@ async fn private_desktop_controller() {
         let (): () = proxy.method_call(PLAYER, "Pause", ()).unwrap();
         let status: String = proxy.get(PLAYER, "PlaybackStatus").unwrap();
         assert_eq!(status, "Paused");
+        proxy.set(PLAYER, "Volume", 0.0f64).unwrap();
+        let zero: f64 = proxy.get(PLAYER, "Volume").unwrap();
+        assert_eq!(zero, 0.0);
         proxy.set(PLAYER, "Volume", 0.31f64).unwrap();
+        let snapped: f64 = proxy.get(PLAYER, "Volume").unwrap();
+        assert_eq!(snapped, 0.3);
         let (): () = proxy.method_call(ROOT, "Quit", ()).unwrap();
     });
     let mut p = Player::default();
@@ -143,7 +148,7 @@ async fn private_desktop_controller() {
     .unwrap();
     client.await.unwrap();
     assert!(p.paused);
-    assert_eq!(p.volume(), 31);
+    assert_eq!(p.volume(), 30);
 
     // Dropping the player must stop the readiness worker even on an idle bus.
     let mut ready = bus.ready.clone();

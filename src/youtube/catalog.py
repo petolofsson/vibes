@@ -1,4 +1,4 @@
-"""One anonymous YouTube Music query per isolated process. No account inputs."""
+"""One isolated Music query. Only manual Browse reads may use a session."""
 import json
 import re
 import sys
@@ -6,11 +6,26 @@ from importlib.metadata import version
 from urllib.parse import urlsplit
 
 
-def client(*, mood=False):
+class InvalidSession(Exception):
+    pass
+
+
+class WrongChannel(Exception):
+    pass
+
+
+def client(*, mood=False, auth=None, search=False):
     if version("ytmusicapi") != "1.12.4":
         raise ImportError
     import requests
     from ytmusicapi import YTMusic
+
+    routes = {("GET", ""), ("GET", "/"), ("POST", "/youtubei/v1/next"),
+              ("POST", "/youtubei/v1/browse")}
+    if auth is not None:
+        routes.add(("POST", "/youtubei/v1/account/account_menu"))
+    if auth is None or search:
+        routes.add(("POST", "/youtubei/v1/search"))
 
     class MusicSession(requests.Session):
         remaining = 10
@@ -19,12 +34,7 @@ def client(*, mood=False):
             endpoint = urlsplit(url)
             if (self.remaining <= 0 or endpoint.scheme != "https"
                     or endpoint.netloc != "music.youtube.com"
-                    or (method.upper(), endpoint.path) not in {
-                        ("GET", ""), ("GET", "/"),
-                        ("POST", "/youtubei/v1/search"),
-                        ("POST", "/youtubei/v1/next"),
-                        ("POST", "/youtubei/v1/browse"),
-                    }):
+                    or (method.upper(), endpoint.path) not in routes):
                 raise ValueError
             self.remaining -= 1
             kwargs.update(allow_redirects=False, stream=True, timeout=(3, 6), verify=True)
@@ -38,11 +48,111 @@ def client(*, mood=False):
                         raise ValueError
                     data.extend(chunk)
                 response._content = bytes(data)
+                if auth is not None and method.upper() == "POST":
+                    context = response.json().get("responseContext", {})
+                    if context.get("mainAppWebResponseContext", {}).get("loggedOut"):
+                        raise WrongChannel
                 return response
 
     session = MusicSession()
     session.trust_env = False
-    return YTMusic(requests_session=session)
+    return YTMusic(auth=auth, requests_session=session)
+
+
+def browser_session(data):
+    # Accept only an explicit library configuration, never a path or a token.
+    from ytmusicapi.auth.auth_parse import determine_auth_type
+    from ytmusicapi.auth.types import AuthType
+
+    if not data or len(data) > 16384:
+        raise InvalidSession
+    try:
+        headers = json.loads(data)
+    except (ValueError, RecursionError):
+        raise InvalidSession from None
+    if not isinstance(headers, dict) or not all(
+            isinstance(v, str) and v.isascii() and v.isprintable() for v in headers.values()):
+        raise InvalidSession
+    # In particular never forward Host, proxy, framing or routing headers.
+    allowed = {"cookie", "authorization", "origin", "x-origin", "x-goog-authuser",
+               "x-goog-visitor-id", "x-goog-pageid", "user-agent", "accept",
+               "accept-language", "content-type", "x-youtube-client-name",
+               "x-youtube-client-version"}
+    auth = {k.lower(): v for k, v in headers.items() if k.lower() in allowed}
+    origins = {auth[k] for k in ("origin", "x-origin") if k in auth}
+    if (determine_auth_type(auth) != AuthType.BROWSER or not auth.get("cookie")
+            or origins != {"https://music.youtube.com"}):
+        raise InvalidSession
+    return auth
+
+
+def verify_channel(yt, expected):
+    # The public account-info projection omits the stable channel ID.
+    # Require exactly one active user's channel link in the account menu.
+    try:
+        response = yt._send_request("account/account_menu", {})
+        popup = response["actions"][0]["openPopupAction"]["popup"]["multiPageMenuRenderer"]
+        if "activeAccountHeaderRenderer" not in popup["header"]:
+            raise WrongChannel
+        channels = []
+        for section in popup["sections"]:
+            for item in section.get("multiPageMenuSectionRenderer", {}).get("items", []):
+                link = item.get("compactLinkRenderer", {})
+                if link.get("icon", {}).get("iconType") != "ACCOUNT_BOX":
+                    continue
+                target = link["navigationEndpoint"]["browseEndpoint"]
+                context = target["browseEndpointContextSupportedConfigs"]
+                if context["browseEndpointContextMusicConfig"]["pageType"] == "MUSIC_PAGE_TYPE_USER_CHANNEL":
+                    channels.append(target["browseId"])
+        if channels != [expected]:
+            raise WrongChannel
+    except (AttributeError, KeyError, TypeError, IndexError):
+        raise WrongChannel from None
+
+
+FOLDER_KEYS = {
+    "album": r"MPRE[a-zA-Z0-9_-]{4,80}",
+    "artist": r"UC[a-zA-Z0-9_-]{22}",
+    "playlist": r"[a-zA-Z0-9_-]{8,100}",
+    "mood": r"[a-zA-Z0-9_=%-]{1,256}",
+}
+
+
+def valid_folder(kind, key):
+    return (isinstance(kind, str) and kind in FOLDER_KEYS and isinstance(key, str)
+            and re.fullmatch(FOLDER_KEYS[kind], key) is not None)
+
+
+def manual_browse(request):
+    # Reject unexpected arguments before creating an authenticated client.
+    kind = request.get("kind")
+    if kind == "sections":
+        return len(request) == 2 and request.get("group") in ("home", "explore", "charts")
+    if kind == "folder":
+        return len(request) == 3 and valid_folder(request.get("folder"), request.get("key"))
+    if kind == "search":
+        text = request.get("query")
+        return (len(request) == 2 and isinstance(text, str) and text.isprintable()
+                and 0 < len(text.strip()) <= len(text) <= 1024)
+    if kind in ("picks", "radio") and len(request) == 2:
+        seed = request.get("seed")
+        return isinstance(seed, str) and re.fullmatch(r"[a-zA-Z0-9_-]{11}", seed) is not None
+    return len(request) == 1 and kind in ("picks", "discovery")
+
+
+def execute(request, channel, data):
+    if channel is None:
+        if data:
+            raise InvalidSession
+        return query(client(mood=request.get("folder") == "mood"), request)
+    if not isinstance(channel, str) or not re.fullmatch(r"UC[a-zA-Z0-9_-]{22}", channel):
+        raise WrongChannel
+    if not manual_browse(request):
+        raise InvalidSession
+    yt = client(auth=browser_session(data), mood=request.get("folder") == "mood",
+                search=request["kind"] == "search")
+    verify_channel(yt, channel)
+    return query(yt, request)
 
 
 def duration(item):
@@ -172,19 +282,19 @@ def sections(yt, group):
 
 
 def folder(yt, kind, key):
-    if not isinstance(key, str):
+    if not valid_folder(kind, key):
         raise ValueError
-    if kind == "album" and re.fullmatch(r"MPRE[a-zA-Z0-9_-]{4,80}", key):
+    if kind == "album":
         return list(songs(yt.get_album(key)["tracks"]))
-    if kind == "artist" and re.fullmatch(r"UC[a-zA-Z0-9_-]{22}", key):
+    if kind == "artist":
         artist = yt.get_artist(key)
         return list(cards((artist.get("songs") or {}).get("results") or
                           (artist.get("albums") or {}).get("results") or []))
-    if kind == "playlist" and re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", key):
+    if kind == "playlist":
         if key.startswith("RD") and not key.startswith("RDCL"):
             return list(songs(yt.get_watch_playlist(playlistId=key, limit=50)["tracks"]))
         return list(songs(yt.get_playlist(key, limit=100)["tracks"]))
-    if kind == "mood" and re.fullmatch(r"[a-zA-Z0-9_=%-]{1,256}", key):
+    if kind == "mood":
         return list(cards(yt.get_mood_playlists(key)))
     raise ValueError
 
@@ -244,6 +354,9 @@ def query(yt, request):
             return picks
         for card in cards:
             playlist = card.get("playlistId")
+            if valid_folder("playlist", playlist) and playlist.startswith("RD"):
+                picks = folder(yt, "playlist", playlist)
+                break
             if isinstance(playlist, str) and re.fullmatch(r"PL[a-zA-Z0-9_-]{8,80}", playlist):
                 picks = list(songs(yt.get_playlist(playlist, limit=50)["tracks"]))
                 break
@@ -258,9 +371,13 @@ def query(yt, request):
 
 if __name__ == "__main__":
     try:
-        request = json.load(sys.stdin)
-        yt = client(mood=request.get("folder") == "mood")
-        print(json.dumps(query(yt, request), ensure_ascii=False))
+        header = json.loads(sys.stdin.buffer.readline(65536))
+        rows = execute(header["request"], header["channel"], sys.stdin.buffer.read(16385))
+        print(json.dumps(rows, ensure_ascii=False))
+    except WrongChannel:
+        sys.exit(4)
+    except InvalidSession:
+        sys.exit(5)
     except ImportError:
         sys.exit(2)
     except Exception:

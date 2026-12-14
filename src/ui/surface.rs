@@ -111,9 +111,7 @@ impl Screen<'_> {
             s
         });
         match pane {
-            Pane::Browse if self.app.sidebar_fits() && self.app.rail => {
-                self.surfaces.browse = surface
-            }
+            Pane::Browse if self.app.browse_inline() => self.surfaces.browse = surface,
             Pane::Lyrics | Pane::Related | Pane::Comments | Pane::Queue => {
                 self.surfaces.info = surface;
             }

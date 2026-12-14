@@ -2,10 +2,46 @@
 
 ## Unreleased
 
+### 2026-12-14 · Volume
+
+- Adjust volume in 30 steps from −60 to 0 dB with silence at 0%. The startup level now reads 80%, close to the previous loudness. Each meter tick covers three steps.
+- Smooth volume changes during playback and group wheel bursts over volume. Restore the original ten-block meter with a dot and a small square for intermediate levels.
+
+### 2026-12-14 · Navigation
+
+- Use one ↻ button in the main view header or `Alt+R` to refresh the open Browse section, collection or mix. Removed the sidebar Refresh rows.
+- Use one top menu, Browse sidebar, main view, Info sidebar and playbar across sources and terminal sizes.
+- Show `␣ Play/Pause` directly after `WASD nav` and label Enter as `select` in Browse, lists and Queue. Keep `g p` for Playlists in Help and off the playbar.
+- Use `a` and `d` to visit collapsed sidebars. They close when you leave. Click the inward arrow to pin either sidebar across launches and the outward arrow to hide it.
+- Press Esc to dismiss a layer or return to the parent list. Backspace only edits text. The player no longer offers browser-style Back and Forward shortcuts.
+- Remove any `back` and `forward` overrides under `[keys]`. Use `erase` to change the text deletion key.
+
+### 2026-12-14 · Search and Filter
+
+- Use `/` to filter in either keyboard layout. Lowercase `f` is free for custom shortcuts.
+- Press Ctrl+Space to open Search in signed-in sessions with either keyboard layout. Override or disable `music_search` under `[keys]`.
+
+### 2026-12-13 · Help and shortcuts
+
+- Replace Classic with the default Left layout. Vim remains available. Older `classic` settings and flags select Left and retain explicit shortcut overrides.
+- Group **Focus Queue or return**, **Add to end of queue** and **Play after current song** together in Help. Clarify history, selection, playback, playlist copies and comments.
+- Use Ctrl+A for a playlist copy and Ctrl+Q for the end of the queue in every preset. This replaces Shift+A in Vim and retires the classic Ctrl+Q quit alias. Ctrl+C still asks to quit.
+- Honor remaps in text fields, pending key sequences, sign-in prompts and compact hints. Keep printable text available while editing.
+
+### 2026-12-13 · Playlist copies
+
+- Label the signed-in button **[+ Playlist copy]** and explain in the picker that edits disappear on exit. The status line identifies the session copy even with long playlist names.
+
+### 2026-12-13 · Signed-in Music Browse
+
+- Extend the optional Music session to manual Browse reads, including searches, Top Picks, Radio, Discovery, Explore, Charts and nested collections. Check the supplied file after consent and show channel verification after a successful fresh load.
+
+- Add [For You](docs/authentication.md#personalized-music-home) for private testing with an existing ytmusicapi session and provider permission. Review the risk of account suspension each time. Public Browse remains the default.
+
 ### 2026-12-13 · Returning to vibes
 
 - Add `--remember` to each login to reuse a saved sign-in and agreement for up to seven days. Successful validation opens Playlists directly. Use `vibes logout` to remove the saved sign-in locally.
-- Keep Playlists and Search songs in the signed-in header. Use the edge arrows for Browse and Info.
+- Keep Playlists and Search in the signed-in header. Use the edge arrows for Browse and Info.
 - Expand Home, Explore and Charts to see available public YouTube Music sections. Reuse section results across launches for up to 24 hours or choose Refresh.
 
 ### 2026-12-13 · Sign-in
@@ -30,7 +66,7 @@
 
 ### 2026-12-13 · Panel rendering
 
-- Fixed rounded sidebar fills disappearing when opening Search songs and other popups. Dialogs and Queue now share the panel styling, with space reserved for titles and controls.
+- Fixed rounded sidebar fills disappearing when opening Search and other popups. Dialogs and Queue now share the panel styling, with space reserved for titles and controls.
 
 ### 2026-12-13 · Lyrics, comments and controls
 
@@ -60,12 +96,12 @@
 - Use W/S for rows and A/D for panes in the left-hand and classic layouts. Shift+A and Shift+D now seek five seconds. Alt+A opens the destination playlist picker. The Vim layout keeps its movement and playlist keys.
 - Click the progress bar or drag its centered dot to preview the time and release to seek.
 - Fixed the dot snapping back on long jumps in the private audio preview. Forward jumps wait for more audio and rewinding past the buffer reopens the stream. Paused songs stay paused.
-- Cleared the default shortcuts for Search songs, Top Picks, Radio, Discovery, Comments and Write comment. Help shows any shortcuts you assign.
+- Cleared the default shortcuts for Search, Top Picks, Radio, Discovery, Comments and Write comment. Help shows any shortcuts you assign.
 - Moved bundled theme definitions and presets to `assets/themes/` alongside `assets/fonts/`.
 
 ### 2026-12-13 · YouTube Music and public comments preview
 
-- Added signed-in **Search songs**, song-based or public **Top Picks**, **Radio** and **Discovery** with a separate permission check for the optional anonymous catalog client. Filters still search the focused list locally.
+- Added signed-in **Search**, song-based or public **Top Picks**, **Radio** and **Discovery** with a separate permission check for the optional anonymous catalog client. Filters still search the focused list locally.
 - Added `vibes login --comments` for public thread excerpts and posting with channel and song review. This flag still works with the new login default. Live provider verification is pending.
 
 ### 2026-12-12 · Signed-in player

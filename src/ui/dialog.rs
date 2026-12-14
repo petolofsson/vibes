@@ -24,10 +24,15 @@ impl Screen<'_> {
                         .collect::<Vec<_>>()
                         .join(", ");
                     bindings.push(aliases);
-                    lines.push(a.label(group[0]).to_string());
+                    lines.push(a.help_label(group[0]).to_string());
                 }
                 selected = *n;
-                title = format!("HELP   /   5{} moves five rows", self.keycap(Down));
+                let down = self.keycap(Down);
+                title = if self.area.width < 52 {
+                    format!("HELP   /   5{down} moves 5 rows")
+                } else {
+                    format!("HELP   /   In lists, 5{down} moves five rows")
+                };
                 &title[..]
             }
             Layer::ConfirmQuit(_) => {
@@ -85,7 +90,7 @@ impl Screen<'_> {
                         title = format!("ADD TO PLAYLIST   /   {}", a.destination_scope());
                         &title[..]
                     }
-                    Editor::MusicSearch => "SEARCH SONGS   /   YouTube Music",
+                    Editor::MusicSearch => "SEARCH   /   YouTube Music",
                     Editor::LyricFile(_) => "LYRICS   /   local .lrc or .txt path",
                     Editor::Comment(_) if a.public_comments() => {
                         title = format!("PUBLIC COMMENT   /   {} cancel", self.keycap(Cancel));
@@ -165,6 +170,11 @@ impl Screen<'_> {
                 }
             }
         };
+        if a.destination_page().is_some()
+            && (picker.is_some() || matches!(layer, Layer::Preview(pr) if pr.playlist.is_some()))
+        {
+            header.push("Clears on exit. No YouTube changes.".into());
+        }
         let show_logo = matches!(layer, Layer::Help(_)) && !self.plain;
         let space = if a.expanded_playbar() {
             a.frame_bottom(self.area.height) + 2
@@ -246,7 +256,12 @@ impl Screen<'_> {
             };
             let mut start = x + 3;
             if let Some(keys) = bindings.get(i) {
-                let key_width = (w / 3).min(21);
+                // Let long aliases use spare room while keeping the action legible.
+                let available = (w as usize).saturating_sub(5 + text.width());
+                let key_width = (w as usize / 3)
+                    .min(21)
+                    .max(keys.width() + 1)
+                    .min(available.max(1)) as u16;
                 self.put(
                     start,
                     row,

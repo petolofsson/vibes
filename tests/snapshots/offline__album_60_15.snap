@@ -8,12 +8,12 @@ expression: "screen(&a, false)"
 │    01  Sleepers                                    02:17 │
 │    02  East Platform                               03:21 │
 │    03  South of Dawn                               05:03 │
-│ ⏵  04  Window Seat                                 04:18 │
+> ⏵  04  Window Seat                                 04:18 <
 │    05  Railway Glass                               02:28 │
 │  × 06  Signal Lights                               03:46 │
 │  × 07  Twin Rivers                                 04:01 │
 │    08  Semaphore                                   03:18 │
 ├─────────────────•────────────────────────────────────────┤
-│  <   ⏸   >   Window Seat      01:18 / 04:18    VOL 64%   │
+│  <   ⏸   >   Window Seat      01:18 / 04:18    VOL 80%   │
 ╰──────────────────────────────────────────────────────────╯
- WASD nav   ↵ open   ⌃A append   / filter  ? help   ⌃C quit
+ WASD nav   ␣ Play/Pause   ↵ select        ? help   ⌃C quit

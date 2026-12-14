@@ -39,16 +39,8 @@ impl Drop for Desktop {
     }
 }
 
-fn registration(path: Option<PathBuf>) -> Result<Desktop, Error> {
-    #[derive(Deserialize)]
-    struct Registration {
-        installed: Desktop,
-    }
-
-    let path = path
-        .or_else(|| default_path().map(|p| p.with_file_name("youtube-client.json")))
-        .ok_or(Error::Missing)?;
-    let (dir, file) = vibes::files::regular(&path).map_err(|e| match e.kind() {
+fn private_input(path: &std::path::Path) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let (dir, file) = vibes::files::regular(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Error::Missing,
         _ => Error::Private,
     })?;
@@ -63,13 +55,26 @@ fn registration(path: Option<PathBuf>) -> Result<Desktop, Error> {
     {
         return Err(Error::Private);
     }
-    let mut bytes = Zeroizing::new(Vec::new());
+    let mut bytes = Zeroizing::new(Vec::with_capacity(16385));
     file.take(16385)
         .read_to_end(&mut bytes)
         .map_err(|_| Error::Private)?;
     if bytes.len() > 16384 {
         return Err(Error::Invalid);
     }
+    Ok(bytes)
+}
+
+fn registration(path: Option<PathBuf>) -> Result<Desktop, Error> {
+    #[derive(Deserialize)]
+    struct Registration {
+        installed: Desktop,
+    }
+
+    let path = path
+        .or_else(|| default_path().map(|p| p.with_file_name("youtube-client.json")))
+        .ok_or(Error::Missing)?;
+    let bytes = private_input(&path)?;
     let client = serde_json::from_slice::<Registration>(&bytes)
         .map_err(|_| Error::Invalid)?
         .installed;
@@ -221,6 +226,7 @@ impl Error {
 
 pub struct LoginOptions {
     pub authorized_audio: bool,
+    pub music_home: Option<PathBuf>,
     pub comments: bool,
     pub no_cache: bool,
     pub remember: bool,
@@ -235,6 +241,7 @@ pub fn login(
     settings: (vibes::config::files::Source, vibes::config::InputOptions),
 ) -> ExitCode {
     let LoginOptions {
+        music_home: _,
         authorized_audio,
         comments,
         no_cache,

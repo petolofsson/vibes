@@ -1,7 +1,27 @@
 use super::*;
 
 impl Screen<'_> {
-    pub(super) fn list(&mut self, x: u16, w: u16) {
+    fn heading(&mut self, x: u16, label: &str) {
+        let focused = self.app.focus == Pane::List;
+        let text = if focused {
+            format!(" {} {label} ", self.cursor())
+        } else {
+            format!(" {label} ")
+        };
+        self.put(
+            x,
+            self.app.frame_top(),
+            14,
+            text,
+            if focused {
+                self.p.label
+            } else {
+                self.p.soft.bold()
+            },
+        );
+    }
+
+    pub(super) fn main_view(&mut self, x: u16, w: u16) {
         let a = self.app;
         let v = a.view();
         let p = self.p;
@@ -36,7 +56,7 @@ impl Screen<'_> {
                 }
             }
         };
-        self.heading(left - 1, title, Pane::List);
+        self.heading(left - 1, title);
         let music = a.music_page();
         let playlists = music.is_some_and(|page| !page.songs());
         if music.is_some_and(|page| page.key.is_none()) {
@@ -67,10 +87,11 @@ impl Screen<'_> {
             );
             if self.area.height >= 15 {
                 let key = self.keycap(MusicSearch);
+                let search = MusicSearch.label();
                 let label = if key.is_empty() {
-                    "Search YouTube Music songs".to_owned()
+                    search.to_owned()
                 } else {
-                    format!("{key} Search YouTube Music songs")
+                    format!("{key} {search}")
                 };
                 self.put(left, row + 2, end - left, &label, p.focus);
                 self.hit(
@@ -163,8 +184,18 @@ impl Screen<'_> {
             format!("{} {}   |   {subtitle}", self.keycap(Filter), v.filter)
         };
         let mut limit = end;
-        if a.allowed(AddToPlaylist) {
-            let add = "[+ Playlist]";
+        if a.supported(Refresh) {
+            let refresh = self.glyph("[Refresh]", " ↻ ");
+            limit -= refresh.width() as u16;
+            self.button(limit, top, refresh, Refresh, p.focus);
+            limit -= 1;
+        }
+        let add = if music.is_some() {
+            "[+ Playlist copy]"
+        } else {
+            "[+ Playlist]"
+        };
+        if a.allowed(AddToPlaylist) && limit.saturating_sub(left) > add.len() as u16 {
             limit -= add.len() as u16;
             self.button(
                 limit,
@@ -177,12 +208,6 @@ impl Screen<'_> {
                     p.focus
                 },
             );
-            limit -= 1;
-        }
-        let refresh = "[Refresh]";
-        if a.supported(Refresh) && limit.saturating_sub(left) > refresh.len() as u16 {
-            limit -= refresh.len() as u16;
-            self.button(limit, top, refresh, Refresh, p.focus);
             limit -= 1;
         }
         self.clipped(

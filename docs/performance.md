@@ -25,6 +25,23 @@
 
 ## Results
 
+### Phase 6.1 · 2026-12-14 · Linux player
+
+The [Linux checks](phase-6.md#phase-61-checkpoint) used Rust 1.96.0 on CachyOS x86_64, kernel 7.3.7-2-cachyos. The default and all-feature release binaries matched. The 120×35 PTY test measured 50 warm launches after five warm-ups and 1,000 alternating `s` and `w` inputs. Each idle or playing sample used 30 seconds to settle and 30 seconds to measure. The audio test used a generated WAV and mpv null output.
+
+| Metric | [Desktop demo](benchmarks/phase6-1-demo.json) and [audio](benchmarks/phase6-1-audio.json) | [Minimal demo](benchmarks/phase6-1-minimal-demo.json) and [audio](benchmarks/phase6-1-minimal-audio.json) |
+|---|---:|---:|
+| Stripped executable, bytes | 6,646,880 | 6,175,440 |
+| Warm first frame, p50 / p95 / max / standard deviation, ms | 1.280 / 1.379 / 1.491 / 0.055 | 1.120 / 1.297 / 1.356 / 0.067 |
+| Navigation, p50 / p95 / max / standard deviation, ms | 0.074 / 0.087 / 0.199 / 0.011 | 0.075 / 0.110 / 0.321 / 0.019 |
+| Paused demo core RSS, KiB | 7,272 | 6,612 |
+| Simulated playback CPU, % of one core | 0.0150 | 0.0150 |
+| Local playback core / mpv RSS, KiB | 7,436 / 62,880 | 6,844 / 62,996 |
+| Local playback core / mpv CPU, % of one core | 0.0216 / 0.1061 | 0.0254 / 0.1099 |
+| Local playback combined PSS, KiB | 39,717 | 33,123 |
+
+Both demos and local players drew zero frames during the paused samples. The measured core values stayed inside the proposed budgets. Other checks ran concurrently, which can affect timing and shared memory accounting. Controlled cold starts, sustained workloads, live streaming and native platform comparisons remain open.
+
 ### Phase 6 · 2026-12-12 · Linux build options
 
 On the [development host](phase-6.md#host-checks), the default and all-feature release binaries matched. The minimal build omitted Linux D-Bus support. Each used a fresh 120×35 PTY, five warm-ups, 50 measured launches and 1,000 separate `j` and `k` inputs while paused. Both playback runs used the same mpv executable, synthetic WAV and null output.

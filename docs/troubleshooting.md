@@ -11,7 +11,7 @@ Run `target/release/vibes doctor` or add `--json`. This reports version, TTY sta
 
 If selection or scrolling behaves differently in your terminal, try `vibes --no-mouse`. The mouse controls use terminal button reports. Local pseudo-terminal tests inject those reports directly. Actual emulator, multiplexer and SSH behavior still needs verification.
 
-If shortcuts stay unchanged, verify the [selected file](configuration.md) with `vibes config check`, check for a leading `#` on the action and use **Reload config** (Shift+R by default). Check both actions named by any conflict. Use `vibes --config PATH config check` for a custom path and pass the same `--keymap` as the running app.
+If shortcuts stay unchanged, verify the [selected file](configuration.md) with `vibes config check`, check for a leading `#` on the action and use **Reload settings** (Shift+R by default). Check both actions named by any conflict. Use `vibes --config PATH config check` for a custom path and pass the same `--keymap` as the running app.
 
 ## Service availability
 
@@ -22,7 +22,7 @@ If shortcuts stay unchanged, verify the [selected file](configuration.md) with `
 | Reason | What it means |
 |---|---|
 | `registration_unchecked` | Setup never looks for credentials. Follow [the sign-in guide](authentication.md), then run `vibes login --check`. |
-| `catalog_unverified` | `vibes search night` uses the demo. In `vibes login`, `/` filters the focused list. Choose **Search songs** in Browse for [YouTube Music search](authentication.md#youtube-music-catalog). Check the optional environment, version and provider permission. The offline check cannot verify service availability. |
+| `catalog_unverified` | `vibes search night` uses the demo. In `vibes login`, `/` filters the focused list. Choose **Search** in Browse for [YouTube Music search](authentication.md#youtube-music-catalog). Check the optional environment, version and provider permission. The offline check cannot verify service availability. |
 | `library_unverified` | Sign-in opens owned playlists. Liked songs remain unavailable. Check the selected channel, enabled API and [quota](https://developers.google.com/youtube/v3/getting-started). If a connection fails or a response is unreadable, press Enter to retry or Esc to return. Wait before trying again if YouTube is busy. |
 | `stream_authorization_missing` | Press `i` for details. Enter opens the [external player](#external-player) during ordinary `vibes login`. The playlist API supplies no playable stream for mpv. [Direct audio requires a separate source](feasibility.md#capability-gates). Local files work independently. |
 | `renewal_unverified` | Readiness still flags end-to-end renewal as unverified. A foreground session lasts up to one hour. Reopen with the same `--remember` flags to try the saved grant. |
@@ -35,9 +35,26 @@ These [release checks](feasibility.md#phase-3-findings) remain open during the p
 - **`keyring_unavailable`** — Unlock Secret Service and check for `/usr/bin/secret-tool` on Linux. On macOS check the login Keychain. Omit `--remember` for a session in memory. The offline `--check` reports the selected mode and skips keyring access.
 - **Network error during renewal** — Retry the same launch when connectivity returns. The saved grant survives a transient failure. See [account switching and logout](authentication.md#remember-a-sign-in) before changing local data.
 
+### Missing playlist additions
+
+**[+ Playlist copy]** and `Ctrl+A` change a temporary copy in vibes. To find the song before quitting, press `g p`, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
+
+The ↻ button refreshes the open Browse section, collection or mix. Account playlists sync separately. Clearing the cache cannot recover an addition after exit. For a permanent change, add the song in YouTube Music.
+
 ### Sign-in browser
 
 **Agree & sign in** asks the local Linux desktop portal to open your default browser. If no tab appears, use the private link that appears in vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
+
+### For You session errors
+
+Seeing **For You** means you accepted the login prompt and passed the local file checks. The first lookup verifies the Music channel. Earlier builds showed “Check your private Music session file and permissions” for several failures. Clearing the playlist cache or repeating Google consent cannot resolve them.
+
+- **Music session file missing** — The Linux example assumes ytm-player already has a session at its standard location. `--music-home` needs an existing [ytmusicapi browser session](authentication.md#personalized-music-home). vibes does not create one. Omit the option if you have no session.
+- **Cannot open Music session safely** — Check that you own the file and its containing directory, only you can access the file, and others cannot write to the directory. Use a regular file without links or parent traversal.
+- **Exceeds 16 KiB**, **Google client JSON supplied** or **needs a ytmusicapi browser session JSON** — Check the file type. A Google app registration or remembered login cannot serve as a Music browser session. Keep all files and their contents private.
+- **Music channel mismatch or expired session** — The helper could not verify the same active channel in both sessions. Use public Browse if unsure.
+
+With **For You** enabled, manual Browse lookups use the Music session. Check the bottom line for **Music channel verified** after refreshing a group or mix. Charts and Discovery can still show regional trends. For a stronger comparison, open a recognizable personal mix in For You and compare it with official Music on the same channel.
 
 ### Signed-in music
 

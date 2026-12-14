@@ -13,7 +13,7 @@ expression: "screen(&a, false)"
  │     03  South of Dawn        North Ferry        05:03  │  ───────────────────────────────────  │
  │  ⏵  04  Window Seat          North Ferry        04:18  │                                       │
  │     05  Railway Glass        North Ferry        02:28  │  00:32  A town slips by              ││
- │   × 06  Signal Lights        North Ferry        03:46  >  01:04  Green lights on the river    ┃│
+ >   × 06  Signal Lights        North Ferry        03:46  >  01:04  Green lights on the river    ┃│
  │   × 07  Twin Rivers          North Ferry        04:01  │  01:11  Hands on the rail            ┃│
  │     08  Semaphore            North Ferry        03:18  │                                      ┃│
  │     09  The Last Bridge      North Ferry        05:22  │  01:17  Count every window           ┃│
@@ -27,7 +27,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━•──────────────────────────────────────────────────── −03:00   │
  │                                                                                                │
- │   <     ⏸     >                  Window Seat  ·  North Ferry                 ▮▮▮▮▮▮▮▮▮▮  64%   │
+ │   <     ⏸     >                  Window Seat  ·  North Ferry                 ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ↵ open   ⌃A append   / filter   Alt+A add   B browse   ⇧L lyrics     ? help   ⌃C quit
+  WASD nav   ␣ Play/Pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   ? help   ⌃C quit

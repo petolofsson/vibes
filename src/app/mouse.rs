@@ -4,7 +4,7 @@ use crate::{
     actions::Action::{self, *},
     navigation::Pane,
 };
-use crossterm::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
 /// Pointer feedback is visual only, independent of keyboard focus and selection.
@@ -53,6 +53,9 @@ pub enum MouseEffect {
 pub(crate) enum Target {
     Row(Pane, usize),
     Button(Action),
+    ParentList,
+    PinBrowse,
+    PinInfo,
     Info(Pane, Action),
     Reply,
     Submit,
@@ -108,6 +111,7 @@ pub(super) struct Pointer {
     feedback: Feedback<(Rect, Target)>,
     click: Option<(Pane, usize, u64)>,
     scrub: Option<Scrub>,
+    volume_wheel: Option<(u64, bool)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -236,7 +240,18 @@ impl App {
             ScrollUp | ScrollDown => {
                 let up = event.kind == ScrollUp;
                 match target {
-                    Target::Volume => self.action(if up { Louder } else { Quieter }),
+                    Target::Volume => {
+                        // Some terminals send several scroll reports for a single notch.
+                        // Measure from the last accepted step so a long spin keeps moving.
+                        const BURST_MS: u64 = 20;
+                        if self.pointer.volume_wheel.is_some_and(|(last, direction)| {
+                            direction == up && ms >= last && ms - last < BURST_MS
+                        }) {
+                            return false;
+                        }
+                        self.pointer.volume_wheel = Some((ms, up));
+                        self.action(if up { Louder } else { Quieter });
+                    }
                     Target::Thread | Target::Parent(_) | Target::Reply => {
                         self.point_at(Pane::Comments);
                         self.action(if up { Up } else { Down });
@@ -258,12 +273,7 @@ impl App {
                         self.action(if up { Up } else { Down });
                     }
                     Target::Choice(_) | Target::Scroll | Target::Scrollbar(None, _) => {
-                        let (key, action) = if up {
-                            (KeyCode::Up, Up)
-                        } else {
-                            (KeyCode::Down, Down)
-                        };
-                        self.modal(key.into(), Some(action));
+                        self.modal(Some(if up { Up } else { Down }), None);
                     }
                     _ => return false,
                 }
@@ -280,6 +290,26 @@ impl App {
         self.retry = None;
         match target {
             Target::Button(action) => self.action(action),
+            Target::ParentList => self.return_to_parent(),
+            Target::PinBrowse => {
+                self.pins.browse = !(self.pins.browse && self.browse_visible());
+                if !self.pins.browse && self.owner == Some(Pane::Browse) {
+                    self.owner = None;
+                }
+                if !self.pins.browse && self.focus == Pane::Browse {
+                    self.point_at(Pane::List);
+                } else if self.pins.browse && !self.sidebar_fits() {
+                    self.point_at(Pane::Browse);
+                }
+            }
+            Target::PinInfo => {
+                self.pins.info = !(self.pins.info && self.visible_context().is_some());
+                if !self.pins.info && self.focus == self.context {
+                    self.point_at(Pane::List);
+                } else if self.pins.info && !self.split() {
+                    self.point_at(self.context);
+                }
+            }
             Target::Thread => return false,
             Target::Parent(index) => {
                 self.point_at(Pane::Comments);
@@ -295,7 +325,7 @@ impl App {
             Target::Submit => {
                 if let Some(Layer::Edit(super::Editor::Comment(_), _, n)) = &mut self.layer {
                     *n = 1;
-                    self.modal(KeyCode::Enter.into(), Some(Open));
+                    self.modal(Some(Open), None);
                 }
             }
             Target::Info(pane, action) => {
@@ -323,7 +353,7 @@ impl App {
                 self.point_at(Pane::Lyrics);
                 self.open_lyric_file();
             }
-            Target::Close => self.modal(KeyCode::Esc.into(), Some(Cancel)),
+            Target::Close => self.modal(Some(Cancel), None),
             Target::Scroll | Target::Volume => return false,
             Target::Scrollbar(None, i) => {
                 if let Some(
@@ -383,7 +413,7 @@ impl App {
                     Some(Layer::Preview(p)) => p.choice = i,
                     _ => return false,
                 }
-                self.modal(KeyCode::Enter.into(), Some(Open));
+                self.modal(Some(Open), None);
             }
         }
         true

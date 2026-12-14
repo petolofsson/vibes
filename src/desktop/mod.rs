@@ -49,8 +49,8 @@ pub fn media(p: &mut Player, key: MediaKeyCode) {
         }
         FastForward => p.seek_to(p.seconds.saturating_add(10)),
         Rewind => p.seek_to(p.seconds.saturating_sub(10)),
-        LowerVolume => p.adjust_volume(-5),
-        RaiseVolume => p.adjust_volume(5),
+        LowerVolume => p.adjust_volume(-1),
+        RaiseVolume => p.adjust_volume(1),
         MuteVolume => p.muted = !p.muted,
         _ => (),
     }

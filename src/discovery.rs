@@ -9,7 +9,7 @@ use std::{collections::VecDeque, sync::Arc};
 pub(crate) struct Mixes(VecDeque<(u16, bool, Arc<[Item]>)>);
 
 impl Mixes {
-    // The catalog is immutable for a given player. History shares the same rows.
+    // The catalog is immutable for a given player. Parent views share the same rows.
     pub fn get(&mut self, seed: u16, station: bool, names: Option<&[String]>) -> Arc<[Item]> {
         if let Some(index) = self
             .0

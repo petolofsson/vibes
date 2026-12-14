@@ -107,7 +107,7 @@ impl Access {
             "Your library",
             "Highlighting owned playlists preloads up to 50 songs.",
             if self.cache {
-                "Cache playlists 7 days, Browse 24h. Filters stay local."
+                "Playlists 7 days, public Browse 24h. Filters stay local."
             } else {
                 "Cache off. Metadata and filters stay in this session."
             },
@@ -520,7 +520,7 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                     "Existing cached playlists are skipped."
                 },
                 if access.cache {
-                    "Playlist cache lasts 7 days. Browse sections last 24h."
+                    "Cache lasts 7 days for playlists, 24h for public Browse."
                 } else {
                     "Playlist metadata stays in memory this session."
                 },
@@ -551,14 +551,14 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 "",
                 "Unofficial ytmusicapi sends searches and song IDs to YouTube",
                 "Music for search, Top Picks, radio, lyrics and Related.",
-                "Discovery reads public releases and trends.",
+                "Discovery reads releases and trends.",
                 if config.ui.album_radio {
                     "Radio sends up to 5 recent song IDs to continue the queue."
                 } else {
                     "Automatic radio is off."
                 },
                 "Set ui.album_radio = false to stop at the end of the queue.",
-                "Helpers get no account tokens, cookies or playlists.",
+                "Signed-in Browse asks separately. Audio stays anonymous.",
                 "Use standard vibes login for the browser player.",
             ],
         ),

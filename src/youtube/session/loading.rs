@@ -10,7 +10,7 @@ use crate::youtube::{
         Query,
         browse::{self, Card, Feed, Target},
     },
-    library::Library,
+    library::{BrowseSource, Library},
 };
 use futures_util::future::LocalBoxFuture;
 use std::collections::{HashMap, HashSet};
@@ -18,6 +18,8 @@ use vibes::app::{
     App,
     music::{CatalogQuery, MusicRequest},
 };
+
+const VERIFIED: &str = "Signed-in Browse · Music channel verified";
 
 pub(super) const FULL: &str = "Session library full. Close and sign in again";
 
@@ -98,9 +100,22 @@ impl Loading {
         request: MusicRequest,
         library: &mut Library,
     ) -> Result<(), Error> {
-        let work: LocalBoxFuture<'static, ResultPage> = match request {
-            MusicRequest::Sections { group, refresh } => {
-                if !refresh
+        let sections = |group| -> LocalBoxFuture<'static, ResultPage> {
+            let account = library.browse_session.clone();
+            Box::pin(async move {
+                ResultPage::Sections(group, browse::sections(group, account.as_ref()).await)
+            })
+        };
+        let folder = |title, target: Target| -> LocalBoxFuture<'static, ResultPage> {
+            let account = library.browse_session.clone();
+            Box::pin(async move {
+                let result = target.fetch(account.as_ref()).await;
+                ResultPage::Folder(target, title, result)
+            })
+        };
+        let work = match request {
+            MusicRequest::Sections { group } => {
+                if library.browse_session.is_none()
                     && !library.feeds.contains_key(&group)
                     && let Some(body) = library.cache.as_ref().and_then(|cache| cache.menu(group))
                     && let Ok(shelves) = browse::parse(body.as_bytes())
@@ -108,11 +123,11 @@ impl Loading {
                 {
                     library.feeds.insert(group, shelves);
                 }
-                if !refresh && let Some(shelves) = library.feeds.get(&group) {
+                if let Some(shelves) = library.feeds.get(&group) {
                     app.show_sections(group, shelves.iter().map(|s| s.title.clone()).collect());
                     return Ok(());
                 }
-                Box::pin(async move { ResultPage::Sections(group, browse::sections(group).await) })
+                sections(group)
             }
             MusicRequest::Shelf { group, index } => {
                 if let Some(page) = library.shelf(group, index) {
@@ -128,10 +143,14 @@ impl Loading {
                     app.show_music(page);
                     return Ok(());
                 }
-                Box::pin(async move {
-                    let result = target.fetch().await;
-                    ResultPage::Folder(target, title, result)
-                })
+                folder(title, target)
+            }
+            MusicRequest::RefreshBrowse { page } => {
+                let (title, source) = library.browse_source(page).ok_or(Error::Response)?;
+                match source {
+                    BrowseSource::Folder(target) => folder(title, target),
+                    BrowseSource::Shelf { group, .. } => sections(group),
+                }
             }
             _ => return Err(Error::Response),
         };
@@ -151,6 +170,7 @@ impl Loading {
         request: MusicRequest,
         key: CatalogQuery,
         query: Query,
+        account: Option<browse::BrowseSession>,
     ) {
         app.layer = None;
         app.set_music_loading(Some(query.action.label()));
@@ -159,7 +179,7 @@ impl Loading {
             generation: app.nav.generation,
             selection: app.highlighted_playlist(),
             work: Box::pin(async move {
-                let rows = query.fetch().await;
+                let rows = query.fetch(account.as_ref()).await;
                 ResultPage::Catalog(key, query, rows)
             }),
         });
@@ -269,18 +289,60 @@ impl Loading {
         app: &mut App,
         library: &mut Library,
     ) -> Result<(), Error> {
-        self.open = None;
+        let refresh = match self.open.take().map(|open| open.request) {
+            Some(MusicRequest::RefreshBrowse { page }) => Some(page),
+            _ => None,
+        };
         app.set_music_loading(None);
         match result {
             ResultPage::Sections(group, result) => match result {
                 Ok(feed) if feed.shelves.is_empty() => {
                     app.notice = "No music sections available. Try again later".into()
                 }
-                Ok(Feed { shelves, body }) => {
-                    if let Some(cache) = &mut library.cache {
-                        cache.record_menu(group, body);
+                Ok(Feed {
+                    mut shelves,
+                    public_body,
+                }) => {
+                    let fresh = if let Some(page) = refresh {
+                        let (title, source) = library.browse_source(page).ok_or(Error::Response)?;
+                        let BrowseSource::Shelf { occurrence, .. } = source else {
+                            return Err(Error::Response);
+                        };
+                        // The provider can reorder sections and repeat titles.
+                        let Some((index, shelf)) = shelves
+                            .iter_mut()
+                            .enumerate()
+                            .filter(|(_, shelf)| shelf.title == title)
+                            .nth(occurrence)
+                        else {
+                            app.notice = "Section missing from update. Kept previous list".into();
+                            return Ok(());
+                        };
+                        let Some(page) =
+                            library.store_browse(title, std::mem::take(&mut shelf.cards), source)
+                        else {
+                            app.notice = FULL.into();
+                            return Ok(());
+                        };
+                        shelf.page = Some(page.clone());
+                        Some((index, page))
+                    } else {
+                        None
+                    };
+                    if let Some(body) = public_body {
+                        if let Some(cache) = &mut library.cache {
+                            cache.record_menu(group, body);
+                        }
+                    } else {
+                        app.notice = VERIFIED.into();
                     }
-                    app.show_sections(group, shelves.iter().map(|s| s.title.clone()).collect());
+                    let titles = shelves.iter().map(|s| s.title.clone()).collect();
+                    if let Some((index, page)) = fresh {
+                        app.refresh_sections(group, titles, index);
+                        app.replace_music(page);
+                    } else {
+                        app.show_sections(group, titles);
+                    }
                     library.feeds.insert(group, shelves);
                 }
                 Err(message) => app.notice = message.into(),
@@ -290,8 +352,18 @@ impl Loading {
                     app.notice = "No audio tracks available here".into()
                 }
                 Ok(cards) => {
-                    if let Some(page) = library.store_browse(title, cards, Some(target)) {
-                        app.show_music(page);
+                    let personal = target.is_personal();
+                    if let Some(page) =
+                        library.store_browse(title, cards, BrowseSource::Folder(target))
+                    {
+                        if refresh.is_some() {
+                            app.replace_music(page);
+                        } else {
+                            app.show_music(page);
+                        }
+                        if personal {
+                            app.notice = VERIFIED.into();
+                        }
                     } else {
                         app.notice = FULL.into();
                     }
@@ -306,6 +378,9 @@ impl Loading {
                     if let Some(page) = library.store_catalog(key, rows, query.action, query.title)
                     {
                         app.show_music(page);
+                        if library.browse_session.is_some() {
+                            app.notice = VERIFIED.into();
+                        }
                     } else {
                         app.notice = FULL.into();
                     }
@@ -399,44 +474,31 @@ mod tests {
             {"title":"First","id":"aZ03x-_9876","artist":"Example","album":"New"}]}]"#;
         let feed = Feed {
             shelves: browse::parse(body.as_bytes()).unwrap(),
-            body: body.into(),
+            public_body: Some(body.into()),
         };
         loading
             .complete(ResultPage::Sections(0, Ok(feed)), &mut app, &mut library)
             .unwrap();
         loading
-            .browse(
-                &mut app,
-                MusicRequest::Sections {
-                    group: 0,
-                    refresh: false,
-                },
-                &mut library,
-            )
+            .browse(&mut app, MusicRequest::Sections { group: 0 }, &mut library)
             .unwrap();
         assert!(!loading.opening());
         loading
             .browse(
                 &mut app,
-                MusicRequest::Sections {
-                    group: 0,
-                    refresh: true,
-                },
+                MusicRequest::Shelf { group: 0, index: 0 },
                 &mut library,
             )
+            .unwrap();
+        let page = app.music_page().unwrap().key.unwrap();
+        loading
+            .browse(&mut app, MusicRequest::RefreshBrowse { page }, &mut library)
             .unwrap();
         assert!(loading.opening());
         loading
             .complete(
                 ResultPage::Sections(0, Err("offline")),
                 &mut app,
-                &mut library,
-            )
-            .unwrap();
-        loading
-            .browse(
-                &mut app,
-                MusicRequest::Shelf { group: 0, index: 0 },
                 &mut library,
             )
             .unwrap();
@@ -463,10 +525,99 @@ mod tests {
             )
             .unwrap();
         assert!(!app.browse_request_current(&request));
-        assert!(library.cached_folder(&target).is_some());
+        let page = library.cached_folder(&target).unwrap().key.unwrap();
+        let depth = app.nav.parents.len();
+        loading
+            .browse(&mut app, MusicRequest::RefreshBrowse { page }, &mut library)
+            .unwrap();
+        assert!(loading.opening());
+        let updated = browse::parse(body.replace("First", "Second").as_bytes()).unwrap()[0]
+            .cards
+            .pop()
+            .unwrap();
+        loading
+            .complete(
+                ResultPage::Folder(target.clone(), "New".into(), Ok(vec![updated])),
+                &mut app,
+                &mut library,
+            )
+            .unwrap();
+        assert_eq!(app.nav.parents.len(), depth);
+        assert_eq!(app.music_page().unwrap().rows[0].title, "Second");
+        assert_eq!(
+            library.cached_folder(&target).unwrap().key,
+            app.music_page().unwrap().key
+        );
         assert!(app.player.queue().is_empty());
         app.show_music(library.shelf(0, 0).unwrap());
         app.play_music(id);
         assert_eq!(app.player.queue().len(), 1);
+    }
+
+    #[test]
+    fn refresh_follows_the_open_section_across_reordering_and_keeps_playback() {
+        let mut app = App::music(Default::default(), true);
+        app.resize(120, 35);
+        app.set_browse_groups(&browse::GROUPS);
+        let mut library = Library::default();
+        let mut loading = Loading::default();
+        let feed = |sections: &[(&str, &str)]| {
+            let body = sections
+                .iter()
+                .map(|(name, song)| {
+                    serde_json::json!({
+                        "title": name, "cards": [{"title": song, "id": "aZ03x-_9876", "artist": "Artist", "album": "Album"}]
+                    })
+                })
+                .collect::<Vec<_>>();
+            ResultPage::Sections(
+                0,
+                Feed::from_response(serde_json::to_vec(&body).unwrap(), false),
+            )
+        };
+        loading
+            .complete(
+                feed(&[("Today", "First"), ("Today", "Second")]),
+                &mut app,
+                &mut library,
+            )
+            .unwrap();
+        loading
+            .browse(
+                &mut app,
+                MusicRequest::Shelf { group: 0, index: 1 },
+                &mut library,
+            )
+            .unwrap();
+        let page = app.music_page().unwrap().key.unwrap();
+        let Item::Track(id) = app.music_page().unwrap().rows[0].item else {
+            panic!("song")
+        };
+        app.play_music(id);
+        let playing = app.player.intent();
+        let depth = app.nav.parents.len();
+        let refresh = MusicRequest::RefreshBrowse { page };
+        loading
+            .browse(&mut app, refresh.clone(), &mut library)
+            .unwrap();
+        loading
+            .complete(feed(&[("Today", "First")]), &mut app, &mut library)
+            .unwrap();
+        assert_eq!(app.music_page().unwrap().key, Some(page));
+        assert_eq!(library.shelf(0, 1).unwrap().key, Some(page));
+        assert!(app.notice.contains("Kept previous list"));
+        loading.browse(&mut app, refresh, &mut library).unwrap();
+        loading
+            .complete(
+                feed(&[("New", "Other"), ("Today", "First"), ("Today", "Updated")]),
+                &mut app,
+                &mut library,
+            )
+            .unwrap();
+        let fresh = app.music_page().unwrap();
+        assert_eq!(fresh.rows[0].title, "Updated");
+        assert_eq!(library.shelf(0, 2).unwrap().key, fresh.key);
+        assert_eq!(app.nav.parents.len(), depth);
+        assert_eq!(app.player.intent(), playing);
     }
 }

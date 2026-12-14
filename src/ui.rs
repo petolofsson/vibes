@@ -5,8 +5,11 @@ pub mod startup;
 mod context;
 mod controls;
 mod dialog;
+mod left_sidebar;
 mod list;
+mod playbar;
 mod surface;
+mod top_menu;
 use crate::{
     actions::Action::{self, *},
     app::{
@@ -192,7 +195,22 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
         s.tiny();
         return s.finish();
     }
-    s.header();
+    let help = matches!(app.layer, Some(Layer::Help(_)));
+    let info = app.visible_context();
+    let left = app.browse_visible();
+    let overlay = (left && !app.sidebar_fits()) || (info.is_some() && !app.split());
+    let start = if app.browse_inline() {
+        app.rail_width() + 2
+    } else {
+        1
+    };
+    let end = match info {
+        // Allow two cells of padding between the divider and Info's body.
+        Some(pane) if app.split() => app.info_body(pane).x - 3,
+        _ => w - 1,
+    };
+
+    s.top_menu(overlay);
     let bottom = app.frame_bottom(h);
     let outer_bottom = if app.expanded_playbar() {
         bottom
@@ -200,72 +218,32 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
         h - 2
     };
     s.frame(0, app.frame_top(), w, outer_bottom - app.frame_top() + 1);
-    // Keep Help clear of list fragments and conflicting pane shortcuts.
-    if let Some(layer @ Layer::Help(_)) = &app.layer {
-        s.footer();
-        s.dialog(layer);
-        return s.finish();
-    }
-    let mut x = 1;
-    let mut end = w - 1;
-    if app.sidebar_fits() && app.rail {
-        s.browse(x, app.rail_width());
-        x += app.rail_width() + 1;
-    }
-    let context = app.visible_context();
-    if app.split()
-        && let Some(pane) = context
-    {
-        // Keep the full Info tab strip and two cells of padding on either side.
-        end = app.info_body(pane).x - 3;
-        s.context(pane);
-    }
-    if app.focus == Pane::Browse && (!app.sidebar_fits() || !app.rail) {
-        s.browse(x, end - x)
-    } else if !app.split()
-        && let Some(pane) = context
-    {
-        s.context(pane)
-    } else {
-        s.list(x, end - x)
-    }
-    s.footer();
-    if x > 1 {
-        s.border(x - 1);
-    }
-    let middle = app.frame_top() + (bottom - app.frame_top()) / 2;
-    if app.music_page().is_some() && app.supported(Browse) {
-        let open = if app.sidebar_fits() {
-            app.rail
-        } else {
-            app.focus == Pane::Browse
-        };
-        s.button(
-            x - 1,
-            middle,
-            if open { "<" } else { ">" },
-            Browse,
-            p.soft.bold(),
+    // Each region draws once. A sidebar that needs the list's space takes it
+    // over, so the covered rows never register mouse targets.
+    if left {
+        s.left_sidebar(
+            1,
+            if app.sidebar_fits() {
+                app.rail_width()
+            } else {
+                end - 1
+            },
         );
     }
-    if (app.split() || app.music_page().is_some()) && app.supported(Context) {
-        let collapsed = context.is_none();
-        if !collapsed && app.split() {
-            s.border(end);
-        }
-        // Keep the handle on the frame when the list takes over the freed columns.
-        s.button(
-            end,
-            middle,
-            if collapsed { "<" } else { ">" },
-            Context,
-            p.soft.bold(),
-        );
+    if !help && !overlay {
+        s.main_view(start, end - start);
+    }
+    if let Some(pane) = info {
+        s.right_sidebar(pane);
+    }
+    s.playbar();
+    if !help {
+        s.dividers(start - 1, end, bottom);
     }
     if let Some(layer) = &app.layer {
         if let Layer::Edit(Editor::Comment(track), text, selected) = layer
             && app.public_comments()
-            && app.visible_context() == Some(Pane::Comments)
+            && info == Some(Pane::Comments)
         {
             s.public_editor(*track, text, *selected != 0);
         } else {
@@ -455,6 +433,40 @@ impl Screen<'_> {
             }
         }
     }
+    fn dividers(&mut self, left: u16, right: u16, bottom: u16) {
+        let a = self.app;
+        let middle = a.frame_top() + (bottom - a.frame_top()) / 2;
+        // A temporary visit keeps the inward arrow until the user pins it.
+        for (x, pinned, open, close, target) in [
+            (
+                left,
+                a.browse_visible() && a.pins.browse,
+                ">",
+                "<",
+                Target::PinBrowse,
+            ),
+            (
+                right,
+                a.visible_context().is_some() && a.pins.info,
+                "<",
+                ">",
+                Target::PinInfo,
+            ),
+        ] {
+            if x > 0 && x < self.area.width - 1 {
+                self.border(x);
+            }
+            self.put(
+                x,
+                middle,
+                1,
+                if pinned { close } else { open },
+                self.p.soft.bold(),
+            );
+            self.hit(x, middle, 1, target);
+        }
+    }
+
     fn border(&mut self, x: u16) {
         self.put(
             x,
@@ -481,7 +493,7 @@ impl Screen<'_> {
                 self.keycap(Cancel)
             )
         } else if editing {
-            "i Esc cancel".to_owned()
+            format!("{} cancel", self.keycap(Cancel))
         } else {
             format!("{} Quit   {} Back", self.keycap(Quit), self.keycap(Cancel))
         };
@@ -507,226 +519,6 @@ impl Screen<'_> {
             self.p.text,
         );
         self.put(0, 3, self.area.width, "Enlarge to continue", self.p.soft);
-    }
-    fn header(&mut self) {
-        let a = self.app;
-        let p = self.p;
-        self.put(1, 0, 5, "vibes", p.text.bold());
-        let (demo, ink) = if a.player.status == Status::Demo {
-            if self.area.width < 64 {
-                ("DEMO", p.soft)
-            } else {
-                ("OFFLINE DEMO", p.soft)
-            }
-        } else if a.music_page().is_some() {
-            ("YOUTUBE", p.pause.bold())
-        } else if a.is_local() {
-            if a.player.silent {
-                ("MPV SILENT", p.soft)
-            } else {
-                ("LOCAL MPV", p.soft)
-            }
-        } else if a.player.silent {
-            ("FIXTURE NULL", p.soft)
-        } else {
-            ("MPV FIXTURE", p.soft)
-        };
-        let right = self.area.width - demo.len() as u16 - 1;
-        self.put(right, 0, 12, demo, ink);
-        let mut stop = right - 2;
-        let active_ink = if p.brand == p.text { p.focus } else { p.brand };
-        let music = a.music_page().is_some();
-        let search = if self.area.width < 45 {
-            "Search"
-        } else {
-            "Search songs"
-        };
-        let links: &[_] = if music {
-            &[
-                (search, MusicSearch, false),
-                ("Playlists", Playlists, false),
-            ]
-        } else {
-            &[
-                ("Info", Context, a.visible_context().is_some()),
-                ("Browse", Browse, a.focus == Pane::Browse),
-                ("Playlists", Playlists, false),
-            ]
-        };
-        for &(label, action, active) in links {
-            if !music && action == Playlists && a.at_playlists() {
-                continue;
-            }
-            if !a.supported(action) || stop < label.len() as u16 + 9 {
-                continue;
-            }
-            stop -= label.len() as u16;
-            self.button(
-                stop,
-                0,
-                label,
-                action,
-                if active { active_ink } else { p.text },
-            );
-            stop -= 2;
-        }
-        let mut x = 8;
-        let overlay = (a.focus == Pane::Browse && !a.sidebar_fits())
-            || (!a.split()
-                && matches!(
-                    a.focus,
-                    Pane::Queue | Pane::Lyrics | Pane::Comments | Pane::Related
-                ));
-        if overlay && stop >= x + 7 {
-            self.button(x, 0, self.glyph("< Back", "‹ Back"), Cancel, p.focus);
-            x += 8;
-        } else if let Some(parent) = a.nav.back.last() {
-            if stop >= x + 2 {
-                self.button(x, 0, self.glyph("< ", "‹ "), Back, p.focus);
-                x += 2;
-            }
-            if a.width >= 80 {
-                let crumb = format!("{} / ", parent.route.title());
-                let width = crumb.width() as u16;
-                if width <= stop.saturating_sub(x) / 2 {
-                    self.put(x, 0, width, crumb, p.soft);
-                    x += width;
-                }
-            }
-        }
-        let available = stop.saturating_sub(x);
-        let title = a.view().route.title();
-        if title.width() <= available as usize {
-            self.put(x, 0, available, title, p.text.bold());
-        }
-    }
-    fn heading(&mut self, x: u16, label: &str, pane: Pane) {
-        let focused = self.app.focus == pane;
-        let text = if focused {
-            format!(" {} {label} ", self.cursor())
-        } else {
-            format!(" {label} ")
-        };
-        self.put(
-            x,
-            self.app.frame_top(),
-            14,
-            text,
-            if focused {
-                self.p.label
-            } else {
-                self.p.soft.bold()
-            },
-        );
-    }
-    fn music_browse(&mut self, x: u16, w: u16, top: u16, bottom: u16) {
-        use crate::app::browse::Entry;
-        let a = self.app;
-        let height = usize::from(bottom - top);
-        let count = a.browse_len();
-        let offset = a
-            .browse
-            .saturating_sub(height / 2)
-            .min(count.saturating_sub(height));
-        let width = w - u16::from(count > height);
-        let mut y = top;
-        for i in offset..(offset + height).min(count) {
-            let Some(entry) = a.browse_entry(i) else {
-                break;
-            };
-            if matches!(entry, Entry::Command(Recommendations)) && i > 0 && height >= count + 2 {
-                self.line(x + 1, y, w - 2);
-                y += 2;
-            }
-            self.hit(x, y, width, Target::Row(Pane::Browse, i));
-            let selected = i == a.browse && a.focus == Pane::Browse;
-            if selected {
-                self.fill(x, y, width, 1, self.p.select);
-                self.row_cursor(x, y);
-            }
-            let mut ink = if selected { self.p.select } else { self.p.text };
-            let indent = match entry {
-                Entry::Group(group) => {
-                    let marker = if a.expanded_group() == Some(group) {
-                        self.glyph("v", "▾")
-                    } else {
-                        self.glyph(">", "▸")
-                    };
-                    self.put(
-                        x + 1,
-                        y,
-                        1,
-                        marker,
-                        if selected { ink } else { self.p.soft },
-                    );
-                    ink = ink.bold();
-                    3
-                }
-                Entry::Section(..) => 4,
-                Entry::Reload(_) => {
-                    if !selected {
-                        ink = self.p.focus;
-                    }
-                    4
-                }
-                Entry::Command(_) => 2,
-            };
-            self.clipped(x + indent, y, width - indent, &a.browse_title(i), ink);
-            y += 1;
-        }
-        self.scrollbar(x + w - 1, top, height, offset, count, Some(Pane::Browse));
-    }
-
-    fn browse(&mut self, x: u16, w: u16) {
-        let a = self.app;
-        let top = a.frame_top() + 1;
-        let bottom = a.frame_bottom(self.area.height);
-        self.sidebar_surface(x, w, Pane::Browse);
-        if a.music_page().is_some() {
-            self.music_browse(x, w, top + 1, bottom);
-            return;
-        }
-        if a.wide() {
-            self.line(x + 1, top + 7, w - 2);
-            self.put(x + 2, top + 8, 12, "SAVED", self.p.soft.bold())
-        }
-        let sidebar = a.sidebar();
-        let offset = (a.browse + 1).saturating_sub((bottom - top - 1) as usize);
-        for (i, _) in sidebar.iter().enumerate().skip(offset) {
-            let y = top
-                + if a.wide() {
-                    [2, 3, 4, 10, 11, 12, 16, 18, 19, 20][i]
-                } else {
-                    1 + (i - offset) as u16
-                };
-            if y >= bottom {
-                break;
-            }
-            self.hit(x, y, w, Target::Row(Pane::Browse, i));
-            let sel = i == a.browse;
-            let focused = sel && a.focus == Pane::Browse;
-            if focused {
-                self.fill(x, y, w, 1, self.p.select);
-                self.row_cursor(x, y);
-            } else if sel {
-                self.put(x, y, 1, self.glyph("*", "·"), self.p.marked);
-            }
-            let title = a.browse_title(i);
-            let indent = if title.width() as u16 > w - 2 { 1 } else { 2 };
-            self.put(
-                x + indent,
-                y,
-                w - indent,
-                title,
-                if focused {
-                    self.p.select
-                } else if sel {
-                    self.p.text.bold()
-                } else {
-                    self.p.text
-                },
-            );
-        }
     }
 }
 

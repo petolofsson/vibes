@@ -16,7 +16,7 @@ use crate::{
     config::{Config, Theme},
     discovery::Mixes,
     lyrics::Sheet,
-    navigation::{History, Pane, Route, View},
+    navigation::{Navigation, Pane, Route, View},
     playback::Player,
     provider::{Item, PLAYLISTS, WINDOW},
 };
@@ -96,40 +96,22 @@ impl Prefix {
     }
 }
 
-const BROWSE: [Action; 10] = [
-    Home,
-    Library,
-    Playlists,
-    Open,
-    Open,
-    Open,
-    Queue,
-    Recommendations,
-    Radio,
-    Discovery,
-];
-const FILES: [Action; 9] = [
-    Home,
-    Recommendations,
-    Playlists,
-    Open,
-    Open,
-    Open,
-    Queue,
-    Radio,
-    Discovery,
-];
+/// Only arrow clicks change these preferences. Focus can temporarily reveal a pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SidebarPins {
+    pub browse: bool,
+    pub info: bool,
+}
 
 #[derive(Debug)]
 pub struct App {
     pub config: Config,
     pub player: Player,
-    pub nav: History,
+    pub nav: Navigation,
     pub focus: Pane,
-    pub context: Pane,
-    collapsed_pane: Pane,
-    owner: Option<(Pane, Pane)>,
-    pub rail: bool,
+    context: Pane,
+    owner: Option<Pane>,
+    pub pins: SidebarPins,
     pub(crate) browse: usize,
     pub queue_cursor: usize,
     queue_filter: Option<dialogs::QueueFilter>,
@@ -163,12 +145,14 @@ impl Default for App {
         Self {
             config: Config::default(),
             player: Player::default(),
-            nav: History::default(),
+            nav: Navigation::default(),
             focus: Pane::List,
             context: Pane::Lyrics,
-            collapsed_pane: Pane::Lyrics,
             owner: None,
-            rail: true,
+            pins: SidebarPins {
+                browse: true,
+                info: true,
+            },
             browse: 0,
             queue_cursor: 0,
             queue_filter: None,
@@ -212,9 +196,9 @@ impl App {
         } else {
             let start = crate::navigation::LOCAL_START;
             let ids = (start..start + names.len() as u16).collect();
-            app.nav.back.clear();
+            app.nav.parents.clear();
             app.nav.view = View::new(Route::Local(names.into()));
-            app.rail = false;
+            app.pins.browse = false;
             app.lyrics = None;
             app.context = Pane::Queue;
             ids
@@ -248,8 +232,34 @@ impl App {
             }
         })
     }
-    pub(crate) fn sidebar(&self) -> &'static [Action] {
-        if self.is_local() { &FILES } else { &BROWSE }
+    pub(crate) fn help_label(&self, action: Action) -> &'static str {
+        match action {
+            Home if self.is_local() => "Show local files",
+            Home => "Go to Home",
+            Library => "Open Library",
+            Playlists => "Open Playlists",
+            Lyrics => "Focus Lyrics or return",
+            Related => "Focus Related or return",
+            Comments => "Focus Comments or return",
+            Recommendations => "Open Top Picks",
+            Radio => "Open Radio",
+            Discovery => "Open Discovery",
+            Help => "Show or hide Help",
+            AddToPlaylist if self.is_local() => "Add to session playlist",
+            AddToPlaylist if self.music.is_none() => "Add to demo playlist",
+            Pause
+                if self.music.is_some()
+                    && !self.external_music()
+                    && self.player.queue().is_empty() =>
+            {
+                "Play selected song"
+            }
+            PlayNext if self.focus == Pane::Queue => "Move to play next",
+            Append if self.focus == Pane::Related && self.queued_related().is_some() => {
+                "Find song in queue"
+            }
+            _ => self.label(action),
+        }
     }
 
     /// One Help row per destination, including every configured alias.
@@ -389,14 +399,12 @@ impl App {
             Remove | MoveUp | MoveDown => {
                 self.focus == Pane::Queue && !self.player.queue().is_empty()
             }
-            Forward => !self.nav.forward.is_empty(),
-            Back => !self.nav.back.is_empty(),
             Sort => self.focus == Pane::List,
             Artist => {
                 self.focus == Pane::List && self.view().selected().and_then(Item::artist).is_some()
             }
             Follow => self.lyric.is_some(),
-            Open | Cancel | Up | Down | PageDown | PageUp | First | Last => false,
+            Open | Cancel | Erase | Up | Down | PageDown | PageUp | First | Last => false,
             _ => true,
         }
     }
@@ -507,11 +515,12 @@ impl App {
         }
     }
 
-    fn info_tab(&self) -> Pane {
-        if self.context == Pane::List {
-            self.collapsed_pane
-        } else {
-            self.context
+    fn return_to_parent(&mut self) {
+        if self.nav.pop() {
+            self.owner = None;
+            self.focus = Pane::List;
+            self.nav.view.ensure_visible(self.page());
+            self.sync_sidebar();
         }
     }
 
@@ -524,9 +533,7 @@ impl App {
         }
         if matches!(
             a,
-            Back | Forward
-                | Home
-                | Recommendations
+            Home | Recommendations
                 | Radio
                 | Discovery
                 | Library
@@ -545,54 +552,25 @@ impl App {
                     self.layer = Some(Layer::ConfirmQuit(self.layer.take().map(Box::new)));
                 }
             }
-            Cancel | Back if self.focus == Pane::Comments && self.conversation.open => {
+            Cancel if self.focus == Pane::Comments && self.conversation.open => {
                 self.conversation = Default::default();
             }
             Cancel => {
                 if self.focus != Pane::List {
                     self.dismiss_context()
                 } else if self.nav.view.range.take().is_none() {
-                    self.nav.view.marks.clear()
-                }
-            }
-            Open => self.open(),
-            Focus | PrevFocus => self.cycle(a == PrevFocus),
-            Browse => {
-                if self.sidebar_fits() {
-                    self.rail = !self.rail;
-                    self.focus = Pane::List;
-                } else {
-                    self.focus = if self.focus == Pane::Browse {
-                        Pane::List
+                    if self.nav.view.marks.is_empty() {
+                        self.return_to_parent();
                     } else {
-                        Pane::Browse
+                        self.nav.view.marks.clear()
                     }
                 }
             }
-            Context => {
-                if let Some(pane) = self.visible_context() {
-                    self.collapsed_pane = pane;
-                    self.context = Pane::List;
-                    self.focus = Pane::List;
-                } else {
-                    self.context = self.info_tab();
-                    self.focus = if self.split() {
-                        Pane::List
-                    } else {
-                        self.context
-                    };
-                    self.refresh_side();
-                }
-            }
-            Back | Forward => {
-                if self.nav.travel(a == Forward) {
-                    self.focus = Pane::List;
-                    self.nav.view.ensure_visible(self.page());
-                    self.sync_sidebar();
-                } else {
-                    self.notice = "No more history".into()
-                }
-            }
+            Erase => {}
+            Open => self.open(),
+            Focus | PrevFocus => self.cycle(a == PrevFocus),
+            Browse => self.toggle_focus(Pane::Browse),
+            Context => self.toggle_focus(self.context),
             Home => self.push(Route::Home),
             MusicSearch | Refresh | RevokeAccess => {
                 unreachable!("catalog actions require the signed-in session")
@@ -632,14 +610,14 @@ impl App {
                     _ => Pane::Queue,
                 };
                 if self.focus == pane && a != Jump {
-                    self.action(Context);
+                    self.dismiss_context();
                     return;
                 }
                 // Tabs share one return point. Never stack one Info tab over another.
                 if matches!(self.focus, Pane::List | Pane::Browse) {
-                    self.owner.get_or_insert((self.focus, self.context));
+                    self.owner = Some(self.focus);
                 }
-                let switching = self.info_tab() != pane;
+                let switching = self.context != pane;
                 if switching {
                     self.conversation = Default::default();
                     self.side_cursor = 0;
@@ -713,8 +691,8 @@ impl App {
                 self.player.skip(if a == Next { 1 } else { -1 });
                 self.lyric = None
             }
-            Louder => self.player.adjust_volume(5),
-            Quieter => self.player.adjust_volume(-5),
+            Louder => self.player.adjust_volume(1),
+            Quieter => self.player.adjust_volume(-1),
             Mute => self.player.muted = !self.player.muted,
             Seek | Rewind => {
                 let delta = if a == Seek { 5 } else { -5 };

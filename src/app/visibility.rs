@@ -5,19 +5,21 @@ use ratatui::layout::Margin;
 impl App {
     /// Help replaces the content area. Ordinary dialogs still expose the panes
     /// underneath, including Quit when it has temporarily displaced Help.
-    pub(crate) fn visible_context(&self) -> Option<Pane> {
+    pub fn visible_context(&self) -> Option<Pane> {
         if self.small() || matches!(self.layer, Some(Layer::Help(_))) {
             return None;
         }
-        let pane = if self.split() {
-            self.context
-        } else {
-            self.focus
-        };
-        match pane {
-            Pane::Lyrics | Pane::Comments | Pane::Related | Pane::Queue => Some(pane),
-            Pane::List | Pane::Browse => None,
-        }
+        (self.focus == self.context || self.split() && self.pins.info).then_some(self.context)
+    }
+
+    pub fn browse_visible(&self) -> bool {
+        !self.small()
+            && !matches!(self.layer, Some(Layer::Help(_)))
+            && (self.focus == Pane::Browse || self.sidebar_fits() && self.pins.browse)
+    }
+
+    pub(crate) fn browse_inline(&self) -> bool {
+        self.sidebar_fits() && self.browse_visible()
     }
 
     pub fn wide(&self) -> bool {
@@ -67,7 +69,7 @@ impl App {
         let width = if self.split() {
             (w / 3).clamp(super::info::INFO_WIDTH, 47)
         } else {
-            w.saturating_sub(if self.sidebar_fits() && self.rail {
+            w.saturating_sub(if self.browse_inline() {
                 self.rail_width() + 3
             } else {
                 2

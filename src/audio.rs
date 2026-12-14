@@ -292,7 +292,7 @@ impl Worker {
                     child
                 }
             };
-            timeout(deadline, child.load(media, position)).await??;
+            timeout(deadline, child.load(media, position, intent)).await??;
             // Keep the new item paused until the most recent request is known.
             let latest = *self.commands.borrow_and_update();
             if latest.generation != intent.generation || latest.seek != intent.seek {

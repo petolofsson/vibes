@@ -15,14 +15,33 @@ impl TrackId {
     }
 }
 
-/// The validated percent sent to the decoder.
+/// A position on the volume control. Zero is reserved for silence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume(u8);
 
 impl Volume {
+    pub const STEPS: u8 = 30;
+
+    #[must_use]
+    pub fn step(self) -> u8 {
+        self.0
+    }
+
+    /// Rounded slider position for display.
     #[must_use]
     pub fn percent(self) -> u8 {
-        self.0
+        let steps = u16::from(Self::STEPS);
+        ((u16::from(self.0) * 100 + steps / 2) / steps) as u8
+    }
+
+    /// Linear amplitude. The 30 audible positions span 29 equal dB intervals.
+    #[must_use]
+    pub fn gain(self) -> f64 {
+        if self.0 == 0 {
+            return 0.0;
+        }
+        let db = -60.0 * f64::from(Self::STEPS - self.0) / f64::from(Self::STEPS - 1);
+        10.0_f64.powf(db / 20.0)
     }
 }
 
@@ -152,11 +171,22 @@ impl Player {
     pub fn volume(&self) -> u8 {
         self.volume.percent()
     }
-    pub fn set_volume(&mut self, percent: u8) {
-        self.volume = Volume(percent.min(100));
+    #[must_use]
+    pub fn volume_step(&self) -> u8 {
+        self.volume.step()
     }
-    pub fn adjust_volume(&mut self, delta: i8) {
-        self.set_volume(self.volume.percent().saturating_add_signed(delta));
+    pub fn set_volume(&mut self, percent: u8) {
+        self.set_volume_fraction(f64::from(percent) / 100.0);
+    }
+    pub fn set_volume_fraction(&mut self, fraction: f64) {
+        self.volume = Volume((fraction.clamp(0.0, 1.0) * f64::from(Volume::STEPS)).round() as u8);
+    }
+    pub fn adjust_volume(&mut self, steps: i8) {
+        self.volume = Volume(
+            self.volume_step()
+                .saturating_add_signed(steps)
+                .min(Volume::STEPS),
+        );
     }
 
     pub fn local(tracks: &[u16], silent: bool) -> Self {
@@ -169,7 +199,7 @@ impl Player {
             current: 0,
             seconds: 0,
             paused: false,
-            volume: Volume(64),
+            volume: Volume(24), // Closest to the previous startup gain of 0.64³.
             muted: false,
             revision: 0,
             repeat: Repeat::Off,
@@ -221,7 +251,7 @@ impl Player {
             seconds: self.seconds,
             paused: self.paused,
             volume: self.volume,
-            muted: self.muted,
+            muted: self.muted || self.volume_step() == 0,
             stopped: self.stopped,
         }
     }

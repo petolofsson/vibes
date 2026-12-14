@@ -34,7 +34,7 @@ def journey(binary, env, socket, width, height):
         original = see("night   |", "gl", "/night", "Enter")
         assert "Night Lines" in original
         see("01 / 24", "Enter")
-        preview = see("APPEND TO QUEUE", "5sVsV", "C-a")
+        preview = see("APPEND TO QUEUE", "5sVsV", "C-q")
         assert "Signal Lights" in preview and "Twin Rivers" in preview
         see("Added 2", "s", "Enter")
         queue = see("5 tracks", "z")
@@ -48,23 +48,23 @@ def journey(binary, env, socket, width, height):
         see("07 / 24", "Escape")
         expected = original.replace("Queue (3)", "Queue (5)").replace("Queue     3", "Queue     5")
         for visit in range(2):
-            restored = see("night   |", "BSpace")
+            restored = see("night   |", "Escape")
             # Ignore progress, playback clock and transient notices.
             assert restored.splitlines()[:-5] == expected.splitlines()[:-5], (expected, restored)
             if visit == 0:
-                see("07 / 24", "M-Right")
+                see("01 / 24", "Enter")
 
         see("FILTER", "/draft")
         for w, h in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1), (width, height)]:
             tmux("resize-window", "-x", str(w), "-y", str(h))
-            see("i" if h == 1 else "draft", size=h)
+            see("E" if h == 1 else "draft", size=h)
         see("night   |", "Escape")
         see("QUIT VIBES?", "C-c")
         tmux("send-keys", "Enter")
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             if tmux("display-message", "-p", "#{pane_dead}:#{pane_dead_status}").strip() == "1:0":
-                print(f"{width}x{height} tmux journey, history, resizing and clean exit passed")
+                print(f"{width}x{height} tmux journey, parent list, resizing and clean exit passed")
                 return
             time.sleep(.025)
         raise AssertionError("player did not exit cleanly")

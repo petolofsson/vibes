@@ -4,8 +4,9 @@ Phase numbers indicate earliest meaningful execution. The first working release 
 
 ## Phase 6.1 verification
 
+- **Sidebar navigation** — At 120×35, hide both sidebars with the arrows. From the list, press `a`, `d`, `d`, `a`. Expect Browse, the list, Info and the list with each temporary pane closing on departure. Repeat and pin one side during the visit. Confirm it stays open as you leave. Resize down and back, then restart in the same mode with configuration enabled. Only the pinned side should stay visible beside the list. See the [focus fixtures](../tests/input.rs) and [demo relaunch check](../tools/check_input.py).
 - **T09** — [Synthetic startup tests](../src/youtube/session.rs) and [vault tests](../src/youtube/vault.rs) cover consent, renewal, expiry and failed validation. Run the [owner test](../handoff.md#run-the-test) twice with identical flags. Confirm the second launch reaches Playlists without a browser. Test replacement, concurrency, logout and revocation separately with disposable grants.
-- **T10** — Check progressive playlist loading, selection on Back, and Home, Explore and Charts. Compare reopening a cached section with its Refresh row. Use fixtures for account isolation and stale data. Keep live account identifiers out of results.
+- **T10** — Check progressive playlist loading, selection after Esc returns to the parent list, and Home, Explore and Charts. Compare reopening a cached section with clicking ↻ in its main view header. Check that `Alt+R` does the same thing and Esc still returns to the parent. Use fixtures for account isolation and stale data. Keep live account identifiers out of results.
 
 ## Phase 6 review
 
@@ -53,9 +54,9 @@ The [playback harness](../tools/check_playback.py) used generated recordings, th
 ## Phase 1 evidence · 2026-12-12
 
 - **T01–T04** — [Offline tests](../tests/offline.rs) cover fresh state, the journey below, refresh after resize, help, hints, remapping, collisions, clipboard controls, text entry, theme rollback, invalid files and tiny-screen protection. Reviewed all 13 [snapshots](../tests/snapshots) and the [wide](previews/input-120.png) and [compact](previews/input-80.png) color renders. [Terminal measurements](performance.md#results) saw no children at sampling points. Independent network tracing, native rendering and accessibility verification are still open.
-- **Input follow-up** — [Pointer and keymap tests](../tests/input.rs) repeat the filtered return at both sizes, including keyboard marks, append confirmation, dialog isolation, queue selection and context changes. Tests check playback buttons, double-click timing, shortcuts after remaps and ignored clicks on hints, marks, lyrics, progress and volume. Playlist tests cover cancellation, confirmation, duplicate prevention, hidden marks, history and reset on restart. [PTY tests](../tools/check_input.py) inject SGR reports and classic keys at both sizes, with and without `--no-mouse`. They check capture mode changes on reload, Ctrl+Q, termios and screen restoration. Actual mouse hardware, emulators, tmux and SSH remain untested.
+- **Input follow-up** — [Pointer and keymap tests](../tests/input.rs) repeat the filtered return at both sizes, including keyboard marks, append confirmation, dialog isolation, queue selection and context changes. Tests check playback buttons, double-click timing, shortcuts after remaps and ignored clicks on hints, marks, lyrics, progress and volume. Playlist tests cover cancellation, confirmation, duplicate prevention, hidden marks, history and reset on restart. [PTY tests](../tools/check_input.py) inject SGR reports and default keys at both sizes, with and without `--no-mouse`. They check capture mode changes on reload, Ctrl+Q, termios and screen restoration. Actual mouse hardware, emulators, tmux and SSH remain untested.
 - **Live shortcuts** — [CLI tests](../tests/cli.rs) initialize both presets, enable all documented bindings, validate private creation and reject overwrites and symlinks. [Input tests](../tests/input.rs) cover changed menu keys, delayed hints, help, palette, text fields and conflict recovery. [PTY tests](../tools/check_input.py) cover direct and atomic saves, configuration created after launch, an open Actions menu, preservation of typed text, invalid edits and recovery while paused.
-- **T05, T06** — Partial fixture evidence for reordered responses, explicit retry, hidden marks, stale preview rejection, append undo, duplicate occurrence IDs and history bounds. The fixture store is immutable. Live eviction, full queue editing, repeat and shuffle were pending at this checkpoint.
+- **T05, T06** — Partial fixture evidence for reordered responses, explicit retry, hidden marks, stale preview rejection, append undo, duplicate occurrence IDs and parent view bounds. The fixture store is immutable. Live eviction, full queue editing, repeat and shuffle were pending at this checkpoint.
 - **T11–T13** — Partial evidence from [CLI checks](../tests/cli.rs), control-sequence tests, the [PTY harness](../tools/baseline.py) and the local release build. Native install, live and real audio cases were pending at this checkpoint, including T07–T10. Test doubles cover offline reads only.
 
 ## Canonical keyboard test
@@ -66,10 +67,10 @@ Run `python3 -B tools/check_review.py` for a private installation and tmux run a
 |---|---|---|
 | 1 | `g l` then `/night` and Enter | Library filtered to Night Lines |
 | 2 | Enter then `5s` | Album opens, sixth row selected |
-| 3 | `⇧V`, `s`, `⇧V`, Ctrl+A | Review Signal Lights and Twin Rivers in order |
+| 3 | `⇧V`, `s`, `⇧V`, Ctrl+Q | Review Signal Lights and Twin Rivers in order |
 | 4 | `s`, Enter, `z` | Queue contains five tracks |
-| 5 | Esc, `⇧L`, Esc, Backspace | Same filtered library selection and scroll |
-| 6 | Alt+Right then Backspace | Same album selection at row seven and no second append |
+| 5 | Esc, `⇧L`, Esc, Esc | Same filtered library selection and scroll |
+| 6 | Enter then Esc | Album reopens at row one. Returning restores the library selection without a second append |
 | 7 | `/draft`, resize down to 1×1 and back, Esc | Draft survives resize. Esc restores the applied filter |
 | 8 | Ctrl+C, Enter | Quit prompt followed by clean exit |
 
@@ -80,7 +81,7 @@ For a real decoder use `python3 -B tools/check_playback.py`. The provider pagina
 | ID | Earliest phase and stimulus | Pass condition |
 |---|---|---|
 | T01 | 1 · Fresh offline start, no config, keyring, network, player or AI | Demo usable, deterministic normalized snapshots, no requests or children. Help exposes the active bindings |
-| T02 | 1 · Canonical journey, repeat with resize and second Back/Forward pair | Exact route restoration at fixed size. After resize preserve anchors when possible and keep the cursor visible |
+| T02 | 1 · Canonical journey, repeat with resize and a second visit to the album | Exact route restoration at fixed size. After resize preserve anchors when possible and keep the cursor visible |
 | T03 | 1 · insta snapshots at 160×50, 120×35, 100×30, 80×24, 60×15 and 1×1. Include CJK, emoji, RTL, combining marks, missing fields, long text and escape sequences | Inspect rendered screens. No spill, broken cluster, hidden focus or unsafe sequence. NO_COLOR and basic palette work. Escape then q exits at every size |
 | T04 | 1 · Type `q n p + 5j`, spaces and paste into editors. Rebind shortcuts, collide aliases, reload invalid TOML, test delayed hints | Only edits occur. Invalid settings preserve previous mapping. Help, hints and palette agree. No accidental action after timeout |
 | T05 | 1–2 · Search rapidly, page during filter, visit artist and library, return after response reordering, hide a marked row, cancel bulk edit | Stale generation ignored, no repeated valid IDs, missing row explained, hidden count visible. Cancel leaves queue unchanged |

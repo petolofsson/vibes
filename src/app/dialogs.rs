@@ -136,12 +136,11 @@ impl App {
         PLAYLISTS[index]
     }
 
-    pub(super) fn modal(&mut self, event: KeyEvent, action: Option<Action>) {
+    pub(super) fn modal(&mut self, action: Option<Action>, typed: Option<char>) {
         let Some(mut layer) = self.layer.take() else {
             return;
         };
         let mut edited = false;
-        let key = chord(event).unwrap_or_default();
         if let Layer::ConfirmQuit(previous) = &mut layer {
             match action {
                 Some(Open) => self.quit = true,
@@ -252,7 +251,7 @@ impl App {
                     return;
                 }
                 if matches!(kind, Editor::Destination | Editor::PaneFilter)
-                    && (matches!(key.as_str(), "Home" | "End") || delta != 0)
+                    && (matches!(action, Some(First | Last)) || delta != 0)
                 {
                     let end = if matches!(kind, Editor::Destination) {
                         self.playlist_matches(text).len()
@@ -260,12 +259,12 @@ impl App {
                         self.pane_matches(text).len()
                     }
                     .saturating_sub(1);
-                    *n = match key.as_str() {
-                        "Home" => 0,
-                        "End" => end,
+                    *n = match action {
+                        Some(First) => 0,
+                        Some(Last) => end,
                         _ => n.saturating_add_signed(delta).min(end),
                     };
-                } else if key == "Backspace" {
+                } else if action == Some(Erase) {
                     edited = true;
                     text.truncate(
                         text.grapheme_indices(true)
@@ -273,9 +272,7 @@ impl App {
                             .map_or(0, |(i, _)| i),
                     );
                     *n = 0;
-                } else if let KeyCode::Char(c) = event.code
-                    && (event.modifiers - KeyModifiers::SHIFT).is_empty()
-                {
+                } else if let Some(c) = typed {
                     edited = true;
                     text.push(c);
                     *text = if matches!(kind, Editor::Comment(_)) {

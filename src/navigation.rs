@@ -92,7 +92,7 @@ impl Route {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     pub(crate) route: Route,
-    // Catalog results are immutable for this route, including across history and paging.
+    // Catalog results are immutable for this route, including while paged or suspended.
     catalog: Arc<[Item]>,
     pub filter: String,
     pub sorted: bool,
@@ -350,25 +350,23 @@ pub enum Pane {
 }
 
 #[derive(Debug)]
-pub struct History {
+pub struct Navigation {
     pub view: View,
-    pub back: Vec<View>,
-    pub forward: Vec<View>,
+    pub parents: Vec<View>,
     pub generation: u64,
     additions: [Vec<Item>; PLAYLISTS.len()],
 }
-impl Default for History {
+impl Default for Navigation {
     fn default() -> Self {
         Self {
             view: View::new(Route::Collection(Item::Album(NIGHT))),
-            back: vec![View::new(Route::Home)],
-            forward: vec![],
+            parents: vec![View::new(Route::Home)],
             generation: 0,
             additions: Default::default(),
         }
     }
 }
-impl History {
+impl Navigation {
     // Only the active view and newly opened views need the session's latest additions.
     fn sync_playlist(&mut self) {
         if let Route::Collection(Item::Playlist(id)) | Route::Shelf(_, Some(id)) = self.view.route {
@@ -402,26 +400,19 @@ impl History {
     }
     pub fn push_view(&mut self, view: View) {
         self.generation += 1;
-        self.forward.clear();
-        if self.back.len() >= 64 {
-            self.back.remove(0);
+        if self.parents.len() >= 64 {
+            self.parents.remove(0);
         }
-        self.back.push(std::mem::replace(&mut self.view, view));
+        self.parents.push(std::mem::replace(&mut self.view, view));
         self.sync_playlist();
     }
-    pub fn travel(&mut self, forward: bool) -> bool {
-        let (source, dest) = if forward {
-            (&mut self.forward, &mut self.back)
-        } else {
-            (&mut self.back, &mut self.forward)
+    pub fn pop(&mut self) -> bool {
+        let Some(parent) = self.parents.pop() else {
+            return false;
         };
-        if let Some(view) = source.pop() {
-            dest.push(std::mem::replace(&mut self.view, view));
-            self.generation += 1;
-            self.sync_playlist();
-            true
-        } else {
-            false
-        }
+        self.view = parent;
+        self.generation += 1;
+        self.sync_playlist();
+        true
     }
 }

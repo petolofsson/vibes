@@ -37,7 +37,7 @@ The [Google adapter](../src/youtube/api.rs) uses reqwest 0.13.5 with default fea
 
 ## Phase 2 local audio · 2026-12-12
 
-The `play` command uses an independently installed `/usr/bin/mpv`. Linux 0.42.0 was exercised with FFmpeg 9.1. The development host reported packages `mpv 1:0.42.0-3.1` and `ffmpeg 2:9.1-2.1`. The executable matched the installed package SHA-256 record. See [platform limitations](platforms.md) and [security review](../SECURITY.md). No helper download or redistribution. The default demo remains independent of mpv.
+The `play` command uses an independently installed `/usr/bin/mpv`. Linux 0.42.0 was exercised with FFmpeg 9.1. The development host reported packages `mpv 1:0.42.0-3.1` and `ffmpeg 2:9.1-2.1`. The executable matched the installed package SHA-256 record. See [platform limitations](platforms.md) and [security review](../SECURITY.md). No helper download or redistribution. Volume smoothing uses mpv’s `af-command` and FFmpeg’s `asplit`, `aeval`, `volume`, `lowpass` and `amultiply` filters. The default demo remains independent of mpv.
 
 Enabled Tokio process, Unix socket and I/O utility features. The lockfile adds bytes 1.12.2 and socket2 0.6.5. No direct dependency was added. Cargo audit scanned 140 dependencies against 1,641 advisories and reported no known vulnerabilities. Cargo deny passed with the existing duplicate syn warning.
 

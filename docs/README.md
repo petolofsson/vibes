@@ -19,6 +19,6 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 The following records include proposals, earlier controls and dated findings. Use the current usage guides above for today's commands.
 
-- [Product goals](product.md) · [Feasibility](feasibility.md) · [Reference gaps](reference-gaps.md)
+- [Product goals](product.md) · [Feasibility](feasibility.md) · [Personalized YouTube Music Home](personalized-home.md) · [Reference gaps](reference-gaps.md)
 - [Wireframes](wireframes.md) · [Early layout comparison](previews/index.html) · [Playbar studies](previews/playbar-c3/index.html) · [Info sidebar](previews/info-studies/sidebar.html) · [Sign-in studies](previews/startup/sleeve.html)
 - [Engineering review](engineering-audit.md) · [Refactoring](refactoring.md) · [Research prompt](research-prompt.md)

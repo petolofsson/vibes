@@ -4,7 +4,14 @@ The Linux development and container checks passed after the fixes below. The [na
 
 ## Phase 6.1 checkpoint
 
-Follow the [two-launch test](../handoff.md#run-the-test) for the current player. The [roadmap](../ROADMAP.md) records the most recent Linux checks and remaining platform work. The results below describe earlier builds. The signed-in header now keeps Playlists and Search songs visible. Browse and Info use the edge arrows.
+**2026-12-14 · Linux** — All three [workspace runs](#repeat-the-checks) passed, including the normally ignored host tests. The minimal build passed 279 tests, default and all features passed 284 each. Formatting, strict Clippy and the three frozen release builds passed. Default and all features produced identical player binaries. See the [timings and resource samples](performance.md#results).
+
+- Both builds passed synthetic login and denial, terminal restoration, silent playback in four formats and process recovery. The desktop build also advanced with digital silence on the native device. Signal delivery timed out in the sandbox. The demo and trace checks passed on the host.
+- The [input checks](../tools/check_input.py) passed at 80×24 and 120×35 with and without mouse capture, including sidebar pin restoration on relaunch at 120×35. The [private installation test](../tools/check_review.py) passed both tmux journeys, upgrade and removal. The separate Spotify simulation passed.
+- The [catalog and Browse fixtures](personalized-home.md) passed with ytmusicapi 1.12.4 and simulated HTTP. The desktop login preflight passed. No live login or music service requests ran.
+- Cargo audit checked 245 dependencies against 1,641 advisories and reported no vulnerabilities. Offline deny passed with duplicate versions of base64, syn and windows-sys. Machete found no unused direct dependencies.
+
+The next step is the [owner’s two-launch test](../handoff.md#run-the-test). Live renewal, audible transitions and terminal font rendering remain open. The dated results below describe earlier builds unless marked otherwise.
 
 ## Interrupted audio
 
@@ -58,7 +65,7 @@ On 2026-12-13 the Linux host passed formatting, strict Clippy, 149 default and 1
 
 The [session tests](../src/youtube/session.rs) use a simulated clock and synthetic accounts to cover the first screen, fast navigation, cancelling slow requests, the 16-request limit, a completed or in-flight preload, opening a second batch, Back, quota errors and expiry. The [library tests](../src/youtube/library.rs) check catalog expiry without losing previously queued track IDs. The 80×24 test screen showed Playlists selected, the first playlist highlighted and remapped open and filter hints. Both consent flows displayed the initial read and preload notice. PTY input passed at 80×24 and 120×35 with and without mouse support.
 
-No live account or media was used. In Rune, check a long playlist on the authorized account, return with Backspace, reopen it and confirm the selection and perceived delay. Live latency and quota consumption remain unmeasured.
+No live account or media was used. In Rune, check a long playlist on the authorized account, return with Esc, reopen it and confirm the selection and perceived delay. Live latency and quota consumption remain unmeasured.
 
 ## WASD and playback controls
 
@@ -115,6 +122,15 @@ The [account loop](../src/youtube/session/player.rs) now drives the main player.
 
 ## Linux images
 
+**Phase 6.1 · 2026-12-14** — Rebuilt the current source with Rust 1.96.0 and vendored dependencies in Ubuntu 22.04. Both builds passed all five CLI checks on each of the five images below. Observed glibc versions and Debian and Ubuntu desktop libdbus package versions matched the table. Both binaries now require GLIBC_2.35. These checks cover container startup and offline commands. Native installation, audio and desktop integration still need separate tests.
+
+| Phase 6.1 Ubuntu 22.04 artifact | Bytes | SHA-256 |
+|---|---:|---|
+| Minimal | 6,151,392 | `acf567abba27bd5f2fa7ac3b74f15deb322d2baf35b7447268eba664ab019318` |
+| Desktop | 6,622,832 | `ee82ff8c23d92746be9ea7de98e50f7417f1d69de5a4fd5355f2f785340e125a` |
+
+### Earlier Phase 6 builds
+
 An executable built on CachyOS required GLIBC_2.39 and failed to launch on Ubuntu 22.04. Stock Ubuntu and Debian images also lacked `libdbus-1.so.3`, so even the demo failed before startup. Build on the target distribution or against the oldest supported glibc. Disabling D-Bus alone does not solve glibc compatibility.
 
 I built both test executables on Ubuntu 22.04 amd64 with Rust 1.96.0 and a read-only source tree containing the locked, locally vendored crates. The build ran as an unprivileged user. The minimal build used `build-essential`, then the desktop build added `pkg-config` and `libdbus-1-dev`. The highest GLIBC version in both binaries was 2.34.
@@ -135,6 +151,8 @@ I built both test executables on Ubuntu 22.04 amd64 with Rust 1.96.0 and a read-
 | Desktop | 5,635,968 | `d47ebc484ea0968d3e5c01d5a8f631bf1555510a70f2bef910c02357ccf0031d` |
 
 ## Host checks
+
+The table records the earlier Phase 6 build. For the current results see the [Phase 6.1 checkpoint](#phase-61-checkpoint).
 
 CachyOS x86_64, kernel 7.3.7-2-cachyos, glibc 2.44, Ryzen 7 9800X3D, Rust 1.96.0, libdbus 1.16.6, mpv 0.42.0, FFmpeg 9.1 and tmux 3.8a. These [host measurements](performance.md#results) use different binaries from the Ubuntu builds.
 
@@ -165,6 +183,8 @@ python3 -B tools/check_playback.py --formats --measure target/phase6-minimal-aud
 cargo build --frozen --release --all-features
 cargo build --frozen --release
 cargo build --frozen --release --example spotify
+cargo build --frozen
+python3 -B tools/check_trace.py
 python3 -B tools/check_input.py
 python3 -B tools/check_login.py
 python3 -B tools/check_spotify.py
@@ -175,6 +195,8 @@ cargo audit
 cargo deny --offline check
 cargo machete
 ```
+
+Use the [isolated catalog commands](personalized-home.md#reproducible-offline-check) with the pinned Python environment for both Browse and catalog fixtures. With the desktop release build, run `./target/release/vibes login --authorized-audio --remember --check` for the offline preflight. The optional `python3 -B tools/check_playback.py --device` opens the default output with digital silence.
 
 For the optional image matrix, cache the five amd64 images above. On a clean Ubuntu 22.04 builder with the Rust toolchain, locked sources and dependencies available, save both artifacts separately.
 

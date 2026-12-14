@@ -50,7 +50,7 @@ To try this in a separate window, build with `cargo build --release` and run one
 ```sh
 ghostty --window-padding-x=5 --window-padding-y=5 \
   --window-padding-balance=true --window-padding-color=extend-always \
-  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo --keymap classic
+  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo
 ```
 
 [Alacritty](https://alacritty.org/config-alacritty.html#padding) uses pixels scaled by display DPI. This [window override](https://alacritty.org/cmd-alacritty.html) sets both axes and distributes spare space evenly.
@@ -58,5 +58,5 @@ ghostty --window-padding-x=5 --window-padding-y=5 \
 ```sh
 alacritty -o 'window.padding.x=5' -o 'window.padding.y=5' \
   -o 'window.dynamic_padding=true' \
-  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo --keymap classic
+  -e "$PWD/target/release/vibes" --config "$PWD/examples/terminal-padding.toml" --demo
 ```

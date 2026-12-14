@@ -48,6 +48,7 @@ pub(super) async fn run(
 ) -> Result<&'static str, Error> {
     let LoginOptions {
         authorized_audio,
+        music_home,
         comments,
         no_cache,
         remember,
@@ -64,6 +65,7 @@ pub(super) async fn run(
         prepare_allowed: false,
         cache_client: (!no_cache).then(|| client.client_id.clone()),
         authorized_audio,
+        music_home,
         comments,
         remember,
         catalog_allowed: false,
@@ -112,6 +114,7 @@ struct Prompt<'a, B: Backend, E> {
     events: E,
     mono: bool,
     authorized_audio: bool,
+    music_home: Option<std::path::PathBuf>,
     comments: bool,
     remember: bool,
     catalog_allowed: bool,
@@ -341,7 +344,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         title: &str,
     ) -> Result<Action, Error> {
         let heading = "vibes   /   YouTube Music   /   External player";
-        let dismiss = [(Cancel, "Back"), (Back, ""), QUIT];
+        let dismiss = [(Cancel, "Back"), QUIT];
         let title = clipped(title, 66);
         let mut command = Command::Open;
         loop {
@@ -406,7 +409,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     ) -> Result<Load, Error> {
         use super::library::{MAX_TEXT, text_bytes};
         // Only publish complete lists. A retry resumes at the failed request,
-        // while Back, cancellation and account expiry discard the partial list.
+        // while cancellation and account expiry discard the partial list.
         let mut list = Page {
             source: query.source,
             rows: Vec::new(),
@@ -440,12 +443,8 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             };
             if let Some(message) = error {
                 return Ok(Load::dismiss(
-                    self.choose(
-                        "vibes   /   YouTube",
-                        &[message],
-                        &[(Cancel, "Back"), (Back, ""), QUIT],
-                    )
-                    .await?,
+                    self.choose("vibes   /   YouTube", &[message], &[(Cancel, "Back"), QUIT])
+                        .await?,
                 ));
             }
             list.rows.extend(batch.rows);
@@ -468,7 +467,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             Source::Entries(_) => "Loading playlist entries...",
             Source::Playlists => "Loading your playlists...",
         };
-        let choices = [(Cancel, "Back"), (Back, ""), QUIT];
+        let choices = [(Cancel, "Back"), QUIT];
         let progress = format!("{loaded} rows received");
         let lines = [message, &progress];
         loop {
@@ -503,7 +502,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 .choose(
                     title,
                     &[message, retry],
-                    &[(Open, "Retry"), (Cancel, "Back"), (Back, ""), QUIT],
+                    &[(Open, "Retry"), (Cancel, "Back"), QUIT],
                 )
                 .await?;
             if action != Open {
@@ -515,7 +514,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
 
 enum Load {
     Page(Page),
-    Back,
+    Dismissed,
     Close,
 }
 
@@ -524,7 +523,7 @@ impl Load {
         if action == Quit {
             Self::Close
         } else {
-            Self::Back
+            Self::Dismissed
         }
     }
 }
@@ -701,8 +700,8 @@ mod tests {
             keys.into_iter().map(|(delay, code)| {
                 let key = if code == Char('\x03') {
                     KeyEvent::new(Char('c'), KeyModifiers::CONTROL)
-                } else if code == Char('\x01') {
-                    KeyEvent::new(Char('a'), KeyModifiers::CONTROL)
+                } else if code == Char('\x11') {
+                    KeyEvent::new(Char('q'), KeyModifiers::CONTROL)
                 } else if code == Char('\x04') {
                     KeyEvent::new(Char('d'), KeyModifiers::CONTROL)
                 } else {
@@ -747,6 +746,7 @@ mod tests {
             events: Box::pin(events),
             mono: false,
             authorized_audio: false,
+            music_home: None,
             comments: false,
             remember: false,
             catalog_allowed: false,
@@ -795,6 +795,166 @@ mod tests {
             self.1.push(command);
             self.0
         }
+    }
+
+    #[tokio::test]
+    async fn prompt_sequences_use_the_remapped_cancel_key() {
+        let config = Config::parse("schema_version=1\n[keys]\ncancel='F3'\nopen='g Esc'").unwrap();
+        let mut ui = prompt(&config, [Char('g'), F(3), Char('g'), Esc]);
+        let result = ui
+            .choose("Test", &[], &[(Open, "Open"), (Cancel, "Cancel")])
+            .await
+            .unwrap();
+        assert_eq!(result, Open);
+    }
+
+    #[tokio::test]
+    async fn personal_home_requires_a_visible_choice_even_with_remembered_login() {
+        let config = Config::default();
+        for (key, expected) in [(Esc, Cancel), (Enter, Open)] {
+            let mut ui = prompt(&config, [key]);
+            ui.remember = true;
+            ui.apply_agreement(true);
+            assert_eq!(ui.home_choice().await.unwrap(), Cancel);
+            ui.music_home = Some("CANARY-session.json".into());
+            assert_eq!(ui.home_choice().await.unwrap(), expected);
+            let screen = rendered(ui.screen.backend());
+            assert!(screen.contains("suspend your account") && screen.contains("Accept risk"));
+            assert!(screen.contains("Public Browse") && !screen.contains("CANARY"));
+            assert!(screen.contains("searches") && screen.contains("song choices"));
+        }
+    }
+
+    #[tokio::test]
+    async fn restored_login_uses_the_selected_home_even_without_a_disk_cache() {
+        let config = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("CANARY-session.json");
+        for (choice, label) in [(Esc, "Home"), (Enter, "For You")] {
+            if choice == Enter {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::write(&file, br#"{"Cookie":"CANARY"}"#).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            let mut ui = prompt(&config, [choice, Char('a'), KeyCode::Null]);
+            ui.remember = true;
+            ui.authorized_audio = true;
+            ui.music_home = Some(file.clone());
+            let account = Fake {
+                replies: [Reply(Source::Playlists, None, Ok(LISTS))].into(),
+                ..Fake::default()
+            };
+            ui.login(async { Ok(Some(account)) }, async |_| {
+                panic!("unexpected browser")
+            })
+            .await
+            .unwrap();
+            let screen = rendered(ui.screen.backend());
+            assert!(
+                screen.contains(label) && screen.contains("Explore"),
+                "{screen}"
+            );
+            assert!(!screen.contains("CANARY"));
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_music_input_is_reported_at_login_before_browse() {
+        let config = Config::default();
+        let mut ui = prompt(&config, [Enter, KeyCode::Null]);
+        ui.remember = true;
+        ui.authorized_audio = true;
+        let dir = tempfile::tempdir().unwrap();
+        ui.music_home = Some(dir.path().canonicalize().unwrap().join("CANARY-missing"));
+        ui.login(async { Ok(Some(Fake::default())) }, async |_| {
+            panic!("unexpected browser")
+        })
+        .await
+        .unwrap();
+        let screen = rendered(ui.screen.backend());
+        assert!(
+            screen.contains("Music session file missing") && screen.contains("Public Browse"),
+            "{screen}"
+        );
+        assert!(!screen.contains("CANARY"));
+    }
+
+    #[tokio::test]
+    async fn signed_in_sections_skip_public_cache_and_never_replace_it() {
+        use super::super::{
+            catalog::browse::{BrowseSession, Feed, GROUPS},
+            library::Library,
+        };
+        use super::loading::{Loading, ResultPage};
+        use vibes::app::{App, music::MusicRequest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("youtube/playlists-v1.json");
+        let mut library = Library::default();
+        library.cache = Some(cache::Cache::open(&path, cache::owner("test", "channel")).unwrap());
+        library
+            .store(Read::default().parse(LISTS).unwrap(), None)
+            .unwrap();
+        let public = r#"[{"title":"Public","cards":[{"title":"Mix","folder":"playlist","key":"RD0000000000"}]}]"#;
+        for group in 0..GROUPS.len() {
+            let cache = library.cache.as_mut().unwrap();
+            cache.record_menu(group, public.into());
+            assert_eq!(cache.menu(group), Some(public));
+        }
+        library
+            .cache
+            .as_mut()
+            .unwrap()
+            .checkpoint(true)
+            .await
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        library.browse_session = Some(BrowseSession {
+            file: "unused".into(),
+            channel: "channel".into(),
+        });
+        let mut app = App::music(Config::default(), true);
+        app.set_browse_groups(&["For You", "Explore", "Charts"]);
+        for group in 0..GROUPS.len() {
+            let mut loading = Loading::default();
+            loading
+                .browse(&mut app, MusicRequest::Sections { group }, &mut library)
+                .unwrap();
+            assert!(loading.opening() && !library.feeds.contains_key(&group));
+            let feed = Feed::from_response(public.replace("Public", "PRIVATE").into_bytes(), true)
+                .unwrap();
+            loading
+                .complete(
+                    ResultPage::Sections(group, Ok(feed)),
+                    &mut app,
+                    &mut library,
+                )
+                .unwrap();
+            assert_eq!(library.feeds[&group][0].title, "PRIVATE");
+            assert!(app.notice.contains("Music channel verified"));
+            loading
+                .complete(
+                    ResultPage::Sections(group, Err("Invalid session")),
+                    &mut app,
+                    &mut library,
+                )
+                .unwrap();
+            assert_eq!(app.notice, "Invalid session");
+            assert_eq!(library.feeds[&group][0].title, "PRIVATE");
+            let cache = library.cache.as_mut().unwrap();
+            assert_eq!(cache.menu(group), Some(public));
+        }
+        let cache = library.cache.as_mut().unwrap();
+        cache.checkpoint(true).await.unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), before);
     }
 
     #[tokio::test]
@@ -1017,9 +1177,7 @@ mod tests {
             selected(ui.screen.backend(), "Selected song") && text.contains("F6  External player"),
             "{text}"
         );
-        assert!(
-            text.contains("TRACKS") && text.contains("Playlists") && text.contains("Search songs")
-        );
+        assert!(text.contains("TRACKS") && text.contains("Playlists") && text.contains("Search"));
         assert!(!text.contains("PRIVATE") && !text.contains("aZ03x-_9876"));
     }
 
@@ -1061,7 +1219,7 @@ mod tests {
                 [
                     (300, Down), // moving before the deadline skips the first row
                     (500, Enter),
-                    (300, KeyCode::Backspace),
+                    (300, Esc),
                     (600, Enter), // the complete playlist now comes from the library
                     (0, KeyCode::Null),
                 ],
@@ -1638,13 +1796,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn playlist_add_opens_in_this_session_and_leaves_the_saved_copy_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("youtube/playlists-v1.json");
+        let config = Config::parse("schema_version=1\n[keys]\nadd_to_playlist='g x'").unwrap();
+        for warm in [false, true] {
+            let mut account = Fake::default();
+            let mut keys = vec![];
+            if !warm {
+                let lists = Read::default().parse(LISTS).unwrap();
+                let entries = |i: usize| Source::Entries(lists.rows[i].playlist.clone().unwrap());
+                account.replies = [
+                    Reply(Source::Playlists, None, Ok(LISTS)),
+                    Reply(entries(0), None, Ok(br#"{"items":[{"id":"A","snippet":{"title":"New song","resourceId":{"kind":"youtube#video","videoId":"aZ03x-_9876"}}}]}"#)),
+                    Reply(entries(1), None, Ok(br#"{"items":[{"id":"E","snippet":{"title":"Saved song"}}]}"#)),
+                ].into();
+                keys.extend([
+                    (400, Enter),
+                    (0, Char('g')),
+                    (0, Char('x')),
+                    (0, Down),
+                    (0, Enter),
+                    (0, Esc),
+                ]);
+            }
+            keys.extend([
+                (if warm { 400 } else { 0 }, Down),
+                (0, Enter),
+                (0, KeyCode::Null),
+            ]);
+            let mut ui = timed_prompt(&config, keys);
+            ui.cache_path = Some(path.clone());
+            ui.cache_client = Some("test-client".into());
+            let mut external = FakePlayer(Status::Opened, vec![]);
+            assert_eq!(
+                ui.browse_with(&mut account, &mut external).await,
+                Ok(Exit::Close)
+            );
+            assert!(external.1.is_empty());
+            let screen = rendered(ui.screen.backend());
+            assert!(
+                screen.contains("Morning") && screen.contains("Saved song"),
+                "{screen}"
+            );
+            assert_eq!(screen.contains("New song"), !warm, "{screen}");
+            assert!(account.replies.is_empty());
+            assert!(!ui.cache_failed && path.exists());
+        }
+    }
+
+    #[tokio::test]
     async fn entries_from_later_batches_play_by_id_and_reopen_from_cache() {
         let config = Config::default();
         let mut ui = prompt(
             &config,
             [
                 Enter,
-                KeyCode::Backspace,
+                Esc,
                 Enter,
                 KeyCode::End,
                 Enter,
@@ -1810,7 +2022,7 @@ mod tests {
         };
         assert!(matches!(
             ui.load(&mut account, Read::default(), None).await,
-            Ok(Load::Back)
+            Ok(Load::Dismissed)
         ));
         let screen = rendered(ui.screen.backend());
         assert!(screen.contains("Could not finish") && !screen.contains("PRIVATE"));
@@ -1818,7 +2030,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn direct_player_keeps_playing_through_back_and_targets_the_selected_duplicate() {
+    async fn direct_player_keeps_playing_through_escape_and_targets_the_selected_duplicate() {
         use vibes::playback::Status as Audio;
         let config = Config::default();
         for (width, height) in [(80, 24), (120, 35)] {
@@ -1841,7 +2053,7 @@ mod tests {
                     Char('m'),
                     Char(' '),
                     Char(' '),
-                    KeyCode::Backspace,
+                    Esc,
                     Char('\x03'),
                     Enter,
                 ],
@@ -1866,7 +2078,7 @@ mod tests {
             assert!(starts[0].0.ends_with("bZ03x-_9876"));
             assert!(starts[1].0.ends_with("aZ03x-_9876"));
             let last = *starts[1].1.borrow();
-            assert_eq!(last.volume.percent(), 69);
+            assert_eq!(last.volume.percent(), 83);
             assert!(last.muted && !last.paused);
             let text = rendered(ui.screen.backend());
             assert!(
@@ -2030,7 +2242,7 @@ mod tests {
         for status in [Audio::Ended, Audio::Failed("Unavailable")] {
             let mut keys = vec![Enter];
             if status.failed() {
-                keys.extend([Char('\x01'), Down, Enter]); // queue while idle
+                keys.extend([Char('\x11'), Down, Enter]); // queue while idle
             }
             keys.extend([Char(' '), Char('g'), Char('p'), Esc, Char('\x03'), Enter]);
             let mut ui = prompt(&config, keys);
@@ -2054,12 +2266,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn filtered_playlist_history_survives_details_and_back_without_a_read() {
+    async fn filtered_playlist_selection_survives_details_and_escape_without_a_read() {
         let config = Config::default();
         let mut ui = prompt(
             &config,
             [
-                Char('f'),
+                Char('/'),
                 Char('i'),
                 Enter,
                 Down,
@@ -2068,7 +2280,7 @@ mod tests {
                 Down,
                 Char('i'),
                 Esc,
-                KeyCode::Backspace,
+                Esc,
                 Char('\x03'),
                 Enter,
             ],
@@ -2155,7 +2367,7 @@ mod tests {
         assert!(
             home.contains("PLAYLISTS")
                 && selected(ui.screen.backend(), "First Light")
-                && home.contains("F4 open")
+                && home.contains("F4 select")
                 && home.contains("F5 filter")
                 && !home.contains("Playlists you own"),
             "{home}"
@@ -2164,12 +2376,13 @@ mod tests {
         let mut ui = prompt(
             &config,
             [
-                KeyCode::Backspace,
+                Esc,
                 F(3),
                 F(5),
+                Enter, // The old Open key must leave the filter editor active.
                 Char('M'),
                 Char('O'),
-                Enter,
+                F(4),
                 KeyCode::Null,
             ],
         );

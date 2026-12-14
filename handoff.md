@@ -1,39 +1,29 @@
 # vibes · Phase 6.1 handoff
 
-The next step is a two-launch YouTube Music test on the owner's Linux desktop. The latest changes have passed offline checks. Real Google renewal, uninterrupted audio over a long session and native macOS Keychain behavior still need verification. Stay in Phase 6.1 until the owner approves the next phase.
-
-## Start the next session
-
-```text
-Read AGENTS.md and BRIEF.md in full, then handoff.md, the latest ROADMAP.md entries and relevant decisions. Check git status. Stay in Phase 6.1. Help me test remembered YouTube Music sign-in and playback on Linux. Check the build and offline prerequisites, then guide me through two launches. Leave browser consent and account actions to me. Keep credentials private and preserve my keyring and cache. Record verified results and any blockers in ROADMAP.md. Stop before Phase 7.
-```
+Stay in Phase 6.1 until the owner approves Phase 7. The [Linux checks](docs/phase-6.md#phase-61-checkpoint) passed on 2026-12-14. The next step is the owner’s two-launch test. Preserve credentials, keyring, cache and personal settings. Leave browser consent and account actions to the owner.
 
 ## Run the test
 
-From the checkout, build with the locked dependencies. Add `--offline` if Cargo already has them. See [Linux prerequisites](docs/dependencies.md#linux-build-options--2026-12-12) and the [private audio setup](docs/authentication.md#private-audio-preview).
+From the checkout in fish, build the desktop player and check [Linux prerequisites](docs/dependencies.md#linux-build-options--2026-12-12). The offline check passed on the host. It skips Google and the keyring. Use [private audio](docs/authentication.md#private-audio-preview) only with permission.
 
-```sh
-cargo build --locked --release
+```fish
+cargo build --frozen --release
 ./target/release/vibes login --authorized-audio --remember --check
 ```
 
-The offline check passed on the Linux host on 2026-12-13. If a sandbox reports `missing_dependency`, repeat the check in the host terminal before changing the installation. It skips Google and the keyring. Linux needs an unlocked Secret Service provider and the system `/usr/bin/secret-tool`. The catalog uses [ytmusicapi 1.12.4](docs/authentication.md#youtube-music-catalog). Use private audio only with permission for the tools and music.
+Run the following command twice in the same Linux desktop session with the same account and settings. Close the first session before the second. A new grant replaces the saved sign-in. Switching channels can replace the cached collection.
 
-**Owner runs this same command twice**, closing the first session before the second.
-
-```sh
+```fish
 ./target/release/vibes login --authorized-audio --remember
 ```
 
-1. On a first grant, review the agreement and complete Google sign-in in the browser. Confirm Playlists opens. A valid existing grant can skip consent. Default sign-in includes public comments. Avoid Submit during testing because it publishes immediately.
-2. Open a playlist and press Enter on a track. Try Space to pause and resume, Shift+D to seek, and Shift+E to skip. Check Browse → Home, Explore or Charts, then return using Playlists. Quit with Ctrl+C and Enter.
-3. Relaunch with unchanged settings. Expect Playlists after Google validates the grant, without the agreement or browser. Check that the playlist reopens and audio continues through a track change. Record only the outcome, elapsed time and short error, if any. Keep links, channel details, tokens and raw logs private.
+1. On the first launch, complete sign-in if prompted. A valid grant can skip consent. Avoid Submit in Comments because it publishes immediately. From Playlists, open a list and press Enter on a track. Try Space, Shift+D and Shift+E. Quit with Ctrl+C then Enter.
+2. On relaunch, expect Playlists without a browser after Google validates the saved grant. If prompted again, pause before agreeing and note which prompt appeared. Otherwise start a track manually and listen through a natural transition.
+3. Record time to Playlists, prompt behavior, audible results and any short redacted error. Keep URLs, identifiers and logs private. [Remembered sign-in](docs/authentication.md#remember-a-sign-in) lasts at most seven days. [Troubleshooting](docs/troubleshooting.md#remembered-sign-in) covers repeat prompts.
 
-## What to check if it fails
+## Open checks
 
-- **Sign-in** — [Startup](src/youtube/session.rs) validates [one saved grant](src/youtube/vault.rs) per OS user. Renewal never extends the original seven days. The foreground session lasts up to one hour. Recheck flags, desktop capabilities and agreement changes before diagnosing a repeat prompt. See [troubleshooting](docs/troubleshooting.md#remembered-sign-in).
-- **Metadata** — The [cache](src/youtube/cache.rs) requires a fresh channel check. Playlist snapshots last up to seven days. Public Browse sections last up to 24 hours within that snapshot. These are anonymous catalog results. Search results and playlist edits stay in the session. [Local logout, cache deletion and Google revocation](docs/authentication.md#remember-a-sign-in) are separate operations.
-- **Audio** — If playback stops, note whether retry works, whether Playlists remains available and whether the error mentions a redirect. Review [recovery tests](docs/phase-6.md#interrupted-audio) before changing retry behavior.
-- **Release work** — Verify Linux packaging of secret-tool, native macOS Keychain, concurrent grant changes and the remaining [platform checks](docs/platforms.md). Spotify remains a separate post-1.0 option. AI and artwork are deferred.
-
-See the [documentation index](docs/README.md), [current evidence](ROADMAP.md) and [contributor checks](CONTRIBUTING.md). Earlier studies and benchmark counts describe the build tested at the time.
+- **Playback** — Listen for hiss during volume changes. One wheel notch from 80% should reach 83%. Check the dim blocks and `·` and `▪` partial markers in the terminal font. Verify silence at 0% and independent manual mute. If playback stops, note the elapsed time, retry result and any [redirect error](docs/phase-6.md#interrupted-audio).
+- **Navigation** — At 120×35, use `a` and `d` to visit collapsed sides, click the arrows to pin them and check the pins after restart. Check [playbar hints and shortcuts](docs/keybindings.md). Verify ↻ and Alt+R refresh only the open Browse view and Esc returns to its parent.
+- **Music** — The owner reported that the sidebar works. The command above uses public Browse. Test [signed-in Browse](docs/authentication.md#personalized-music-home) separately with permission. The [earlier file error](docs/troubleshooting.md#for-you-session-errors) remains unexplained. Ctrl+A edits a [session copy](docs/troubleshooting.md#missing-playlist-additions). Check whether the song is missing before exit.
+- **Release** — Live keyring renewal, concurrent grant changes, native packaging, macOS and remaining [platform checks](docs/platforms.md) are open. See [progress and approvals](ROADMAP.md) and [contributor checks](CONTRIBUTING.md).

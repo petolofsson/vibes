@@ -30,7 +30,7 @@ struct Cli {
     /// Choose a collection theme (default rose)
     #[arg(long, value_enum)]
     theme: Option<Theme>,
-    /// Use the left-hand default, classic, or right-hand Vim bindings
+    /// Use the default left-hand bindings or opt into right-hand Vim controls
     #[arg(long, value_enum, global = true)]
     keymap: Option<Keymap>,
     /// Leave mouse selection and scrolling to the terminal
@@ -86,6 +86,9 @@ enum Command {
         /// Private Linux audio preview. Requires explicit permission for this access method
         #[arg(long)]
         authorized_audio: bool,
+        /// Offer signed-in Browse using a private ytmusicapi session file. Requires provider permission
+        #[arg(long, value_name = "FILE")]
+        music_home: Option<PathBuf>,
         /// Use private session notes and request only read access
         #[arg(long)]
         read_only: bool,
@@ -283,6 +286,7 @@ pub(crate) fn run() -> ExitCode {
             check,
             client_file,
             authorized_audio,
+            music_home,
             read_only,
             comments: _,
             remember,
@@ -311,6 +315,7 @@ pub(crate) fn run() -> ExitCode {
                 &config,
                 youtube::LoginOptions {
                     authorized_audio,
+                    music_home,
                     comments: !read_only,
                     remember,
                     no_cache,

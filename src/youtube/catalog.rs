@@ -1,5 +1,5 @@
-//! Optional, anonymous catalog boundary. The helper receives one bounded query,
-//! no account, browser profile, playlist data, or user-supplied executable.
+//! One bounded Music query per child. Only opt-in manual Browse receives
+//! an account-bound ytmusicapi input. Desktop tokens stay in Rust.
 pub(super) mod browse;
 use super::{api::Row, direct, external::TrackId, library::Library};
 use serde::Deserialize;
@@ -15,6 +15,7 @@ use vibes::{actions::Action, app::music::CatalogQuery, clean, lyrics::Sheet};
 const LIMIT: u64 = 256 * 1024;
 const MISSING: &str = "Install ytmusicapi 1.12.4 in the vibes catalog environment";
 const FAILED: &str = "YouTube Music unavailable. Check connection or try again";
+const SESSION_FORMAT: &str = "Signed-in Browse needs a ytmusicapi browser session JSON";
 
 pub(super) struct Query {
     pub action: Action,
@@ -39,7 +40,7 @@ impl Query {
         let (action, title, body) = match query {
             CatalogQuery::Search(text) => (
                 Action::MusicSearch,
-                format!("Songs  /  {text}"),
+                format!("{}  /  {text}", Action::MusicSearch.label()),
                 json!({"kind":"search","query":text}),
             ),
             CatalogQuery::Picks(Some(id)) => {
@@ -77,14 +78,17 @@ impl Query {
         })
     }
 
-    pub async fn fetch(&self) -> Result<Vec<Row>, &'static str> {
-        parse(&request(&self.body).await?)
+    pub async fn fetch(
+        &self,
+        account: Option<&browse::BrowseSession>,
+    ) -> Result<Vec<Row>, &'static str> {
+        parse(&fetch(&self.body, account).await?)
     }
 }
 
 pub(super) async fn lyrics(track: &TrackId) -> Result<Option<Sheet>, &'static str> {
     let body = json!({"kind":"lyrics","seed":track.as_str()});
-    let data = request(&body).await.map_err(|reason| match reason {
+    let data = fetch(&body, None).await.map_err(|reason| match reason {
         MISSING => "Install ytmusicapi 1.12.4",
         _ => "Reopen Lyrics to retry",
     })?;
@@ -121,11 +125,50 @@ fn parse_lyrics(data: &[u8]) -> Result<Option<Sheet>, &'static str> {
     }))
 }
 
-async fn request(body: &Value) -> Result<Vec<u8>, &'static str> {
+fn music_session(file: &std::path::Path) -> Result<zeroize::Zeroizing<Vec<u8>>, &'static str> {
+    let data = super::private_input(file).map_err(|error| match error {
+        super::Error::Missing => "Music session file missing. Check the --music-home path",
+        super::Error::Private => {
+            "Cannot open Music session safely. Check access, ownership and links"
+        }
+        super::Error::Invalid => "Music session file exceeds 16 KiB",
+        _ => "Cannot read Music session file",
+    })?;
+    // Catch a misplaced Google client file before sending anything to Python.
+    // Inspect only the field names. The pinned helper validates the session.
+    let fields =
+        serde_json::from_slice::<std::collections::HashMap<String, serde::de::IgnoredAny>>(&data)
+            .map_err(|_| SESSION_FORMAT)?;
+    if fields.contains_key("installed") || fields.contains_key("web") {
+        return Err("Google client JSON supplied. use a ytmusicapi browser session");
+    }
+    if !fields.keys().any(|key| key.eq_ignore_ascii_case("cookie")) {
+        return Err(SESSION_FORMAT);
+    }
+    Ok(data)
+}
+
+pub(super) async fn read_session(
+    file: PathBuf,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, &'static str> {
+    tokio::task::spawn_blocking(move || music_session(&file))
+        .await
+        .map_err(|_| FAILED)?
+}
+
+async fn fetch(
+    body: &Value,
+    account: Option<&browse::BrowseSession>,
+) -> Result<Vec<u8>, &'static str> {
     let path = tokio::task::spawn_blocking(interpreter)
         .await
         .map_err(|_| MISSING)?
         .ok_or(MISSING)?;
+    let session = if let Some(account) = account {
+        Some(read_session(account.file.clone()).await?)
+    } else {
+        None
+    };
     let mut child = Command::new(path)
         .env_clear()
         .env("HOME", "/nonexistent")
@@ -141,10 +184,14 @@ async fn request(body: &Value) -> Result<Vec<u8>, &'static str> {
         .map_err(|_| MISSING)?;
     let work = async {
         let mut input = child.stdin.take().ok_or(FAILED)?;
+        let header = json!({"request":body,"channel":account.map(|a| &a.channel)});
         input
-            .write_all(body.to_string().as_bytes())
+            .write_all(format!("{header}\n").as_bytes())
             .await
             .map_err(|_| FAILED)?;
+        if let Some(data) = session {
+            input.write_all(&data).await.map_err(|_| FAILED)?;
+        }
         drop(input);
         let mut data = Vec::new();
         child
@@ -161,6 +208,11 @@ async fn request(body: &Value) -> Result<Vec<u8>, &'static str> {
         match child.wait().await.map_err(|_| FAILED)?.code() {
             Some(0) => Ok(data),
             Some(2) => Err(MISSING),
+            Some(4) => Err("Music channel mismatch or expired session. Check both sign-ins"),
+            Some(5) => Err(SESSION_FORMAT),
+            _ if account.is_some() => {
+                Err("Signed-in Browse unavailable. Check your Music session and retry")
+            }
             _ => Err(FAILED),
         }
     };
@@ -236,6 +288,36 @@ fn parse(data: &[u8]) -> Result<Vec<Row>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn music_session_errors_distinguish_path_access_size_and_format_without_secrets() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("CANARY.json");
+        let message = || {
+            let Err(message) = music_session(&path) else {
+                panic!("unexpected Music input")
+            };
+            assert!(!message.contains("CANARY"));
+            message
+        };
+        assert!(message().contains("missing"));
+        fs::write(&path, br#"{"installed":{"client_secret":"CANARY"}}"#).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(message().contains("ownership"));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(message().contains("Google client"));
+        fs::write(&path, [0; 16385]).unwrap();
+        assert!(message().contains("16 KiB"));
+        for invalid in ["", "CANARY", r#"{"access_token":"CANARY"}"#] {
+            fs::write(&path, invalid).unwrap();
+            assert_eq!(message(), SESSION_FORMAT);
+        }
+        let fixture = br#"{"Cookie":"CANARY"}"#;
+        fs::write(&path, fixture).unwrap();
+        assert_eq!(music_session(&path).unwrap().as_slice(), fixture);
+        assert_eq!(fs::read(&path).unwrap(), fixture);
+    }
+
     #[test]
     fn lyrics_are_bounded_clean_and_consistently_timed() {
         let sheet = parse_lyrics(br#"[[0,"hello\u001b[0m"], [1,"  "], [1,"world"]]"#)

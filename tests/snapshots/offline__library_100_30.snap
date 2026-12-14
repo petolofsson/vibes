@@ -13,7 +13,7 @@ expression: "screen(&a, true)"
  |     03  Café sur la mer      Éloïse             03:32  |  -----------------------------------  |
  |     04  موج البحر            سلمى               03:33  |                                       |
  |     05  Signals 👩‍🚀           Luna               03:34  |  00:32  A town slips by              ||
- |     06  We took the last tr~ Unknown artist     03:35  >  01:04  Green lights on the river    #|
+ >     06  We took the last tr~ Unknown artist     03:35  >  01:04  Green lights on the river    #|
  |     07  Field recording      Test signal        03:36  |  01:11  Hands on the rail            #|
  |     08  Untitled             North Ferry        03:37  |                                      #|
  |     09  North Ferry          Artist                    | >01:17  Count every window           #|
@@ -27,7 +27,7 @@ expression: "screen(&a, true)"
  +------------------------------------------------------------------------------------------------+
  |   01:18  =======================|---------------------------------------------------- -03:00   |
  |                                                                                                |
- |   <    II     >                  Window Seat  /  North Ferry                 ######----  64%   |
+ |   <    II     >                  Window Seat  /  North Ferry                 ########--  80%   |
  +------------------------------------------------------------------------------------------------+
 
-  WASD nav   Enter open   / filter   Alt+A add   B browse   S-L lyrics   Z queue  ? help   ^C quit
+  WASD nav   Space Play/Pause   Enter select   / filter   ^A add   B browse       ? help   ^C quit

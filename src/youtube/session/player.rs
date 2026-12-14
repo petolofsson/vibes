@@ -21,6 +21,28 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         self.play_session(session, external, Active::start).await
     }
 
+    pub(super) async fn home_choice(&mut self) -> Result<Action, Error> {
+        if self.music_home.is_none() {
+            return Ok(Cancel);
+        }
+        self.choose(
+            "vibes   /   Sign in   /   Signed-in Music Browse",
+            &[
+                "Browse uses your Music session with unofficial ytmusicapi.",
+                "YouTube could restrict access or suspend your account.",
+                "The likelihood is unknown. Use only with provider permission.",
+                "",
+                "The local Python helper can act as you. Only use it if trusted.",
+                "After a channel check, YouTube Music can link your searches,",
+                "song choices and opened Browse sections to your account.",
+                "The session file stays unchanged. Playback gets no credentials.",
+                "This choice lasts until sign-out, even with remembered login.",
+            ],
+            &[(Open, "Accept risk"), (Cancel, "Public Browse"), QUIT],
+        )
+        .await
+    }
+
     pub(super) async fn play_session(
         &mut self,
         session: &mut impl Account,
@@ -29,21 +51,56 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     ) -> Result<Exit, Error> {
         let mut library = Library::default();
         let mut app = App::music(self.config.clone(), self.authorized_audio);
-        app.set_browse_groups(&super::super::catalog::browse::GROUPS);
+        if let Some(settings) = &mut self.settings {
+            settings.restore_pins(&mut app).await;
+        }
+        let mut groups = super::super::catalog::browse::GROUPS;
+        let personal = match self.home_choice().await? {
+            Open => {
+                let file = self.music_home.clone().ok_or(Error::Response)?;
+                match super::super::catalog::read_session(file.clone()).await {
+                    Ok(_) => {
+                        groups[0] = "For You";
+                        Some(file)
+                    }
+                    Err(reason) => {
+                        let choice = self
+                            .choose(
+                                "vibes   /   Signed-in Browse unavailable",
+                                &[reason, "No Music request was sent. Your file is unchanged."],
+                                &[(Open, "Public Browse"), QUIT],
+                            )
+                            .await?;
+                        if choice != Open {
+                            return Ok(Exit::Close);
+                        }
+                        None
+                    }
+                }
+            }
+            Quit => return Ok(Exit::Close),
+            _ => None,
+        };
+        app.set_browse_groups(&groups);
         if self.comments {
             app.enable_public_comments();
         }
         let mut loading = loading::Loading::default();
         let mut load_collection = true;
         let mut refresh = sync::Refresh::default();
-        if let (Some(client), Some(path)) = (self.cache_client.clone(), self.cache_path.clone()) {
+        let cache_paths = self.cache_client.clone().zip(self.cache_path.clone());
+        if cache_paths.is_some() || personal.is_some() {
             let open = async {
                 let channel = session.owner().await?;
+                let Some((client, path)) = cache_paths else {
+                    return Ok((channel, None));
+                };
                 let owner = cache::owner(&client, &channel);
-                tokio::task::spawn_blocking(move || cache::Cache::open(&path, owner))
+                let cache = tokio::task::spawn_blocking(move || cache::Cache::open(&path, owner))
                     .await
-                    .map_err(|_| Error::Private)?
-                    .map_err(|_| Error::Private)
+                    .ok()
+                    .and_then(Result::ok);
+                Ok((channel, cache))
             };
             let opened = if self.remember {
                 self.wait("vibes", &["Opening playlists..."], open).await
@@ -51,9 +108,17 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 self.during_startup(Stage::Opening, open).await
             };
             match opened {
-                Ok(Some(cache)) => library.cache = Some(cache),
+                Ok(Some((channel, cache))) => {
+                    if cache.is_none() && self.cache_client.is_some() && self.cache_path.is_some() {
+                        app.notice = "Playlist cache unavailable. Using session memory".into();
+                    }
+                    library.cache = cache;
+                    library.browse_session = personal
+                        .map(|file| super::super::catalog::browse::BrowseSession { file, channel });
+                }
                 Ok(None) => return Ok(Exit::Close),
                 Err(e @ (Error::Expired | Error::Terminal | Error::Interrupted)) => return Err(e),
+                Err(error) if personal.is_some() => return Err(error),
                 Err(Error::Busy | Error::Forbidden) => {
                     load_collection = false;
                     loading.preload.stop();
@@ -266,7 +331,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         &mut hits,
                         mouse,
                         elapsed(),
-                    )? => {}
+                    )? =>
+                {
+                    if let Some(settings) = &mut self.settings {
+                        settings.save_pins(&mut app).await;
+                    }
+                }
                 Some(Event::Paste(text)) => app.paste(&text),
                 Some(Event::Resize(..)) => {}
                 _ => continue,
@@ -395,9 +465,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 "This private preview uses unofficial ytmusicapi.",
                 "Continue only with provider permission for this method.",
                 "Search sends your query. Top Picks and Radio can send a song ID.",
-                "Discovery reads public releases and trends.",
+                "Discovery reads releases and trends.",
                 "Lyrics and Related send a song ID to YouTube Music.",
-                "No account tokens, browser cookies or playlists are shared.",
+                "Signed-in Browse requires separate consent at login.",
                 "Consent lasts until you sign out. List filters stay local.",
             ],
             &choices,
@@ -422,7 +492,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             Compose { .. } | SubmitComment { .. } => {
                 unreachable!("comment requests are bound to the active thread")
             }
-            Sections { .. } | Folder { .. } | Shelf { .. } => {
+            Sections { .. } | Folder { .. } | Shelf { .. } | RefreshBrowse { .. } => {
                 match self.allow_catalog(false).await? {
                     Open => self.catalog_allowed = true,
                     Quit => return Ok(Some(Exit::Close)),
@@ -460,7 +530,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     Quit => return Ok(Some(Exit::Close)),
                     _ => return Ok(None),
                 }
-                loading.catalog(app, request, key, query);
+                loading.catalog(app, request, key, query, library.browse_session.clone());
                 return Ok(None);
             }
             Revoke => {
@@ -520,7 +590,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 let row = library.track(id).ok_or(Error::Response)?;
                 let lines = details(row);
                 let lines: Vec<_> = lines.iter().map(String::as_str).collect();
-                let mut choices = vec![(Cancel, "Back"), (Back, ""), QUIT];
+                let mut choices = vec![(Cancel, "Back"), QUIT];
                 if row.track.is_some() {
                     choices.insert(
                         0,
@@ -573,7 +643,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             }
             let page = match self.load(session, query, first).await? {
                 super::Load::Close => return Ok(Some(Exit::Close)),
-                super::Load::Back => return Ok(None),
+                super::Load::Dismissed => return Ok(None),
                 super::Load::Page(page) => page,
             };
             let Some(display) = library.store(page, parent) else {
@@ -598,7 +668,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             if let Some(key) = display.key {
                 loading.reopen(key);
             }
-            // Back should return to the selected playlist.
+            // Esc should return to the selected playlist.
             // Switching from another song list preserves the exact prior view.
             if let Entries { collection, index } = request
                 && app.music_page().is_some_and(|p| !p.songs())

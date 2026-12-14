@@ -206,7 +206,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         .take()
                         .filter(|(_, t)| t.elapsed() < Duration::from_millis(1500))
                     {
-                        if seq == "Esc" {
+                        if keys.find(&seq) == Some(Cancel) {
                             continue;
                         }
                         seq = format!("{first} {seq}");
@@ -228,7 +228,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             dirty = true;
                         } else if let Some(page) = detail {
                             detail = match action {
-                                Cancel | Back | Help => None,
+                                Cancel | Help => None,
                                 Down | Focus => Some((page + 1) % 3),
                                 Up | PrevFocus => Some((page + 2) % 3),
                                 _ => continue,

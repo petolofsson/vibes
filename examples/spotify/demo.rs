@@ -152,14 +152,14 @@ impl Demo {
                     }
                     self.picker = None;
                 }
-                Cancel | Back | Browse => self.picker = None,
+                Cancel | Browse => self.picker = None,
                 _ => (),
             }
             return;
         }
         match action {
             Browse => self.picker = Device::CHOICES.iter().position(|&d| d == self.device),
-            Cancel | Back | Playlists => self.tracks = None,
+            Cancel | Playlists => self.tracks = None,
             Up | Down | First | Last => {
                 let (cursor, len) = match &mut self.tracks {
                     Some(t) => (&mut t.cursor, t.items.len()),
@@ -277,8 +277,7 @@ pub async fn run(ui: &mut Ui) -> Result<()> {
             if let Some(query) = ui.edit(false).await? {
                 demo.search(&query);
             }
-        } else if matches!(action, Cancel | Back) && demo.picker.is_none() && demo.tracks.is_none()
-        {
+        } else if action == Cancel && demo.picker.is_none() && demo.tracks.is_none() {
             return Ok(());
         } else {
             demo.act(action)

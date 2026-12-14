@@ -1,4 +1,4 @@
-"""Smoke-test terminal mouse reporting and classic keys on a Unix PTY."""
+"""Smoke-test terminal mouse reporting and default keys on a Unix PTY."""
 import os
 import pty
 import re
@@ -37,8 +37,9 @@ def check(width, height, no_mouse, root, late_init=False):
     master, tty = pty.openpty()
     termios.tcsetwinsize(tty, (height, width))
     original = termios.tcgetattr(tty)
-    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root))
-    args = [BINARY, "--demo", "--plain", "--keymap", "classic"]
+    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root),
+               XDG_STATE_HOME=str(root / "state"))
+    args = [BINARY, "--demo", "--plain"]
     if late_init:
         base = root / "Library/Application Support" if sys.platform == "darwin" else root
         config = base / "vibes/config.toml"
@@ -79,18 +80,18 @@ def check(width, height, no_mouse, root, late_init=False):
 
     try:
         initial = send(expected=b"OFFLINE DEMO")
-        assert b"WASD" in initial and b"^C" in initial
+        assert b"WASD nav   Space Play/Pause   Enter select" in screen[-2] and b"^C" in initial
         capture(initial, b"h")
         if late_init:
             assert not config.parent.exists()
-            subprocess.run([BINARY, "--keymap", "classic", "config", "init"],
+            subprocess.run([BINARY, "config", "init"],
                            env=env, check=True, stdout=subprocess.PIPE)
             assert config.is_file()
-            send(b"\x12", b"Config reloaded")
+            send(b"R", b"Config reloaded")
             config.write_text('schema_version=1\n[keys]\nfilter="e"\n')
             send(expected=b"E filter")
             config.write_text('schema_version=1\n')
-            send(expected=b"Q filter")
+            send(expected=b"/ filter")
         assert not screen[0].strip() and not screen[-1].strip()
         assert all(line[0] == line[-1] == 32 for line in screen)
         if width >= 100:
@@ -103,7 +104,14 @@ def check(width, height, no_mouse, root, late_init=False):
             if not no_mouse:
                 assert b"Lyrics | Comments" not in b"".join(screen)
                 assert screen[row - 1][-2] == ord("<")
-                send(mouse(0, width - 1, row), b"Lyrics | Comments")
+                send(b"d", b"Lyrics | Comments")
+                assert screen[row - 1][column - 1] == ord("<")
+                send(b"a")
+                assert b"Lyrics | Comments" not in b"".join(screen)
+                send(b"d", b"Lyrics | Comments")
+                send(mouse(0, column, row))
+                send(b"a")
+                assert b"Lyrics | Comments" in b"".join(screen)
             assert screen[row - 1][column - 1] == ord(">")
         if not no_mouse:
             if width < 100:
@@ -111,7 +119,7 @@ def check(width, height, no_mouse, root, late_init=False):
             send(mouse(0, *position(b"Queue")), b"3 tracks")
             assert b"Lyrics | Comments | Related | Queue" in b"".join(screen)
             send(mouse(0, *position(b"Info")), b"TRACKS")
-            assert b"3 tracks" not in b"".join(screen)
+            assert (b"3 tracks" in b"".join(screen)) == (width >= 100)
             send(mouse(0, *position(b"Info")), b"3 tracks")
             send(mouse(0, *position(b"Lyrics")), b"Count every window")
             send(b"\x1b", b"TRACKS")
@@ -120,10 +128,10 @@ def check(width, height, no_mouse, root, late_init=False):
         step = 7 if width == 120 else 6
         gap = b" " * (step - 1)
         paused = b"<" + gap + b">" + gap + b">"
-        send(mouse(0, *position(b"64%")))
-        assert b"######----  64%" in screen[-5] and b"II " in screen[-5]
-        send(mouse(64, *position(b"######----")), b"64%" if no_mouse else b"######+---  69%")
-        send(mouse(65, *position(b"%")), b"######----  64%")
+        send(mouse(0, *position(b"80%")))
+        assert b"########--  80%" in screen[-5] and b"II " in screen[-5]
+        send(mouse(64, *position(b"########--")) * 3, b"80%" if no_mouse else b"########.-  83%")
+        send(mouse(65, *position(b"%")), b"########--  80%")
         if no_mouse:
             send(mouse(0, *position(b"II ")))
             assert b"II " in screen[-5]
@@ -151,14 +159,18 @@ def check(width, height, no_mouse, root, late_init=False):
             send(mouse(65, 36, 8), b"02 / 24")
             send(mouse(0, *position(b"[+ Playlist]")), b"ADD TO PLAYLIST")
             send(b"\x1b", b"WASD")
+            send(b"\x01", b"ADD TO PLAYLIST")
+            send(b"\x1b", b"WASD")
+            send(b"\x11", b"APPEND TO QUEUE")
+            send(b"\x1b", b"WASD")
         send(b"?", b"HELP")
         send(b"\x1b", b"WASD")
-        send(b"q", b"FILTER")
+        send(b"/", b"FILTER")
         send(b"qws", b"qws")
         send(b"\x1b", b"WASD")
         for value, suffix in (("false", b"l"), ("true", b"h")):
             config.write_text(f"schema_version=1\n[ui]\nplain=true\nmouse={value}\npadding={value}\n")
-            capture(send(b"\x12", b"Config reloaded"), suffix)
+            capture(send(b"R", b"Config reloaded"), suffix)
             assert position(b"vibes") == ((3, 2) if value == "true" else (2, 1))
             send(b"w", b"WASD")
         # Automatic updates must redraw hints immediately, even when paused.
@@ -187,6 +199,19 @@ def check(width, height, no_mouse, root, late_init=False):
         send(b"x", b"FILTER")
         send(b"\x1b", b"X filter")
         assert not drain(master, 0.25), "Unexpected redraw while paused"
+        # A Unix terminal sends NUL for Ctrl+Space. Exercise it without a live account.
+        config.write_text('schema_version=1\n[keys]\nmusic_search=[]\nfilter="Ctrl+Space"\n')
+        send(expected=b"^Space filter")
+        send(b"\x00", b"FILTER")
+        send(b"\x1b", b"^Space filter")
+        relaunch = width == 120 and not no_mouse
+        if relaunch:
+            # Hide both panels and quit while visiting Browse temporarily.
+            send(mouse(0, screen[row - 1].index(b"<") + 1, row))
+            send(mouse(0, column, row))
+            assert screen[row - 1][1] == ord(">") and screen[row - 1][-2] == ord("<")
+            send(b"a")
+            assert screen[row - 1][1] != ord(">")
         send(b"\x03", b"QUIT VIBES?")
         send(b"\x1b", b"WASD")
         os.write(master, b"\x03\r")
@@ -195,6 +220,17 @@ def check(width, height, no_mouse, root, late_init=False):
         capture(final, b"l")
         assert b"\x1b[?25h" in final and b"\x1b[?1049l" in final
         assert original == termios.tcgetattr(tty)
+        if relaunch:
+            screen = [bytearray(b" " * width) for _ in range(height)]
+            proc = spawn_pty(args, tty, env)
+            send(expected=b"OFFLINE DEMO")
+            assert screen[row - 1][1] == ord(">") and screen[row - 1][-2] == ord("<")
+            send(b"d", b"Lyrics | Comments")
+            send(b"a")
+            assert b"Lyrics | Comments" not in b"".join(screen)
+            os.write(master, b"\x03\r")
+            assert proc.wait(timeout=3) == 0
+            assert original == termios.tcgetattr(tty)
         print(f"{width}x{height} mouse={not no_mouse} passed")
     finally:
         if proc.poll() is None:

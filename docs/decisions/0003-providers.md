@@ -87,3 +87,15 @@ With catalog permission, the visible Related tab requests anonymous recommendati
 YouTube Music supplies Home, Explore and Charts through the anonymous catalog helper. Use returned sections containing supported songs or collections. Avoid invented personalized rows or sharing the Google grant with the helper. Cache public groups for up to 24 hours in the existing channel-bound seven-day snapshot. Keep open folders session-local.
 
 Only explicit `login --remember` requests offline access. Check the saved grant in Secret Service or Keychain before rendering sign-in. Bind the prior agreement to the client, scope, enabled features and notice revision. Resume directly into Playlists only after Google accepts the grant. Limit reuse to seven days even if rotated. Keep the one-hour foreground boundary. Treat local logout, metadata deletion and provider revocation as separate operations. See [the setup guide](../authentication.md#remember-a-sign-in).
+
+## Phase 6.1 · Optional For You · 2026-12-13
+
+The owner selected ytm-player's signed-in Music Home approach with a risk warning at login. Revision 39 adds a narrow exception to the anonymous catalog decision for a private experiment. With an explicitly supplied ytmusicapi browser session and fresh consent, replace public Home with For You and use that session for its playlist and mix cards. Check channel identity for each request. Preserve the existing Google login, anonymous search, Explore, Charts, lyrics, radio and playback boundaries. Keep the feed in session memory only. Do not copy ytm-player code, discover browser profiles, renew browser sessions or save new credentials. Listener consent does not confer provider permission. Live testing and distribution remain separate decisions.
+
+## Phase 6.1 · Signed-in Browse · 2026-12-13
+
+Revision 40 extends the optional Music session to all listener-initiated Browse reads, matching the scope requested after the Home-only preview. Include Search, Top Picks, Radio, Discovery, Explore, Charts and nested collections. Keep the existing explicit file option and per-login risk decision. Retain the isolated per-request helper and channel check. No signed-in background reads, new storage or silent public fallback. Preserve public Browse as the default. The provider chooses the results and some feeds are regional. Provider permission remains necessary.
+
+## Phase 6.1 · Hybrid access · 2026-12-13
+
+The owner confirmed the hybrid approach. Keep desktop OAuth and the YouTube Data API for channel checks, owned playlist reads and authorized public comments. Use `ytmusicapi` for Music discovery and lyrics under the limits above. This keeps the Google grant out of the Music helper while supporting personalized Browse. The relative risk of account suspension is unknown. Playlist additions remain [session-only](../navigation.md#add-to-a-playlist).

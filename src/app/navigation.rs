@@ -45,62 +45,39 @@ impl App {
         }
     }
 
-    pub(crate) fn browse_title(&self, index: usize) -> String {
-        if self.music.is_some() {
-            return self.music_browse_title(index);
-        }
-        let action = self.sidebar()[index];
-        match index {
-            _ if action == Queue => format!("Queue   {:>3}", self.player.queue().len()),
-            _ if action == RevokeAccess => "Account".into(),
-            0 if self.is_local() => "Local files".into(),
-            3..=5 => PLAYLISTS[index - 3].into(),
-            _ => action.label().into(),
-        }
-    }
-
     pub(crate) fn at_playlists(&self) -> bool {
         matches!(self.view().route, Route::Playlists | Route::Shelf(_, None))
             || self.music_page().is_some_and(|page| page.playlist_index())
     }
 
     pub(super) fn sync_sidebar(&mut self) {
-        let action = match self.view().route {
+        use browse::Entry::{Command, Playlist};
+        let entry = match self.view().route {
             Route::Music(ref page) => {
-                if let Some(action) = page.mix
-                    && let Some(index) = (0..self.browse_len())
-                        .find(|&i| self.browse_entry(i) == Some(browse::Entry::Command(action)))
-                {
-                    self.browse = index;
-                }
-                return;
+                let Some(action) = page.mix else { return };
+                Command(action)
             }
-            Route::Home | Route::Local(_) => Home,
-            Route::Library => Library,
-            Route::Playlists | Route::Shelf(_, None) => Playlists,
-            Route::Search(_) => Filter,
+            Route::Home | Route::Local(_) => Command(Home),
+            Route::Library => Command(Library),
+            Route::Playlists | Route::Shelf(_, None) => Command(Playlists),
+            Route::Search(_) => Command(Filter),
             Route::Mix {
                 station, discovery, ..
-            } => {
-                if discovery {
-                    Discovery
-                } else if station {
-                    Radio
-                } else {
-                    Recommendations
-                }
-            }
-            Route::Collection(Item::Playlist(i)) | Route::Shelf(_, Some(i)) => {
-                self.browse = 3 + i as usize;
-                return;
-            }
+            } => Command(if discovery {
+                Discovery
+            } else if station {
+                Radio
+            } else {
+                Recommendations
+            }),
+            Route::Collection(Item::Playlist(id)) | Route::Shelf(_, Some(id)) => Playlist(id),
             _ => return,
         };
-        self.browse = self
-            .sidebar()
-            .iter()
-            .position(|&a| a == action)
-            .unwrap_or_default();
+        if let Some(index) = self.browse_entries().iter().position(|&row| row == entry) {
+            self.browse = index;
+        } else if self.music.is_none() {
+            self.browse = 0;
+        }
     }
     pub(super) fn push(&mut self, route: Route) {
         let route = match (self.view().route.names(), route) {
@@ -204,11 +181,7 @@ impl App {
     }
     pub(super) fn open(&mut self) {
         match self.focus {
-            Pane::Browse if self.music.is_some() => self.open_browse_entry(),
-            Pane::Browse => match self.browse {
-                3..=5 => self.push(Route::Collection(Item::Playlist(self.browse as u16 - 3))),
-                n => self.action(self.sidebar()[n]),
-            },
+            Pane::Browse => self.open_browse_entry(),
             Pane::List => match self.view().selected() {
                 Some(Item::More) => self.request(Read::More),
                 Some(Item::Track(id)) => self.play_track(id),
@@ -239,22 +212,26 @@ impl App {
         }
     }
     pub(super) fn cycle(&mut self, reverse: bool) {
-        if !(self.split() || self.sidebar_fits() && self.rail) {
-            self.focus = Pane::List;
-            return;
+        // Always traverse Browse, list and Info, including temporarily hidden panes.
+        self.focus = match (self.focus, reverse) {
+            (Pane::List, true) => Pane::Browse,
+            (Pane::List, false) | (Pane::Browse, true) => self.context,
+            (Pane::Browse, false) | (_, true) => Pane::List,
+            (_, false) => Pane::Browse,
+        };
+        if self.focus == self.context {
+            self.refresh_side();
         }
-        let mut panes = vec![Pane::List];
-        if self.split() && self.context != Pane::List {
-            panes.push(self.context)
+    }
+
+    pub(super) fn toggle_focus(&mut self, pane: Pane) {
+        self.focus = if self.focus == pane { Pane::List } else { pane };
+        if self.focus == self.context {
+            self.refresh_side();
         }
-        if self.sidebar_fits() && self.rail {
-            panes.push(Pane::Browse)
-        }
-        let n = panes.iter().position(|p| *p == self.focus).unwrap_or(0);
-        self.focus = panes[(n + if reverse { panes.len() - 1 } else { 1 }) % panes.len()];
     }
 
     pub(super) fn dismiss_context(&mut self) {
-        (self.focus, self.context) = self.owner.take().unwrap_or((Pane::List, self.context));
+        self.focus = self.owner.take().unwrap_or(Pane::List);
     }
 }

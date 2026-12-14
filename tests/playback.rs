@@ -263,6 +263,33 @@ fn failure_pauses_but_only_matching_samples_can_move_the_retry_position() {
 }
 
 #[test]
+fn volume_steps_span_minus_sixty_db_to_unity_with_a_separate_zero() {
+    let mut p = Player::default();
+    p.set_volume(0);
+    assert_eq!(p.intent().volume.gain(), 0.0);
+    assert!(p.intent().muted);
+    assert!(!p.muted);
+
+    for step in 1..=30 {
+        p.adjust_volume(1);
+        let intent = p.intent();
+        assert!(!intent.muted);
+        assert_eq!(intent.volume.step(), step);
+        let db = 20.0 * intent.volume.gain().log10();
+        let expected = -60.0 + f64::from(step - 1) * 60.0 / 29.0;
+        assert!((db - expected).abs() < 1e-10);
+        p.set_volume(p.volume());
+        assert_eq!(p.intent().volume, intent.volume);
+    }
+    assert_eq!(p.intent().volume.gain(), 1.0);
+    p.muted = true;
+    p.adjust_volume(-30);
+    p.adjust_volume(1);
+    assert!(p.intent().muted);
+    assert_eq!(p.volume_step(), 1);
+}
+
+#[test]
 fn volume_clamps_before_crossing_the_decoder_boundary() {
     let mut p = Player::default();
     p.set_volume(u8::MAX);

@@ -21,7 +21,7 @@ pub const YOUTUBE_MUSIC: &[Blocker] = &[
     Blocker {
         capability: "search",
         reason: "catalog_unverified",
-        message: "Search songs in vibes login with permission and ytmusicapi 1.12.4. CLI search uses demo data.",
+        message: "Use Search in vibes login with permission and ytmusicapi 1.12.4. CLI search uses demo data.",
     },
     Blocker {
         capability: "library",

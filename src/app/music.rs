@@ -24,7 +24,7 @@ pub struct MusicPage {
 }
 
 impl MusicPage {
-    pub(crate) fn refreshable(&self) -> bool {
+    pub(crate) fn manual_mix(&self) -> bool {
         self.key.is_some() && matches!(self.mix, Some(Recommendations | Radio | Discovery))
     }
 
@@ -59,7 +59,9 @@ pub enum CatalogQuery {
 pub enum MusicRequest {
     Sections {
         group: usize,
-        refresh: bool,
+    },
+    RefreshBrowse {
+        page: usize,
     },
     Shelf {
         group: usize,
@@ -114,7 +116,7 @@ pub(super) struct Music {
     pub(super) lyric_status: Option<&'static str>,
     request: Option<MusicRequest>,
     destinations: Option<Arc<MusicPage>>,
-    // Keep references to source lists for queue titles, including after Back.
+    // Keep references to source lists for queue titles, even after leaving a list.
     automatic_queue: Option<(Arc<MusicPage>, u64)>,
     tracks: std::collections::BTreeMap<u16, Arc<MusicPage>>,
 }
@@ -136,9 +138,8 @@ impl App {
     pub fn music(config: Config, direct: bool) -> Self {
         let mut app = Self::local(vec![], false, false);
         app.config = config;
-        app.rail = true;
+        app.pins.browse = true;
         app.context = Pane::Lyrics;
-        app.collapsed_pane = app.context;
         app.music = Some(Music {
             direct,
             ..Music::default()
@@ -303,6 +304,15 @@ impl App {
     }
 
     pub fn show_music(&mut self, page: Arc<MusicPage>) {
+        let replace = page.manual_mix() && self.music_page().is_some_and(|p| p.mix == page.mix);
+        self.display_music(page, replace);
+    }
+
+    pub fn replace_music(&mut self, page: Arc<MusicPage>) {
+        self.display_music(page, true);
+    }
+
+    fn display_music(&mut self, page: Arc<MusicPage>, replace: bool) {
         if let Some(music) = &mut self.music {
             if page.playlist_index() {
                 music.destinations = Some(page.clone());
@@ -315,15 +325,12 @@ impl App {
         }
         self.layer = None;
         self.owner = None;
-        // The unloaded collection is a retry state, never a step before
-        // Playlists in Back history. Reopening the root keeps local filters.
-        let same_mix = page.refreshable() && self.music_page().is_some_and(|p| p.mix == page.mix);
-        if same_mix || (!page.songs() && self.music_page().is_some_and(|p| !p.songs())) {
+        // Replace the unloaded retry state in place. Reopening the root keeps local filters.
+        if replace || (!page.songs() && self.music_page().is_some_and(|p| !p.songs())) {
             if self.music_page().is_some_and(|p| p.key != page.key) {
-                if same_mix {
-                    // Refresh replaces the results without adding a Back step.
+                if replace {
+                    // Refresh replaces the results in place.
                     self.nav.generation += 1;
-                    self.nav.forward.clear();
                 }
                 self.nav.view = View::new(Route::Music(page));
             }
@@ -345,10 +352,7 @@ impl App {
                 }
             }
         }
-        for view in std::iter::once(&mut self.nav.view)
-            .chain(&mut self.nav.back)
-            .chain(&mut self.nav.forward)
-        {
+        for view in std::iter::once(&mut self.nav.view).chain(&mut self.nav.parents) {
             view.refresh_music(page, playlists);
         }
     }
@@ -423,9 +427,9 @@ impl App {
             self.nav.view.marks.remove(track);
         }
         self.notice = if count == 0 {
-            format!("Already in {}", page.title)
+            format!("Already in session copy of {}", page.title)
         } else {
-            format!("Added {count} to {} (session only)", page.title)
+            format!("Added {count} to session copy of {}", page.title)
         };
     }
 
@@ -538,14 +542,14 @@ impl App {
     // Let an explicit Refresh use the song chosen before opening this mix.
     // Moving between mixes must not pick up their highlighted rows as seeds.
     fn refresh_seed(&self) -> Option<u16> {
-        let source = self.nav.back.last()?;
+        let source = self.nav.parents.last()?;
         let Route::Music(page) = source.route() else {
             return None;
         };
         let Item::Track(id) = source.selected()? else {
             return None;
         };
-        if page.refreshable() || !page.row(Item::Track(id))?.available {
+        if page.manual_mix() || !page.row(Item::Track(id))?.available {
             return None;
         }
         Some(id)
@@ -569,7 +573,9 @@ impl App {
             Artist => self.music_page().is_some_and(|p| p.songs()),
             PageUp | PageDown => false,
             Sort => loaded,
-            Refresh => self.music_page().is_some_and(MusicPage::refreshable),
+            Refresh => self
+                .music_page()
+                .is_some_and(|p| p.manual_mix() || (p.key.is_some() && p.mix == Some(Browse))),
             Remove | Queue | Jump | Next | Previous | Louder | Quieter | Mute | Seek | Rewind
             | Range | Append | PlayNext | MoveUp | MoveDown | Undo | Shuffle => {
                 !self.external_music()
@@ -582,8 +588,11 @@ impl App {
         if self.music.is_some() {
             match a {
                 Library => return "Playlists",
-                Artist => return "Entry details",
-                WriteComment if self.public_comments() => return "Write a public comment or reply",
+                Artist => return "Show song details",
+                WriteComment if self.public_comments() && self.conversation.open => {
+                    return "Write a public reply";
+                }
+                WriteComment if self.public_comments() => return "Write a public comment",
                 Pause if self.external_music() => return "Open in YouTube Music",
                 _ => {}
             }
@@ -629,6 +638,10 @@ impl App {
             Recommendations | Radio | Discovery => self.music_mix(action),
             Refresh => {
                 if let Some(key) = page.key {
+                    if page.mix == Some(Browse) {
+                        self.music_request(MusicRequest::RefreshBrowse { page: key });
+                        return true;
+                    }
                     self.music_request(MusicRequest::RefreshCatalog {
                         page: key,
                         seed: if page.mix == Some(Discovery) {
@@ -660,14 +673,6 @@ impl App {
                 {
                     self.music_request(MusicRequest::Details(id));
                 }
-            }
-            Cancel
-                if self.focus == Pane::List
-                    && self.view().range.is_none()
-                    && self.view().marks.is_empty()
-                    && !self.nav.back.is_empty() =>
-            {
-                self.action(Back)
             }
             Open if self.focus == Pane::List && page.key.is_none() => {
                 self.music_request(MusicRequest::LoadPlaylists)
