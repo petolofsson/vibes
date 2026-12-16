@@ -354,7 +354,7 @@ pub async fn run(
     result
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::process::Command;
@@ -362,7 +362,6 @@ mod tests {
     // Run the failing case in a disposable process. The application has no
     // panic trigger, and the test runner never owns the child's terminal.
     #[test]
-    #[cfg(target_os = "linux")]
     fn panic_restores_terminal() {
         if let Some(mode) = std::env::var_os("VIBES_TEST_CHILD") {
             crate::diagnostics::log::configure(Default::default());

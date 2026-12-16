@@ -15,7 +15,7 @@ After the first successful workflow run and the owner file lands on main, config
 
 ## Checks and delivery
 
-The [workflow](../.github/workflows/ci.yml) runs on PRs into main and pushes to main. It uses hosted runners, read-only repository access, pinned action commits and checksum-verified tools. Keep accounts and secrets out of CI. Linux exercises minimal, default and full features, including the synthetic Spotify callback. macOS runs default tests and full-feature Clippy. Host-only ignored cases, Debian and Arch packaging, native playback, signing and live authorization remain separate [release checks](phase-6.md#repeat-the-checks).
+The [workflow](../.github/workflows/ci.yml) runs on PRs into main and pushes to main. It uses hosted runners, read-only repository access, pinned action commits and checksum-verified tools. Keep accounts and secrets out of CI. Linux exercises minimal, default and full features, including the synthetic Spotify callback. macOS runs default tests and full-feature Clippy. A required Linux job builds on Ubuntu 22.04. It runs both player configurations through doctor, setup, settings and demo search, then checks the Spotify executable starts in Debian 13, Arch, CachyOS and Ubuntu 22.04, 24.04 and 26.04 containers. Host-only ignored cases, native packaging, playback, signing and live authorization remain separate [release checks](phase-6.md#repeat-the-checks).
 
 After successful main checks, Actions builds two private Linux x86_64 previews on Ubuntu 22.04. Each download contains an archive and SHA-256 checksum. The archive includes a commit ID, compiler details and instructions. Artifacts expire after seven days. There is no automatic release, deployment or invitation.
 

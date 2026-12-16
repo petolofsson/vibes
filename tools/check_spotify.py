@@ -1,4 +1,5 @@
 """Offline PTY and local callback tests. Never follow the redirect to Spotify."""
+import argparse
 import os
 from pathlib import Path
 import pty
@@ -12,17 +13,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from baseline import ENV, drain, spawn_pty
 from check_login import get
 
-BINARY = Path("target/release/examples/spotify")
 CLIENT = b"acbd" * 8
 OPEN = b"\x1bOS"  # remapped to F4
 
 
-def check(root, action):
+def check(root, action, binary):
     master, tty = pty.openpty()
     termios.tcsetwinsize(tty, (24, 80))
     old = termios.tcgetattr(tty)
     env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), BROWSER="CANARY", NO_COLOR="1")
-    args = [BINARY] if action == "demo" else [BINARY, "--check-live"]
+    args = [binary] if action == "demo" else [binary, "--check-live"]
     proc = spawn_pty(args, tty, env)
     # This path uses only single-cell characters. Ratatui changes individual
     # cells even within words. Reconstruct changed rows across draws.
@@ -136,6 +136,9 @@ def check(root, action):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=Path("target/release/examples/spotify"))
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as home:
         root = Path(home).resolve()
         directory = (root / "Library/Application Support" if sys.platform == "darwin" else root) / "vibes"
@@ -144,7 +147,7 @@ if __name__ == "__main__":
         settings = 'schema_version=1\n[keys]\nopen="F4"\nquit="F3"\n'
         config.write_text(settings)
         for case in ("demo", "cancel", "deny", "interrupt"):
-            check(root, case)
+            check(root, case, args.binary)
         assert [p for p in root.rglob("*") if p.is_file()] == [config]
         assert config.read_text() == settings
     print("Spotify PTY passed. Simulation, consent, resize, denial, interrupt and cleanup verified.")

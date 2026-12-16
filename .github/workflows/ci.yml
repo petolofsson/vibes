@@ -15,6 +15,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
   RUSTUP_TOOLCHAIN: '1.96.0'
   INSTA_UPDATE: 'no'
 
@@ -67,12 +68,46 @@ jobs:
       - name: Exercise the offline Spotify terminal and synthetic callback
         if: runner.os == 'Linux'
         run: |
-          cargo build --locked --release --example spotify
-          python3 -B tools/check_spotify.py
+          cargo build --locked --example spotify
+          python3 -B tools/check_spotify.py --binary target/debug/examples/spotify
+
+  distributions:
+    name: Debian, Arch, CachyOS and Ubuntu CLI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build both Linux configurations on the oldest Ubuntu target
+        run: |
+          cargo build --locked --bin vibes --no-default-features
+          cp target/debug/vibes target/vibes-minimal
+          cargo build --locked --bin vibes --example spotify
+      - name: Check both players and the standalone tester in pinned images
+        run: |
+          for image in \
+            debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 \
+            archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c \
+            cachyos/cachyos:latest@sha256:ddf8bc3d69a59bafff3092e74e4ab73e760753618536a3af31e657f1d450cff4 \
+            ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f \
+            ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+          do
+            echo "::group::$image"
+            docker pull "$image"
+            bash tools/check_images.sh target/vibes-minimal target/debug/vibes "$image"
+            docker run --rm --pull=never --network=none --user=65534:65534 --cap-drop=ALL \
+              --security-opt=no-new-privileges -v "$PWD/target/debug/examples/spotify:/spotify:ro" \
+              "$image" /spotify --help
+            echo "::endgroup::"
+          done
 
   review:
     name: Ready for review
-    needs: [policy, test]
+    needs: [policy, test, distributions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -80,6 +115,7 @@ jobs:
       - run: |
           test "${{ needs.policy.result }}" = success
           test "${{ needs.test.result }}" = success
+          test "${{ needs.distributions.result }}" = success
 
   preview:
     name: Private Linux previews
