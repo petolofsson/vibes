@@ -1,11 +1,10 @@
 //! Explicit consent precedes both loopback and network access.
 use super::{
     Result,
-    api::{Check, EXPIRED, SCOPE, Session},
-    oauth::Attempt,
     terminal::{Page, Ui},
 };
 use vibes::actions::Action::*;
+use vibes_spotify::{Attempt, Check, EXPIRED, SCOPE, Session};
 
 fn consent() -> Page {
     Page::new(
@@ -65,7 +64,7 @@ pub async fn run(ui: &mut Ui) -> Result<()> {
         )
         .await?;
     drop(id);
-    tokio::time::timeout_at(session.expires, dashboard(ui, &mut session))
+    tokio::time::timeout_at(session.expires(), dashboard(ui, &mut session))
         .await
         .map_err(|_| EXPIRED)?
 }

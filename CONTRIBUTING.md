@@ -1,5 +1,15 @@
 # Working on vibes
 
+## Issue or pull request?
+
+- **Open a small PR directly** for a focused bug fix, regression test or documentation correction. Include reproduction steps and evidence.
+- **Open an issue first** for a new feature, UI or shortcut change, provider interface, dependency, permission, storage change or large refactor. Agree on scope with the owner, then link the issue from each small PR. A previously agreed issue covers follow-up work within scope.
+- Report sensitive issues privately to the owner. Never include account data, raw logs, credentials or private links.
+
+Branch from current `main`. Keep unrelated edits separate. A draft PR is welcome for early feedback. Ask @petolofsson to review the final diff and leave merging to the owner. Re-request review after changes. See [provider development](docs/provider-development.md) and [GitHub checks and owner review](docs/github.md).
+
+## Local workflow
+
 Read [AGENTS.md](AGENTS.md) and [BRIEF.md](BRIEF.md) in full. Read the [current handoff](handoff.md). Check Git status, [progress and approvals](ROADMAP.md) and the affected decision records. Preserve existing changes and stable brief section IDs. Use public documentation for workflow research only. Do not import reference code, assets, branding or history.
 
 Work within the approved phase. Record the decision, changed files, commands, observed results, limitations, open risks and next task. At every boundary give the owner a short summary and wait for approval before starting the next phase. External publication needs separate permission.

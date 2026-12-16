@@ -1,5 +1,7 @@
 # Architecture
 
+The [workspace and provider guide](provider-development.md) describes the independent Spotify crate, the player dependency boundary and the proposed shared contract.
+
 **Approved foreground design** — One foreground Rust application owns the session. A pure state update handles typed actions. Ratatui draws a projection of that state. Tokio runs bounded effects. In Phase 2 a single supervised mpv child owns decoding for authorized media. No resident daemon. Phase 1 uses in-memory fixtures, a virtual clock and fake transport.
 
 ## Phase 1 implementation

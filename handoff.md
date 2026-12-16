@@ -4,6 +4,8 @@ Stay in Phase 6.1 until the owner approves Phase 7. Preserve credentials, keyrin
 
 ## Next session
 
+Check the [provider workspace PR and GitHub workflow](docs/github.md) before granting contributor access. Review protection requires a supported plan. The [Spotify tester](docs/spotify-tester.md) needs no repository access.
+
 Start with the [resize lab at 41×30](docs/previews/resizing/index.html#B). From the repository root, run `xdg-open "file://$PWD/docs/previews/resizing/index.html#B"`. The terminal player still uses overlays.
 
 - **Decided** — Minimal uses [B · Even split](vibes-resizing.md#selected-minimal-layout--b--phase-61) with [original B · Edge tabs](vibes-resizing.md#selected-minimal-frames--b--edge-tabs). Stack the list, Info and framed playbar. Keep the active lyric centered or the current comment passage visible. Reserve two terminal cells for ASCII `II`.

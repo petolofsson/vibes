@@ -1,5 +1,7 @@
 # Spotify experiment · Phase 5.5
 
+For the Linux preview see the [tester guide](spotify-tester.md). Contributors can [work on the Spotify crate independently](provider-development.md).
+
 The [standalone example](../examples/spotify/main.rs) has two modes. The offline mode simulates a controller. The live mode tests read access while Spotify handles playback. Both work independently of the YouTube Music player.
 
 ## Try it without an account
@@ -48,6 +50,7 @@ Use a private terminal and a browser on the same machine. The tester with Premiu
 These developer checks use synthetic data, a temporary local listener and a private terminal. They never follow the sign-in redirect to Spotify.
 
 ```sh
+cargo test --locked --offline -p vibes-spotify
 cargo test --locked --offline --example spotify
 cargo build --locked --offline --release --example spotify
 python3 -B tools/check_spotify.py
