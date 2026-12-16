@@ -3,25 +3,25 @@ source: tests/offline.rs
 expression: "screen(&a, false)"
 ---
 
-  vibes  < Back  Library                 Playlists  Browse  Info  OFFLINE DEMO
-
- +----------------------------------------------------------------------------+
- |                                                                            |
- | >Lyrics | Comments | Related | Queue                                       |
- |                                                                            |
- |  Window Seat                                                    Follow on  |
- >  ------------------------------------------------------------------------  >
- |                                                                            |
- |  01:11  Hands on the rail                                                 ||
- | >01:17  Count every window                                                #|
- |  01:23  Watch the light turn pale                                         ||
- |  01:38  Wheels on the wire                                                ||
+  vibes  < Night Lines / Library         Playlists  Browse  Info  OFFLINE DEMO
+ +- LIBRARY --- 01 / 37 --------------+---------------------------------------+
+ |  Saved music and artists           |                                       |
+ |  --------------------------------  | >Lyrics | Comments | Related | Queue  |
+ |     01  Night Lines         Album  |                                       |
+ |     02  海辺の駅 🚉         03:31  |  Window Seat               Follow on  |
+ |     03  Café sur la mer     03:32  |  -----------------------------------  |
+ >     04  موج البحر           03:33  >                                       |
+ |     05  Signals 👩‍🚀          03:34  |  01:04  Green lights on the river    ||
+ |     06  We took the last t~ 03:35  |  01:11  Hands on the rail            #|
+ |     07  Field recording     03:36  | >01:17  Count every window           #|
+ |     08  Untitled            03:37  |  01:23  Watch the light turn pale    ||
+ |     09  North Ferry                |  01:38  Wheels on the wire           ||
  +----------------------------------------------------------------------------+
 
  +----------------------------------------------------------------------------+
  |   01:18  =================|-------------------------------------- -03:00   |
  |                                                                            |
- |   <    II     >        Window Seat  /  North Ferry       ########--  80%   |
+ |   <    II     >        Window Seat  /  North Ferry  [+]  ########--  80%   |
  +----------------------------------------------------------------------------+
 
   WASD nav   Space play/pause   Enter seek   Esc back         ? help   ^C quit

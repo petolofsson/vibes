@@ -9,6 +9,7 @@ mod library;
 mod session;
 mod vault;
 
+use crate::terminal::Failure;
 use serde::Deserialize;
 use std::{
     io::{self, Read},
@@ -106,7 +107,7 @@ enum Error {
     Missing,
     Private,
     Invalid,
-    Terminal,
+    Terminal(Failure),
     Callback,
     TimedOut,
     Denied,
@@ -122,9 +123,9 @@ enum Error {
     Interrupted,
 }
 
-impl From<io::Error> for Error {
-    fn from(_: io::Error) -> Self {
-        Self::Terminal
+impl From<Failure> for Error {
+    fn from(stage: Failure) -> Self {
+        Self::Terminal(stage)
     }
 }
 
@@ -151,7 +152,7 @@ impl Error {
                 "invalid_client_file",
                 "Expected a Google Desktop app JSON file up to 16 KiB",
             ),
-            Self::Terminal => (
+            Self::Terminal(_) => (
                 1,
                 "terminal_error",
                 "Terminal unavailable. Try again in a local terminal",
@@ -222,14 +223,23 @@ impl Error {
         }
     }
 
+    // Keep the command's public error code stable while identifying the
+    // failing operation in the local log.
+    fn diagnostic_code(&self) -> &'static str {
+        match self {
+            Self::Terminal(stage) => stage.code(),
+            _ => self.details().1,
+        }
+    }
+
     fn warn(&self) {
-        crate::diagnostics::log::warn("youtube", self.details().1);
+        crate::diagnostics::log::warn("youtube", self.diagnostic_code());
     }
 
     fn report(self, json: bool) -> ExitCode {
         let (status, code, message) = self.details();
         if self != Self::Interrupted {
-            crate::diagnostics::log::error("youtube", code);
+            crate::diagnostics::log::error("youtube", self.diagnostic_code());
         }
         crate::cli::fail(json, status, code, message)
     }
@@ -275,7 +285,7 @@ pub fn login(
         .enable_all()
         .build()
     else {
-        return Error::Terminal.report(false);
+        return Error::Terminal(Failure::Runtime).report(false);
     };
     if check {
         if authorized_audio && let Err(message) = runtime.block_on(direct::preflight()) {

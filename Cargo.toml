@@ -90,3 +90,8 @@ redundant_clone = "warn"
 [[example]]
 name = "spotify"
 test = true
+
+# Private playback probe. Never bundled with the read-only checker.
+[[example]]
+name = "spotify_stream"
+test = true

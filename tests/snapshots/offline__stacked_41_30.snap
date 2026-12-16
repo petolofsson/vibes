@@ -1,0 +1,34 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+ vibes     Playlists  Browse  Info  DEMO
+╭ TRACKS ─── 04 / 24 ───────────────────╮
+│ Night Lines  /  North F… [+ Playlist] │
+│ ───────────────────────────────────── │
+│     01  Sleepers                02:17 │
+│     02  East Platform           03:21 │
+>     03  South of Dawn           05:03 │
+│ II  04  Window Seat             04:18 │
+│     05  Railway Glass           02:28 │
+│     06  Signal Lights           03:46 │
+│     07  Twin Rivers             04:01 │
+│     08  Semaphore               03:18 │
+╰───────────────────────────────────────╯
+╭──Lyrics | Comments | Related | Queue──>
+│                                       │
+│  01:04  Green lights on the river    ││
+│  01:11  Hands on the rail            ┃│
+│                                      ┃│
+│  01:17  Count every window           ┃│
+│                                      ┃│
+│  01:23  Watch the light turn pale    ││
+│  01:38  Wheels on the wire           ││
+│  02:05  A bell in the rain           ││
+│                                       │
+╰───────────────────────────────────────╯
+╭───────────────────────────────────────╮
+│ 01:18  ───────•─────────────── −03:00 │
+│  <   ▶   >    Window Seat   ▮▮▮▯  80% │
+╰───────────────────────────────────────╯
+ WASD nav   ␣ play/pause         ⌃C quit

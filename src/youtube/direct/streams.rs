@@ -1,5 +1,5 @@
 //! Per-login resolver state. No media connection or decoder for speculative work.
-use super::{TrackId, Url, media_url, resolve};
+use super::{PlayError, TrackId, Url, media_url, resolve};
 use futures_util::future::BoxFuture;
 use std::{
     collections::VecDeque,
@@ -16,7 +16,7 @@ const MARGIN: u64 = 60;
 const COOLDOWN: Duration = Duration::from_secs(300);
 
 pub(super) type Shared = Arc<Mutex<Links>>;
-pub(super) type Lookup = BoxFuture<'static, Result<Option<Url>, &'static str>>;
+pub(super) type Lookup = BoxFuture<'static, Result<Option<Url>, PlayError>>;
 pub(super) type Installation = (PathBuf, u64, u64, i64, i64);
 
 struct Link {
@@ -31,6 +31,18 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+// Only an unambiguous deadline can distinguish a stale link from a
+// general server denial. Never expose the URL or its timestamp to the log.
+fn expiry(url: &Url) -> Option<u64> {
+    let mut values = url.query_pairs().filter(|(key, _)| key == "expire");
+    let expires = values.next()?.1.parse().ok()?;
+    values.next().is_none().then_some(expires)
+}
+
+pub(super) fn expired(url: &Url) -> bool {
+    expiry(url).is_some_and(|deadline| deadline <= now())
 }
 
 #[derive(Default)]
@@ -61,11 +73,10 @@ impl Links {
     pub(super) fn remember(&mut self, id: TrackId, url: &Url, address: Zeroizing<String>) {
         self.invalidate(&id);
         // Unknown lifetimes are usable only for the current foreground request.
-        let mut expiry = url.query_pairs().filter(|(k, _)| k == "expire");
-        let Some(expires) = expiry.next().and_then(|(_, v)| v.parse::<u64>().ok()) else {
+        let Some(expires) = expiry(url) else {
             return;
         };
-        if expiry.next().is_some() || expires <= now().saturating_add(MARGIN) {
+        if expires <= now().saturating_add(MARGIN) {
             return;
         }
         if self.recent.len() == MAX_LINKS {
@@ -212,7 +223,7 @@ mod tests {
 
     async fn pending_lookup(
         streams: &mut Streams,
-    ) -> oneshot::Sender<Result<Option<Url>, &'static str>> {
+    ) -> oneshot::Sender<Result<Option<Url>, PlayError>> {
         streams.prepare(Some(track()));
         let (send, receive) = oneshot::channel();
         let (started, running) = oneshot::channel();
@@ -256,7 +267,8 @@ mod tests {
             .lock()
             .await
             .remember(track(), &url, Zeroizing::new(url.to_string()));
-        send.send(Err("Audio resolver timed out")).unwrap();
+        send.send(Err(("resolver_timeout", "Audio resolver timed out")))
+            .unwrap();
         let (_stop, mut cancel) = oneshot::channel();
         assert_eq!(
             super::super::lookup_url(&track(), &mut cancel, &links, work).await,

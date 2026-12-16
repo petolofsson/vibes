@@ -479,13 +479,20 @@ fn launch(
     } else {
         None
     };
+    use terminal::Failure;
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
+        .map_err(|_| Failure::Runtime)
         .and_then(|rt| {
             let result = rt.block_on(async {
                 match (background, files) {
-                    (true, Some(selection)) => terminal::background(config, selection, mpris).await,
+                    (true, Some(selection)) => terminal::background(config, selection, mpris)
+                        .await
+                        .map_err(|e| match e.kind() {
+                            io::ErrorKind::NotConnected => Failure::Desktop,
+                            _ => Failure::Background,
+                        }),
                     (_, selection) => terminal::run(config, source, input, selection, mpris).await,
                 }
             });
@@ -497,14 +504,16 @@ fn launch(
     match &result {
         Ok(129) => log::warn("runtime", "hangup"),
         Ok(143) => log::warn("runtime", "terminated"),
-        Err(e) if e.kind() == io::ErrorKind::NotConnected => log::error("desktop", "disconnected"),
-        Err(_) if background => log::error("audio", "background_exit"),
-        Err(_) => log::error("terminal", "terminal_error"),
+        Err(Failure::Desktop) => log::error("desktop", "disconnected"),
+        Err(f) if background || matches!(f, Failure::PlaybackTask | Failure::PlaybackCommand) => {
+            log::error("audio", f.code())
+        }
+        Err(f) => log::error("terminal", f.code()),
         _ => {}
     }
     match result {
         Ok(code) => code.into(),
-        Err(error) if background && error.kind() == io::ErrorKind::NotConnected => fail(
+        Err(Failure::Desktop) if background => fail(
             false,
             4,
             "desktop_unavailable",

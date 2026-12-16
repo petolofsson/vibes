@@ -3,7 +3,7 @@ use super::{CANCELLED, command, oneshot, output, startup, streams::Installation,
 use std::{io, os::unix::fs::MetadataExt, path::PathBuf};
 
 const VERSION: &str = "2026.12.06";
-const WRONG_VERSION: &str = "Need yt-dlp 2026.12.06";
+pub(super) const WRONG_VERSION: &str = "Need yt-dlp 2026.12.06";
 const UNAVAILABLE: &str = "Resolver unavailable";
 
 fn paths() -> impl Iterator<Item = PathBuf> {

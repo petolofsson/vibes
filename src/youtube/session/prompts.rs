@@ -101,7 +101,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut visible = false;
         loop {
             if dirty {
-                let _frame = begin_frame()?;
+                let _frame = begin_frame().map_err(|_| Failure::Worker)?;
                 controls = None;
                 self.screen
                     .draw(|frame| {
@@ -142,9 +142,11 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             None,
                         );
                     })
-                    .map_err(|_| Error::Terminal)?;
+                    .map_err(|_| Failure::Draw)?;
                 if let Some(guard) = &mut self.guard {
-                    guard.surfaces(controls.as_ref().map(|c| c.surfaces).unwrap_or_default())?;
+                    guard
+                        .surfaces(controls.as_ref().map(|c| c.surfaces).unwrap_or_default())
+                        .map_err(|_| Failure::Graphics)?;
                 }
                 dirty = false;
             }
@@ -157,7 +159,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     dirty = true;
                     continue;
                 }
-                event = self.events.next() => event.transpose()?,
+                event = self.events.next() => event.transpose().map_err(|_| Failure::Input)?,
                 () = async {
                     match self.active.as_mut() {
                         Some(active) => active.hold_update().await,

@@ -32,6 +32,7 @@ impl App {
                 v.ensure_visible(page);
             }
             Pane::Comments if self.conversation.open => {
+                self.conversation.anchor = None;
                 self.conversation.offset = moved(self.conversation.offset, self.thread_limit() + 1)
             }
             Pane::Comments => self.side_cursor = moved(self.side_cursor, self.notes().count()),

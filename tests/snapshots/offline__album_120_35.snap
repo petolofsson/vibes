@@ -32,7 +32,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━•────────────────────────────────────────────────────────────────── −03:00   │
  │                                                                                                                    │
- │   <      ⏸      >                          Window Seat  ·  North Ferry                           ▮▮▮▮▮▮▮▮▮▮  80%   │
+ │   <      ⏸      >                          Window Seat  ·  North Ferry  [+]                      ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ␣ play/pause   ↵ select   ⌃Q append   / filter   ⌃A add   B browse   V sort   ⇧T theme   ? help   ⌃C quit
+  WASD nav   ␣ play/pause   ↵ select   Alt+A add selected   ⌃N append   / filter   ⌃A add   B browse  ? help   ⌃C quit

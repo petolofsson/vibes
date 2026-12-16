@@ -40,24 +40,12 @@ pub enum Editor {
     MusicSearch(SearchPlacement),
 }
 #[derive(Debug)]
-pub struct Preview {
-    pub tracks: Vec<u16>,
-    pub hidden: usize,
-    pub choice: usize,
-    pub playlist: Option<usize>,
-    pub next: bool,
-    after: u64,
-    revision: u64,
-    generation: u64,
-}
-#[derive(Debug)]
 pub enum Layer {
     Edit(Editor, String, usize),
     ConfirmQuit(Option<Box<Layer>>),
     Playlists(usize),
     Help(usize),
     Themes(usize),
-    Preview(Preview),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Read {
@@ -109,6 +97,13 @@ pub struct SidebarPins {
     pub info: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct QueueNotice {
+    pub revision: u64,
+    pub next: bool,
+    pub count: usize,
+}
+
 #[derive(Debug)]
 pub struct App {
     pub config: Config,
@@ -121,6 +116,9 @@ pub struct App {
     pub(crate) browse: usize,
     pub queue_cursor: usize,
     queue_filter: Option<dialogs::QueueFilter>,
+    filter_draft: Option<View>,
+    playlist_selection: Option<dialogs::PlaylistPicker>,
+    pub(crate) queue_notice: Option<QueueNotice>,
     pub lyric: Option<usize>,
     lyrics: Option<Sheet>,
     pub(crate) alternate: bool,
@@ -143,6 +141,7 @@ pub struct App {
     pub pending: Option<Request>,
     pub(crate) retry: Option<Read>,
     music: Option<Music>,
+    layout: visibility::Layout,
     pointer: mouse::Pointer,
     request_id: u64,
 }
@@ -162,6 +161,9 @@ impl Default for App {
             browse: 0,
             queue_cursor: 0,
             queue_filter: None,
+            filter_draft: None,
+            playlist_selection: None,
+            queue_notice: None,
             lyric: None,
             lyrics: Some(Sheet::demo()),
             alternate: false,
@@ -184,6 +186,7 @@ impl Default for App {
             pending: None,
             retry: None,
             music: None,
+            layout: visibility::Layout::default(),
             pointer: mouse::Pointer::default(),
             request_id: 0,
         }
@@ -251,8 +254,7 @@ impl App {
             Radio => "Open Radio",
             Discovery => "Open Discovery",
             Help => "Show or hide Help",
-            AddToPlaylist if self.is_local() => "Add to session playlist",
-            AddToPlaylist if self.music.is_none() => "Add to demo playlist",
+            AddToPlaylist if self.external_music() => "Add selection to playlist",
             Pause
                 if self.music.is_some()
                     && !self.external_music()
@@ -276,7 +278,13 @@ impl App {
             }
             match *action {
                 Home | Library if self.music.is_some() => None,
-                RevokeAccess if self.config.keys.aliases(RevokeAccess).is_empty() => None,
+                RevokeAccess | LocalLyrics | MarkScope | AddSelection
+                    if self.config.keys.aliases(*action).is_empty() =>
+                {
+                    None
+                }
+                AddToPlaylist if self.external_music() => Some(&[AddToPlaylist, AddSelection][..]),
+                AddSelection if self.external_music() => None,
                 Playlists if self.music.is_some() => Some(&[Playlists, Library, Home][..]),
                 _ => Some(std::slice::from_ref(action)),
             }
@@ -284,12 +292,30 @@ impl App {
     }
 
     pub(crate) fn supported(&self, a: Action) -> bool {
+        if self.titles_only()
+            && matches!(
+                a,
+                Focus
+                    | PrevFocus
+                    | Browse
+                    | Context
+                    | Queue
+                    | Lyrics
+                    | Jump
+                    | Comments
+                    | Related
+                    | WriteComment
+            )
+        {
+            return false;
+        }
         if self.music.is_some() {
             return self.music_supported(a);
         }
         match a {
             Transliteration => self.sheet().is_some_and(|s| s.alternate.is_some()),
-            MusicSearch | Refresh | RevokeAccess => false,
+            MusicSearch | PreviousCategory | NextCategory | Refresh | RevokeAccess
+            | LocalLyrics => false,
             Library | Artist => !self.is_local(),
             Lyrics | Follow => self.lyrics.is_some(),
             _ => true,
@@ -398,8 +424,9 @@ impl App {
                     && self.queue_cursor < self.player.queue().len()
             }
             Append if self.focus == Pane::Related => !self.related().is_empty(),
-            Append | PlayNext | AddToPlaylist => {
-                self.focus == Pane::List
+            AddToPlaylist => self.playlist_playing().is_some() || self.allowed(AddSelection),
+            Append | PlayNext | AddSelection => {
+                (a == AddSelection || self.focus == Pane::List)
                     && (!self.view().marks.is_empty()
                         || matches!(self.view().selected(), Some(Item::Track(_))))
             }
@@ -567,6 +594,7 @@ impl App {
                     if self.nav.view.marks.is_empty() {
                         self.return_to_parent();
                     } else {
+                        self.nav.view.matching_only = false;
                         self.nav.view.marks.clear()
                     }
                 }
@@ -577,7 +605,7 @@ impl App {
             Browse => self.toggle_focus(Pane::Browse),
             Context => self.toggle_focus(self.context),
             Home => self.push(Route::Home),
-            MusicSearch | Refresh | RevokeAccess => {
+            MusicSearch | PreviousCategory | NextCategory | Refresh | RevokeAccess => {
                 unreachable!("catalog actions require the signed-in session")
             }
             Radio | Recommendations | Discovery => self.mix(a),
@@ -635,9 +663,17 @@ impl App {
                 }
             }
             Follow => self.lyric = None,
-            Range | Append | PlayNext | AddToPlaylist if !self.allowed(a) => {
+            Range | Append | PlayNext | AddToPlaylist | AddSelection if !self.allowed(a) => {
                 self.notice = "Select tracks first".into()
             }
+            LocalLyrics => self.open_lyric_file(),
+            MarkScope if self.focus == Pane::List => {
+                let outside = self.view().hidden();
+                if outside > 0 && outside < self.view().marks.len() {
+                    self.nav.view.matching_only = !self.view().matching_only;
+                }
+            }
+            MarkScope => {}
             Range => self.nav.view.range(),
             Append if self.focus == Pane::Related => self.enqueue_related(),
             PlayNext if self.focus == Pane::Queue => {
@@ -645,9 +681,14 @@ impl App {
                 let at = self.queue_cursor;
                 let dest = current + usize::from(at > current);
                 self.queue_cursor = self.player.move_entry(at, dest as isize - at as isize);
+                if self.queue_cursor != at {
+                    self.queue_feedback(true, 1);
+                } else {
+                    self.notice = "Already next".into();
+                }
             }
-            Append | PlayNext => self.preview(None, a == PlayNext),
-            AddToPlaylist => self.layer = Some(Layer::Playlists(0)),
+            Append | PlayNext => self.apply_tracks(None, a == PlayNext),
+            AddToPlaylist | AddSelection => self.open_destinations(a),
             Undo => {
                 self.notice = if self.player.undo() {
                     "Queue edit undone"

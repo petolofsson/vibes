@@ -5,7 +5,6 @@ use super::{
     preload::{Batch, Preload},
 };
 use crate::youtube::{
-    api::Row,
     catalog::{
         Query,
         browse::{self, Card, Feed, Target},
@@ -26,7 +25,7 @@ pub(super) const FULL: &str = "Session library full. Close and sign in again";
 pub(super) enum ResultPage {
     Sections(usize, Result<Feed, &'static str>),
     Folder(Target, String, Result<Vec<Card>, &'static str>),
-    Catalog(CatalogQuery, Query, Result<Vec<Row>, &'static str>),
+    Catalog(CatalogQuery, Query, Result<Vec<Card>, &'static str>),
     First(usize, u16, Result<Page, Error>),
     More(usize, Result<Page, Error>),
 }
@@ -179,7 +178,7 @@ impl Loading {
             generation: app.nav.generation,
             selection: app.highlighted_playlist(),
             work: Box::pin(async move {
-                let rows = query.fetch(account.as_ref()).await;
+                let rows = query.catalog(account.as_ref()).await;
                 ResultPage::Catalog(key, query, rows)
             }),
         });
@@ -379,7 +378,12 @@ impl Loading {
             },
             ResultPage::Catalog(key, query, result) => match result {
                 Ok(rows) if rows.is_empty() => {
-                    app.notice = "No songs found. Try another search or selection".into()
+                    app.notice = if matches!(key, CatalogQuery::Search(_)) {
+                        "No music found. Try another search"
+                    } else {
+                        "No songs found. Try another search or selection"
+                    }
+                    .into()
                 }
                 Ok(rows) => {
                     if let Some(page) = library.store_catalog(key, rows, query.action, query.title)
@@ -472,6 +476,41 @@ impl Loading {
 mod tests {
     use super::*;
     use vibes::provider::Item;
+
+    #[test]
+    fn search_caches_mixed_cards_with_session_scoped_folder_targets() {
+        use vibes::navigation::SearchTab;
+        let mut app = App::music(Default::default(), true);
+        let mut library = Library::default();
+        let body = br#"[{"title":"Band","folder":"artist","key":"UC0123456789012345678901"},
+            {"title":"First","id":"aZ03x-_9876","artist":"Example","album":"New"},
+            {"title":"New","folder":"album","key":"MPRE1234","detail":"Band 2026"},
+            {"title":"Mix","folder":"playlist","key":"PL0123456789"}]"#;
+        let search = CatalogQuery::Search("Band".into());
+        let query = Query::new(&search, &library).unwrap();
+        let result = ResultPage::Catalog(search.clone(), query, browse::search(body, true));
+        Loading::default()
+            .complete(result, &mut app, &mut library)
+            .unwrap();
+        let page = library.cached_catalog(&search).unwrap();
+        assert_eq!(app.music_page(), Some(page.as_ref()));
+        let key = page.key.unwrap();
+        assert_eq!(page.search_folders[&0], SearchTab::Artists);
+        assert_eq!(page.search_folders[&2], SearchTab::Albums);
+        assert_eq!(page.search_folders[&3], SearchTab::Playlists);
+        assert_eq!(
+            page.row(Item::Folder(2)).unwrap().channel.as_deref(),
+            Some("Band 2026")
+        );
+        assert!(library.folder(key, 3).unwrap().1.is_personal());
+        assert!(library.folder(key, 1).is_none());
+        assert_eq!(library.track(1).unwrap().title, "First");
+        assert!(library.track(2).is_none());
+        assert!(app.player.queue().is_empty());
+        assert!(
+            browse::search(br#"[{"title":"Mood","folder":"mood","key":"mood"}]"#, false).is_err()
+        );
+    }
 
     #[test]
     fn browse_mixed_shelf_opens_folders_without_playing_and_retains_good_results() {

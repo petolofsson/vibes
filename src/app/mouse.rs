@@ -51,9 +51,11 @@ pub enum MouseEffect {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Target {
+    SearchTab(crate::navigation::SearchTab),
     Row(Pane, usize),
     Button(Action),
     ParentList,
+    Divider(bool),
     PinBrowse,
     PinInfo,
     Info(Pane, Action),
@@ -66,9 +68,9 @@ pub(crate) enum Target {
     Volume,
     Progress,
     OnlineLyrics,
-    LyricFile,
     Close,
     Choice(usize),
+    SwitchSource,
 }
 
 #[derive(Default)]
@@ -111,7 +113,18 @@ pub(super) struct Pointer {
     feedback: Feedback<(Rect, Target)>,
     click: Option<(Pane, usize, u64)>,
     scrub: Option<Scrub>,
+    divider: Option<DividerDrag>,
+    divider_click: Option<(bool, u16, u64)>,
     volume_wheel: Option<(u64, bool)>,
+}
+
+#[derive(Debug)]
+struct DividerDrag {
+    browse: bool,
+    origin: u16,
+    width: u16,
+    arrow: bool,
+    dragged: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -198,8 +211,64 @@ impl App {
         }
     }
 
+    fn toggle_pin(&mut self, browse: bool) {
+        match browse {
+            true => {
+                self.pins.browse = !(self.pins.browse && self.browse_visible());
+                if !self.pins.browse && self.owner == Some(Pane::Browse) {
+                    self.owner = None;
+                }
+                if !self.pins.browse && self.focus == Pane::Browse {
+                    self.point_at(Pane::List);
+                } else if self.pins.browse && !self.pinned_browse_fits() {
+                    self.point_at(Pane::Browse);
+                }
+            }
+            false => {
+                self.pins.info = !(self.pins.info && self.visible_context().is_some());
+                if !self.pins.info && self.focus == self.context {
+                    self.point_at(Pane::List);
+                } else if self.pins.info && !self.split() {
+                    self.point_at(self.context);
+                }
+            }
+        }
+    }
+
+    fn drag_divider(&mut self, mut drag: DividerDrag, event: MouseEvent) -> bool {
+        let released = event.kind == MouseEventKind::Up(MouseButton::Left);
+        let delta = i32::from(event.column) - i32::from(drag.origin);
+        drag.dragged |= delta != 0;
+        if drag.dragged {
+            self.pointer.divider_click = None;
+            let width = i32::from(drag.width);
+            if drag.browse {
+                self.layout.browse = Some((width + delta).clamp(16, 32) as u16);
+            } else {
+                self.layout.info = Some((width - delta).clamp(39, 47) as u16);
+            }
+            self.reflow_thread();
+        } else if released && drag.arrow {
+            self.toggle_pin(drag.browse);
+            return true;
+        }
+        let changed = drag.dragged;
+        if !released {
+            self.pointer.divider = Some(drag);
+        }
+        changed
+    }
+
     fn dispatch_mouse(&mut self, hit: Option<(Rect, Target)>, event: MouseEvent, ms: u64) -> bool {
         use MouseEventKind::{ScrollDown, ScrollUp};
+        if let Some(drag) = self.pointer.divider.take()
+            && matches!(
+                event.kind,
+                MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
+            )
+        {
+            return self.drag_divider(drag, event);
+        }
         // Capture only a drag that began on the bar. Preview freely, then send
         // a single seek on release, even if the pointer strays off the row.
         if let Some(mut scrub) = self.pointer.scrub.take()
@@ -261,6 +330,7 @@ impl App {
                     | Target::Scrollbar(Some(pane), _) => {
                         self.point_at(pane);
                         self.prefix = Prefix::default();
+                        self.queue_notice = None;
                         self.notice.clear();
                         if pane == Pane::List && self.music.is_some() {
                             let height = self.page();
@@ -284,32 +354,59 @@ impl App {
                 if !matches!(target, Target::Scroll | Target::Thread | Target::Volume) => {}
             _ => return false,
         }
+        let previous = self.pointer.divider_click.take();
+        if matches!(
+            target,
+            Target::PinBrowse | Target::PinInfo | Target::Divider(_)
+        ) {
+            let browse = matches!(target, Target::PinBrowse | Target::Divider(true));
+            let arrow = !matches!(target, Target::Divider(_));
+            let inline = if browse {
+                self.browse_visible()
+            } else {
+                self.split() && self.visible_context().is_some()
+            };
+            if !inline {
+                self.toggle_pin(browse);
+                return true;
+            }
+            if !arrow {
+                if previous.is_some_and(|(side, row, time)| {
+                    side == browse && row == event.row && ms.saturating_sub(time) <= 350
+                }) {
+                    if browse {
+                        self.layout.browse = None;
+                    } else {
+                        self.layout.info = None;
+                    }
+                    self.reflow_thread();
+                    return true;
+                }
+                self.pointer.divider_click = Some((browse, event.row, ms));
+            }
+            self.pointer.divider = Some(DividerDrag {
+                browse,
+                origin: event.column,
+                width: if browse {
+                    self.rail_width()
+                } else {
+                    self.info_width()
+                },
+                arrow,
+                dragged: false,
+            });
+            return false;
+        }
         self.prefix = Prefix::default();
+        self.queue_notice = None;
         self.notice.clear();
         self.pending = None;
         self.retry = None;
         match target {
             Target::Button(action) => self.action(action),
+            Target::SearchTab(tab) => self.choose_search_tab(tab),
             Target::ParentList => self.return_to_parent(),
-            Target::PinBrowse => {
-                self.pins.browse = !(self.pins.browse && self.browse_visible());
-                if !self.pins.browse && self.owner == Some(Pane::Browse) {
-                    self.owner = None;
-                }
-                if !self.pins.browse && self.focus == Pane::Browse {
-                    self.point_at(Pane::List);
-                } else if self.pins.browse && !self.sidebar_fits() {
-                    self.point_at(Pane::Browse);
-                }
-            }
-            Target::PinInfo => {
-                self.pins.info = !(self.pins.info && self.visible_context().is_some());
-                if !self.pins.info && self.focus == self.context {
-                    self.point_at(Pane::List);
-                } else if self.pins.info && !self.split() {
-                    self.point_at(self.context);
-                }
-            }
+            Target::Divider(_) | Target::PinBrowse | Target::PinInfo => unreachable!(),
             Target::Thread => return false,
             Target::Parent(index) => {
                 self.point_at(Pane::Comments);
@@ -349,10 +446,7 @@ impl App {
                 self.point_at(Pane::Lyrics);
                 self.action(Open);
             }
-            Target::LyricFile => {
-                self.point_at(Pane::Lyrics);
-                self.open_lyric_file();
-            }
+            Target::SwitchSource => self.modal(Some(Focus), None),
             Target::Close => self.modal(Some(Cancel), None),
             Target::Scroll | Target::Volume => return false,
             Target::Scrollbar(None, i) => {
@@ -377,6 +471,7 @@ impl App {
                     Pane::Queue => self.queue_cursor = i,
                     Pane::Lyrics => self.lyric = Some(i),
                     Pane::Comments if self.conversation.open => {
+                        self.conversation.anchor = None;
                         self.conversation.offset = i.min(self.thread_limit())
                     }
                     Pane::Comments | Pane::Related => self.side_cursor = i,
@@ -409,8 +504,8 @@ impl App {
             }
             Target::Choice(i) => {
                 match self.layer.as_mut() {
+                    Some(Layer::ConfirmQuit(_)) => {}
                     Some(Layer::Edit(_, _, n) | Layer::Themes(n) | Layer::Playlists(n)) => *n = i,
-                    Some(Layer::Preview(p)) => p.choice = i,
                     _ => return false,
                 }
                 self.modal(Some(Open), None);

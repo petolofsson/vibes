@@ -2,7 +2,7 @@
 use super::{FAILED, Row, Song, clean, fetch, json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use vibes::app::music::MusicPage;
+use vibes::{app::music::MusicPage, navigation::SearchTab};
 
 pub const GROUPS: [&str; 3] = ["Home", "Explore", "Charts"];
 
@@ -35,6 +35,15 @@ impl Target {
         self.personal
     }
 
+    pub fn category(&self) -> Option<SearchTab> {
+        match self.folder {
+            Kind::Album => Some(SearchTab::Albums),
+            Kind::Artist => Some(SearchTab::Artists),
+            Kind::Playlist => Some(SearchTab::Playlists),
+            Kind::Mood => None,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self.folder {
             Kind::Album => "Album",
@@ -65,6 +74,7 @@ enum RawCard {
     Song(Song),
     Folder {
         title: String,
+        detail: Option<String>,
         #[serde(flatten)]
         target: Target,
     },
@@ -73,13 +83,24 @@ enum RawCard {
 #[derive(Clone)]
 pub enum Card {
     Song(Row),
-    Folder(String, Target),
+    Folder(String, Target, Option<String>),
 }
 
 pub struct Shelf {
     pub title: String,
     pub cards: Vec<Card>,
     pub page: Option<Arc<MusicPage>>,
+}
+
+pub(in crate::youtube) fn search(data: &[u8], personal: bool) -> Result<Vec<Card>, &'static str> {
+    let results = cards(serde_json::from_slice(data).map_err(|_| FAILED)?, personal)?;
+    if results
+        .iter()
+        .any(|card| matches!(card, Card::Folder(_, t, _) if t.category().is_none()))
+    {
+        return Err(FAILED);
+    }
+    Ok(results)
 }
 
 fn cards(raw: Vec<RawCard>, personal: bool) -> Result<Vec<Card>, &'static str> {
@@ -95,7 +116,11 @@ fn cards(raw: Vec<RawCard>, personal: bool) -> Result<Vec<Card>, &'static str> {
                     result.push(Card::Song(row));
                 }
             }
-            RawCard::Folder { title, mut target } => {
+            RawCard::Folder {
+                title,
+                mut target,
+                detail,
+            } => {
                 target.personal = personal;
                 if !(1..=256).contains(&target.key.len())
                     || !target
@@ -107,7 +132,8 @@ fn cards(raw: Vec<RawCard>, personal: bool) -> Result<Vec<Card>, &'static str> {
                 }
                 let title = clean(title.trim());
                 if !title.trim().is_empty() {
-                    result.push(Card::Folder(title, target));
+                    let detail = detail.map(|s| clean(s.trim())).filter(|s| !s.is_empty());
+                    result.push(Card::Folder(title, target, detail));
                 }
             }
         }
@@ -183,11 +209,13 @@ mod tests {
         let public = Feed::from_response(data.to_vec(), false).unwrap();
         let personal = Feed::from_response(data.to_vec(), true).unwrap();
         assert!(public.public_body.is_some() && personal.public_body.is_none());
-        let [Card::Folder(_, first), Card::Folder(_, second)] = public.shelves[0].cards.as_slice()
+        let [Card::Folder(_, first, _), Card::Folder(_, second, _)] =
+            public.shelves[0].cards.as_slice()
         else {
             panic!("expected two public folders");
         };
-        let [Card::Folder(_, mix), Card::Folder(_, album)] = personal.shelves[0].cards.as_slice()
+        let [Card::Folder(_, mix, _), Card::Folder(_, album, _)] =
+            personal.shelves[0].cards.as_slice()
         else {
             panic!("expected two personal folders");
         };
@@ -197,7 +225,7 @@ mod tests {
         let nested = br#"[{"title":"Artist","key":"UC0123456789012345678901","folder":"artist","personal":false}]"#;
         for parent in [album, second] {
             let child = cards(serde_json::from_slice(nested).unwrap(), parent.personal).unwrap();
-            let Card::Folder(_, target) = &child[0] else {
+            let Card::Folder(_, target, _) = &child[0] else {
                 panic!("expected artist")
             };
             assert_eq!(target.personal, parent.personal);

@@ -6,6 +6,7 @@ use super::{
     catalog::browse::{BrowseSession, Card, Shelf, Target},
 };
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::{sync::Arc, time::Duration};
 use tokio::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
@@ -45,11 +46,12 @@ pub(super) enum BrowseSource {
 enum Origin {
     Account(Source),
     Catalog(CatalogQuery, Instant),
-    Browse(BrowseSource, HashMap<u16, Target>),
+    Browse(BrowseSource),
     Continuation,
 }
 
 struct Stored {
+    folders: HashMap<u16, Target>,
     origin: Origin,
     rows: Arc<Vec<Row>>,
 }
@@ -61,6 +63,7 @@ pub(super) struct Library {
     pub feeds: HashMap<usize, Vec<Shelf>>,
     lists: Vec<(Stored, Arc<MusicPage>)>,
     tracks: Vec<(usize, usize)>,
+    song_keys: RandomState,
     text: usize,
 }
 
@@ -124,7 +127,7 @@ impl Library {
                 continue;
             }
             let &(source, offset) = self.tracks.get(usize::from(id.checked_sub(1)?))?;
-            let row = display_row(self.track(id)?, Item::Track(id));
+            let row = display_row(&self.song_keys, self.track(id)?, Item::Track(id));
             bytes += row.title.len() + row.channel.as_ref().map_or(0, String::len);
             additions.push((source, offset, row));
         }
@@ -195,9 +198,11 @@ impl Library {
         let display = Arc::make_mut(view);
         for row in page.rows {
             self.tracks.push((key, rows.len()));
-            display
-                .rows
-                .push(display_row(&row, Item::Track(self.tracks.len() as u16)));
+            display.rows.push(display_row(
+                &self.song_keys,
+                &row,
+                Item::Track(self.tracks.len() as u16),
+            ));
             rows.push(row);
         }
         self.text = bytes;
@@ -237,6 +242,7 @@ impl Library {
         };
         self.insert(
             Stored {
+                folders: HashMap::new(),
                 origin: Origin::Account(source),
                 rows,
             },
@@ -275,7 +281,7 @@ impl Library {
                 display.rows = rows
                     .iter()
                     .enumerate()
-                    .map(|(i, r)| display_row(r, Item::Playlist(i as u16)))
+                    .map(|(i, r)| display_row(&self.song_keys, r, Item::Playlist(i as u16)))
                     .collect();
                 self.lists[key].0.rows = rows.clone();
                 self.text = text;
@@ -306,7 +312,7 @@ impl Library {
                         additions.push(row.clone());
                         Item::Track(u16::try_from(self.tracks.len() + additions.len()).ok()?)
                     };
-                    items.push(display_row(row, item));
+                    items.push(display_row(&self.song_keys, row, item));
                 }
                 // Session-only additions never reach the provider snapshot.
                 items.extend_from_slice(view.rows.get(old.len()..)?);
@@ -372,6 +378,7 @@ impl Library {
     pub fn radio(&mut self, rows: Vec<Row>) -> Option<Arc<MusicPage>> {
         self.insert(
             Stored {
+                folders: HashMap::new(),
                 origin: Origin::Continuation,
                 rows: Arc::new(rows),
             },
@@ -384,19 +391,11 @@ impl Library {
     pub fn store_catalog(
         &mut self,
         key: CatalogQuery,
-        rows: Vec<Row>,
+        cards: Vec<Card>,
         action: Action,
         title: String,
     ) -> Option<Arc<MusicPage>> {
-        self.insert(
-            Stored {
-                origin: Origin::Catalog(key, Instant::now()),
-                rows: Arc::new(rows),
-            },
-            None,
-            Some(action),
-            title,
-        )
+        self.store_cards(title, cards, Origin::Catalog(key, Instant::now()), action)
     }
 
     pub fn shelf(&mut self, group: usize, index: usize) -> Option<Arc<MusicPage>> {
@@ -419,7 +418,7 @@ impl Library {
 
     pub fn browse_source(&self, page: usize) -> Option<(String, BrowseSource)> {
         let (stored, view) = self.lists.get(page)?;
-        let Origin::Browse(source, _) = &stored.origin else {
+        let Origin::Browse(source) = &stored.origin else {
             return None;
         };
         Some((view.title.clone(), source.clone()))
@@ -427,18 +426,15 @@ impl Library {
 
     pub fn folder(&self, page: usize, index: u16) -> Option<(String, Target)> {
         let data = &self.lists.get(page)?.0;
-        let Origin::Browse(_, folders) = &data.origin else {
-            return None;
-        };
         Some((
             data.rows.get(usize::from(index))?.title.clone(),
-            folders.get(&index)?.clone(),
+            data.folders.get(&index)?.clone(),
         ))
     }
 
     pub fn cached_folder(&self, target: &Target) -> Option<Arc<MusicPage>> {
         self.lists.iter().rev().find_map(|(data, page)| {
-            matches!(&data.origin, Origin::Browse(BrowseSource::Folder(key), _) if target == key)
+            matches!(&data.origin, Origin::Browse(BrowseSource::Folder(key)) if target == key)
                 .then(|| page.clone())
         })
     }
@@ -449,13 +445,23 @@ impl Library {
         cards: Vec<Card>,
         parent: BrowseSource,
     ) -> Option<Arc<MusicPage>> {
+        self.store_cards(title, cards, Origin::Browse(parent), Action::Browse)
+    }
+
+    fn store_cards(
+        &mut self,
+        title: String,
+        cards: Vec<Card>,
+        origin: Origin,
+        action: Action,
+    ) -> Option<Arc<MusicPage>> {
         let mut folders = HashMap::new();
         let mut rows = Vec::new();
         for card in cards {
             rows.push(match card {
                 Card::Song(row) => row,
-                Card::Folder(title, target) => {
-                    let artist = Some(target.label().into());
+                Card::Folder(title, target, detail) => {
+                    let artist = detail.or_else(|| Some(target.label().into()));
                     folders.insert(u16::try_from(rows.len()).ok()?, target);
                     Row {
                         title,
@@ -467,11 +473,12 @@ impl Library {
         }
         self.insert(
             Stored {
-                origin: Origin::Browse(parent, folders),
+                origin,
+                folders,
                 rows: Arc::new(rows),
             },
             None,
-            Some(Action::Browse),
+            Some(action),
             title,
         )
     }
@@ -487,15 +494,9 @@ impl Library {
         let key = self.lists.len();
         let key_bytes = match &page.origin {
             Origin::Catalog(CatalogQuery::Search(query), _) => query.len(),
-            Origin::Browse(parent, folders) => {
-                let key = match parent {
-                    BrowseSource::Folder(target) => target.key.len(),
-                    BrowseSource::Shelf { .. } => 0,
-                };
-                key + folders.values().map(|t| t.key.len()).sum::<usize>()
-            }
+            Origin::Browse(BrowseSource::Folder(target)) => target.key.len(),
             _ => 0,
-        };
+        } + page.folders.values().map(|t| t.key.len()).sum::<usize>();
         let text = self.text + text_bytes(&page.rows) + title.len() + key_bytes;
         if key >= MAX_LISTS
             || page.rows.len() > vibes::playback::MAX_QUEUE
@@ -504,6 +505,12 @@ impl Library {
         {
             return None;
         }
+        let mut search_folders = std::collections::BTreeMap::new();
+        if mix == Some(Action::MusicSearch) {
+            for (&index, target) in &page.folders {
+                search_folders.insert(index, target.category()?);
+            }
+        }
         let mut positions = std::collections::BTreeMap::new();
         let rows = page
             .rows
@@ -511,8 +518,9 @@ impl Library {
             .enumerate()
             .map(|(index, row)| {
                 let display = display_row(
+                    &self.song_keys,
                     row,
-                    if matches!(&page.origin, Origin::Browse(_, folders) if folders.contains_key(&(index as u16))) {
+                    if page.folders.contains_key(&(index as u16)) {
                         Item::Folder(index as u16)
                     } else if songs {
                         self.tracks.push((key, index));
@@ -521,13 +529,14 @@ impl Library {
                         Item::Playlist(index as u16)
                     },
                 );
-                if matches!(&page.origin, Origin::Browse(_, folders) if !folders.is_empty()) {
+                if !page.folders.is_empty() {
                     positions.insert(display.item, index);
                 }
                 display
             })
             .collect();
         let display = Arc::new(MusicPage {
+            search_folders,
             key: Some(key),
             positions,
             collection,
@@ -541,9 +550,10 @@ impl Library {
     }
 }
 
-fn display_row(row: &Row, item: Item) -> MusicRow {
+fn display_row(song_keys: &RandomState, row: &Row, item: Item) -> MusicRow {
     MusicRow {
         item,
+        song_key: row.track.as_ref().map(|track| song_keys.hash_one(track)),
         title: display_title(&row.title).to_owned(),
         duration: row.duration,
         channel: row.artist.as_ref().or(row.channel.as_ref()).cloned(),
@@ -652,7 +662,12 @@ mod tests {
             .unwrap()
             .rows;
         let first = library
-            .store_catalog(key.clone(), rows, Action::MusicSearch, "Results".into())
+            .store_catalog(
+                key.clone(),
+                rows.into_iter().map(Card::Song).collect(),
+                Action::MusicSearch,
+                "Results".into(),
+            )
             .unwrap();
         assert!(Library::default().cached_catalog(&key).is_none());
         assert!(library.mix_query(first.key.unwrap(), None).is_none());
@@ -696,7 +711,7 @@ mod tests {
             library
                 .store_catalog(
                     original.clone(),
-                    rows.clone(),
+                    rows.iter().cloned().map(Card::Song).collect(),
                     *action,
                     action.label().into(),
                 )
@@ -735,10 +750,13 @@ mod tests {
             .parse(br#"{"items":[]}"#)
             .unwrap();
         let original = library.store(second, Some(0)).unwrap();
+        let original_key = library.display(1).unwrap().rows[0].song_key;
+        assert!(original_key.is_some());
         let (updated, count) = library.add(2, &[1, 1]).unwrap();
         assert_eq!(count, 1);
         assert!(original.rows.is_empty());
         assert_eq!(updated.rows[0].item, Item::Track(2));
+        assert_eq!(updated.rows[0].song_key, original_key);
         assert_eq!(library.track(2).unwrap().title, "First");
         assert_eq!(library.add(2, &[1]).unwrap().1, 0);
         assert_eq!(library.add(1, &[2]).unwrap().1, 0);

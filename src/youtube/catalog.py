@@ -202,6 +202,55 @@ def songs(items, exclude=None):
             break
 
 
+def search_results(items):
+    # A mixed search can return profiles with artist-shaped IDs, albums with
+    # playlist IDs and the same result in more than one section. Trust the type
+    # only after validating the corresponding identifier.
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("resultType", "song")
+        if kind == "song":
+            card = next(songs([item]), None)
+            if not card:
+                continue
+            key = card["id"]
+        elif kind in ("album", "artist", "playlist"):
+            key = item.get("browseId")
+            title = item.get("title")
+            detail = None
+            if kind == "artist":
+                title = item.get("artist") or title
+                # A top artist card uses a linked name instead of a browseId.
+                artists = item.get("artists")
+                if not key and isinstance(artists, list) and artists and isinstance(artists[0], dict):
+                    key, title = artists[0].get("id"), artists[0].get("name")
+            elif kind == "playlist":
+                key = item.get("playlistId") or (key.removeprefix("VL") if isinstance(key, str) else None)
+                detail = item.get("author")
+                if isinstance(detail, list):
+                    detail = ", ".join(a["name"] for a in detail
+                                       if isinstance(a, dict) and isinstance(a.get("name"), str))
+            else:
+                artists = [a["name"] for a in item.get("artists") or []
+                           if isinstance(a, dict) and isinstance(a.get("name"), str)]
+                artist = item.get("artist") or ", ".join(artists)
+                detail = " · ".join(t for t in (artist, item.get("year")) if isinstance(t, str) and t)
+            if not valid_folder(kind, key) or not isinstance(title, str) or not title.strip():
+                continue
+            card = dict(folder=kind, key=key, title=title[:160])
+            if isinstance(detail, str) and detail.strip():
+                card["detail"] = detail[:160]
+        else:
+            continue
+        if (kind, key) not in seen:
+            seen.add((kind, key))
+            yield card
+        if len(seen) == 100:
+            break
+
+
 def releases(yt, cards):
     tracks = []
     keys = set()
@@ -321,7 +370,7 @@ def query(yt, request):
             return [[line.start_time // 1000, line.text] for line in result["lyrics"]]
         return [[None, line] for line in result["lyrics"].splitlines()]
     if kind == "search":
-        return list(songs(yt.search(request["query"], filter="songs", limit=100)))
+        return list(search_results(yt.search(request["query"], limit=100)))
     if kind == "refill":
         import random
 

@@ -21,13 +21,23 @@ use url::Url;
 const WINDOW: u64 = 10 * 1024 * 1024;
 const READ_LIMIT: Duration = Duration::from_secs(8);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Error {
-    Retry(&'static str),
-    Refresh(&'static str),
-    Stop(&'static str),
+    Retry(&'static str, &'static str),
+    Refresh(&'static str, &'static str),
+    Stop(&'static str, &'static str),
 }
 use Error::*;
+
+impl Error {
+    // The first field is a fixed log identifier. Only the second is shown
+    // to the listener. Neither field accepts data from the HTTP response.
+    pub(super) fn details(self) -> super::PlayError {
+        match self {
+            Retry(code, message) | Refresh(code, message) | Stop(code, message) => (code, message),
+        }
+    }
+}
 
 pub(super) fn backoff(base_ms: u64) -> Duration {
     let mut byte = [0];
@@ -37,17 +47,21 @@ pub(super) fn backoff(base_ms: u64) -> Duration {
     Duration::from_millis(base_ms + u64::from(byte[0]))
 }
 
-fn check_status(code: u16) -> Result<(), Error> {
+fn check_status(code: u16, url: &Url) -> Result<(), Error> {
     match code {
         200 | 206 => Ok(()),
         // Never follow Location. Discard this source and let the existing
         // single refresh resolve the original track ID independently.
-        301 | 302 | 303 | 307 | 308 => Err(Refresh("Audio link moved. Retry track")),
-        403 | 410 => Err(Refresh("Audio link denied or expired")),
-        408 | 500 | 502..=504 => Err(Retry("Audio server unavailable")),
-        429 => Err(Stop("Audio rate limited. Try later")),
-        300..=399 => Err(Stop("Audio redirect refused")),
-        _ => Err(Stop("Audio request rejected")),
+        301 | 302 | 303 | 307 | 308 => Err(Refresh("link_moved", "Audio link moved. Retry track")),
+        403 | 410 if super::streams::expired(url) => {
+            Err(Refresh("link_expired", "Audio link denied or expired"))
+        }
+        403 => Err(Refresh("link_denied", "Audio link denied or expired")),
+        410 => Err(Refresh("link_gone", "Audio link denied or expired")),
+        408 | 500 | 502..=504 => Err(Retry("server_unavailable", "Audio server unavailable")),
+        429 => Err(Stop("rate_limited", "Audio rate limited. Try later")),
+        300..=399 => Err(Stop("redirect_refused", "Audio redirect refused")),
+        _ => Err(Stop("request_rejected", "Audio request rejected")),
     }
 }
 
@@ -85,7 +99,7 @@ pub(super) struct Stream {
     first: Part,
 }
 
-const BAD_RANGE: Error = Stop("Invalid audio range");
+const BAD_RANGE: Error = Stop("invalid_range", "Invalid audio range");
 
 fn range_total(value: &str, start: u64, length: u64) -> Result<u64, Error> {
     let (interval, size) = value
@@ -116,26 +130,26 @@ impl Source {
         }
         let response = timeout(LIMIT, request.send())
             .await
-            .map_err(|_| Retry("Audio connection timed out"))?
-            .map_err(|_| Retry("Audio connection failed"))?;
+            .map_err(|_| Retry("connect_timeout", "Audio connection timed out"))?
+            .map_err(|_| Retry("connect_failed", "Audio connection failed"))?;
         if !response
             .remote_addr()
             .is_some_and(|peer| self.peers.contains(&peer))
         {
-            return Err(Stop("Unexpected audio server"));
+            return Err(Stop("unexpected_peer", "Unexpected audio server"));
         }
         let code = response.status().as_u16();
-        check_status(code)?;
+        check_status(code, &self.url)?;
         let length = response
             .content_length()
             .filter(|n| (1..=MAX_AUDIO).contains(n))
-            .ok_or(Stop("Invalid audio size"))?;
+            .ok_or(Stop("invalid_size", "Invalid audio size"))?;
         let headers = response.headers();
         if headers
             .get(CONTENT_ENCODING)
             .is_some_and(|v| v != "identity")
         {
-            return Err(Stop("Unsupported audio encoding"));
+            return Err(Stop("unsupported_encoding", "Unsupported audio encoding"));
         }
         let format = match headers
             .get(CONTENT_TYPE)
@@ -145,7 +159,7 @@ impl Source {
         {
             Some("audio/webm") => "matroska",
             Some("audio/mp4") => "mov",
-            _ => return Err(Stop("Unsupported audio type")),
+            _ => return Err(Stop("unsupported_type", "Unsupported audio type")),
         };
         let total = if code == 206 {
             let mut ranges = headers.get_all(CONTENT_RANGE).iter();
@@ -162,7 +176,7 @@ impl Source {
         } else if start != 0 {
             // A server ignoring Range or rejecting If-Range sent a whole new
             // representation. Never append its header to the middle of a file.
-            return Err(Refresh("Audio source needs restarting"));
+            return Err(Refresh("range_ignored", "Audio source needs restarting"));
         } else {
             length
         };
@@ -175,7 +189,7 @@ impl Source {
                 || old.total != total
                 || (old.etag.is_some() && old.etag != etag))
         {
-            return Err(Refresh("Audio source changed"));
+            return Err(Refresh("source_changed", "Audio source changed"));
         }
         Ok((
             Part {
@@ -202,20 +216,22 @@ impl Source {
 
 impl Stream {
     pub(super) async fn connect(url: Url) -> Result<Self, Error> {
-        let host = url.domain().ok_or(Stop("Invalid audio host"))?;
+        let host = url
+            .domain()
+            .ok_or(Stop("invalid_host", "Invalid audio host"))?;
         let mut peers = api::addresses(host)
             .await
-            .map_err(|_| Refresh("Audio host unavailable"))?;
+            .map_err(|_| Refresh("host_unavailable", "Audio host unavailable"))?;
         match_family(&url, &mut peers);
         if peers.is_empty() {
-            return Err(Refresh("Audio network changed"));
+            return Err(Refresh("network_changed", "Audio network changed"));
         }
         let client = api::https()
-            .map_err(|_| Stop("Audio TLS unavailable"))?
+            .map_err(|_| Stop("tls_setup", "Audio TLS unavailable"))?
             .timeout(Duration::from_secs(3600))
             .resolve_to_addrs(host, &peers)
             .build()
-            .map_err(|_| Stop("Audio client unavailable"))?;
+            .map_err(|_| Stop("client_setup", "Audio client unavailable"))?;
         Source { url, peers, client }.open().await
     }
 
@@ -244,9 +260,9 @@ impl Stream {
                 while offset < part.end {
                     let bytes = timeout(READ_LIMIT, part.response.chunk())
                         .await
-                        .map_err(|_| Retry("Audio read timed out"))?
-                        .map_err(|_| Retry("Audio connection lost"))?
-                        .ok_or(Retry("Audio transfer ended early"))?;
+                        .map_err(|_| Retry("read_timeout", "Audio read timed out"))?
+                        .map_err(|_| Retry("connection_lost", "Audio connection lost"))?
+                        .ok_or(Retry("early_eof", "Audio transfer ended early"))?;
                     if bytes.is_empty() || bytes.len() as u64 > part.end - offset {
                         return Err(BAD_RANGE);
                     }
@@ -254,7 +270,7 @@ impl Stream {
                     writer
                         .write_all(&bytes)
                         .await
-                        .map_err(|_| Stop("Audio decoder closed"))?;
+                        .map_err(|_| Stop("decoder_closed", "Audio decoder closed"))?;
                     offset += bytes.len() as u64;
                 }
                 Ok(())
@@ -262,7 +278,8 @@ impl Stream {
             .await;
             match result {
                 Ok(()) => (),
-                Err(Retry(_)) if !*resumed => {
+                Err(Retry(code, _)) if !*resumed => {
+                    crate::diagnostics::log::warn("stream_resume", code);
                     // Hold the writer open. mpv can keep playing its existing buffer.
                     *resumed = true;
                     sleep(backoff(250)).await;

@@ -84,7 +84,7 @@ class Player:
 
         def ready(screen):
             row = screen.splitlines()[-5]
-            return row.startswith(icon, start) and row[21:-21].strip() == title
+            return row.startswith(icon, start) and row[21:-21].strip().removesuffix("  [+]") == title
 
         return self.send(keys, ready)
 
@@ -222,8 +222,7 @@ def journey(first):
             p.track("Window Seat")
             p.send(b"/signal\r", "Signal Lights")
             p.send(b"/" + b"\x7f" * 6 + b"\r", "01 / 24")
-            p.send(b"5sVsV\x11", "APPEND TO QUEUE")
-            p.send(b"s\r", "Added 2")
+            p.send(b"5sVsV\x0e", "Added 2")
             before = p.send(b"w")
             p.send(b"z", "Twin Rivers")
             p.send(b"\x1b")

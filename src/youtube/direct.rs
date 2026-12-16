@@ -24,7 +24,9 @@ use zeroize::Zeroizing;
 
 const MAX_LINK: usize = 8192;
 const MAX_AUDIO: u64 = 128 * 1024 * 1024;
+type PlayError = (&'static str, &'static str);
 const CANCELLED: &str = "Playback cancelled";
+const CANCELLED_LOOKUP: PlayError = ("cancelled", CANCELLED);
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const LIMIT: Duration = Duration::from_secs(12);
 // Allow one stalled read, a replacement request and its first read.
@@ -152,12 +154,18 @@ async fn resolve(
     id: &TrackId,
     cancel: &mut oneshot::Receiver<()>,
     links: &Shared,
-) -> Result<Url, &'static str> {
+) -> Result<Url, PlayError> {
     if let Some(url) = links.lock().await.get(id) {
         return Ok(url);
     }
     let cached = links.lock().await.verified.clone();
-    let installation = resolver::select(cached.as_ref(), cancel).await?;
+    let installation = resolver::select(cached.as_ref(), cancel)
+        .await
+        .map_err(|message| match message {
+            CANCELLED => CANCELLED_LOOKUP,
+            resolver::WRONG_VERSION => ("resolver_version", message),
+            _ => ("resolver_unavailable", message),
+        })?;
     let mut cmd = command(&installation.0);
     links.lock().await.verified = Some(installation);
     cmd.args([
@@ -170,11 +178,11 @@ async fn resolve(
     let reply = output(cmd, &format!("{}\n", id.link()), cancel)
         .await
         .map_err(|error| match error.kind() {
-            io::ErrorKind::TimedOut => "Audio resolver timed out",
-            io::ErrorKind::Interrupted => CANCELLED,
-            _ => "No anonymous audio available",
+            io::ErrorKind::TimedOut => ("resolver_timeout", "Audio resolver timed out"),
+            io::ErrorKind::Interrupted => CANCELLED_LOOKUP,
+            _ => ("resolver_lookup", "No anonymous audio available"),
         })?;
-    let url = media_url(&reply).map_err(|_| "Unsupported stream address")?;
+    let url = media_url(&reply).map_err(|_| ("invalid_link", "Unsupported stream address"))?;
     links.lock().await.remember(id.clone(), &url, reply);
     Ok(url)
 }
@@ -198,11 +206,11 @@ async fn lookup_url(
     cancel: &mut oneshot::Receiver<()>,
     links: &Shared,
     prepared: Option<Lookup>,
-) -> Result<Url, &'static str> {
+) -> Result<Url, PlayError> {
     if let Some(work) = prepared {
         let ready = tokio::select! {
             biased;
-            _ = &mut *cancel => return Err(CANCELLED),
+            _ = &mut *cancel => return Err(CANCELLED_LOOKUP),
             // A background failure must not consume the foreground attempt.
             result = work => result.unwrap_or(None),
         };
@@ -228,15 +236,13 @@ struct Recovery {
 }
 
 impl Recovery {
-    fn refresh(&mut self, error: StreamError) -> Result<(), &'static str> {
+    fn refresh(&mut self, error: StreamError) -> Result<(), PlayError> {
         match error {
-            StreamError::Retry(_) | StreamError::Refresh(_) if !self.refreshed => {
+            StreamError::Retry(..) | StreamError::Refresh(..) if !self.refreshed => {
                 self.refreshed = true;
                 Ok(())
             }
-            StreamError::Retry(reason)
-            | StreamError::Refresh(reason)
-            | StreamError::Stop(reason) => Err(reason),
+            _ => Err(error.details()),
         }
     }
 }
@@ -330,13 +336,13 @@ async fn play_pipe(
     events: &watch::Sender<Update>,
     write: impl AsyncFnOnce(Sender) -> Result<(), StreamError>,
 ) -> Result<Playback, StreamError> {
-    let (media, writer) =
-        Media::pipe(format).map_err(|_| StreamError::Stop("Audio pipe unavailable"))?;
+    let (media, writer) = Media::pipe(format)
+        .map_err(|_| StreamError::Stop("pipe_setup", "Audio pipe unavailable"))?;
     let result = {
         let audio = async {
             decode(backend, media, duration, commands, events)
                 .await
-                .map_err(|_| StreamError::Stop("Check audio output or stream"))
+                .map_err(|_| StreamError::Stop("decode_failed", "Check audio output or stream"))
         };
         tokio::pin!(audio);
         tokio::select! {
@@ -352,7 +358,7 @@ async fn play_pipe(
     if matches!(result, Ok(Playback::Reopen(_)))
         && !matches!(timeout(LIMIT, backend.stop()).await, Ok(Ok(())))
     {
-        return Err(StreamError::Stop("Could not stop audio"));
+        return Err(StreamError::Stop("decoder_stop", "Could not stop audio"));
     }
     result
 }
@@ -363,7 +369,7 @@ async fn play(
     events: watch::Sender<Update>,
     mut cancel: oneshot::Receiver<()>,
     lookup: (Shared, Option<Lookup>),
-) -> Result<(), (&'static str, &'static str)> {
+) -> Result<(), PlayError> {
     // Pair each failure stage with the fixed user message at its source.
     // Only the stage code is eligible for diagnostics.
     let (links, mut prepared) = lookup;
@@ -388,15 +394,15 @@ async fn play(
             loop {
                 let url = match lookup_url(&id, &mut cancel, &links, prepared.take()).await {
                     Ok(url) => url,
-                    Err(CANCELLED) => return Ok(None),
-                    Err(message) => return Err(("resolution_failed", message)),
+                    Err(CANCELLED_LOOKUP) => return Ok(None),
+                    Err(failure) => return Err(failure),
                 };
                 let result = tokio::select! {
                     biased;
                     _ = &mut cancel => return Ok(None),
                     result = async {
                         let stream = timeout(LIMIT, Stream::connect(url)).await
-                            .map_err(|_| StreamError::Refresh("Audio connection timed out"))??;
+                            .map_err(|_| StreamError::Refresh("connect_timeout", "Audio connection timed out"))??;
                         play_pipe(
                             &mut backend, stream.format(), stream.duration(), &mut commands, &events,
                             async |writer| stream.feed(writer, &mut recovery.resumed).await,
@@ -424,13 +430,8 @@ async fn play(
             .map_err(|_| ("decoder_close", "Player stopped"))?;
         let Some(error) = result? else { return Ok(()) };
         links.lock().await.invalidate(&id);
-        let code = match error {
-            StreamError::Retry(_) => "retries_exhausted",
-            StreamError::Refresh(_) => "refresh_failed",
-            StreamError::Stop(_) => "playback_failed",
-        };
-        recovery.refresh(error).map_err(|message| (code, message))?;
-        crate::diagnostics::log::warn("stream", "retry");
+        recovery.refresh(error)?;
+        crate::diagnostics::log::warn("stream_refresh", error.details().0);
         tokio::select! {
             _ = &mut cancel => return Ok(()),
             _ = tokio::time::sleep(transfer::backoff(500)) => (),
@@ -549,6 +550,14 @@ impl Active {
             }
         }
     }
+    #[cfg(test)]
+    pub(super) async fn abort_for_test(&self) {
+        self.task.abort();
+        while !self.task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+    }
+
     pub async fn close(self) -> io::Result<()> {
         let _ = self.stop.send(());
         self.task.await.map_err(io::Error::other)
@@ -563,14 +572,19 @@ mod tests {
     fn only_one_new_link_per_track_even_after_partial_recovery() {
         let mut recovery = Recovery::default();
         assert_eq!(
-            recovery.refresh(StreamError::Stop("rate limited")),
-            Err("rate limited")
+            recovery.refresh(StreamError::Stop("rate_limited", "rate limited")),
+            Err(("rate_limited", "rate limited"))
         );
-        recovery.refresh(StreamError::Refresh("expired")).unwrap();
-        assert_eq!(recovery.refresh(StreamError::Retry("lost")), Err("lost"));
+        recovery
+            .refresh(StreamError::Refresh("link_gone", "expired"))
+            .unwrap();
         assert_eq!(
-            recovery.refresh(StreamError::Refresh("expired")),
-            Err("expired")
+            recovery.refresh(StreamError::Retry("connection_lost", "lost")),
+            Err(("connection_lost", "lost"))
+        );
+        assert_eq!(
+            recovery.refresh(StreamError::Refresh("link_gone", "expired")),
+            Err(("link_gone", "expired"))
         );
     }
 
@@ -709,12 +723,15 @@ mod tests {
                     rx.wait_for(|u| u.status == Status::Playing && u.seconds >= 1)
                         .await
                         .unwrap();
-                    Err(StreamError::Refresh("expired"))
+                    Err(StreamError::Refresh("link_gone", "expired"))
                 },
             );
             let failure = timeout(Duration::from_secs(8), fail).await;
             backend.close().await.unwrap();
-            assert_eq!(failure.unwrap(), Err(StreamError::Refresh("expired")));
+            assert_eq!(
+                failure.unwrap(),
+                Err(StreamError::Refresh("link_gone", "expired"))
+            );
             let position = rx.borrow().seconds;
             assert!(position > intent.seconds);
             // The original command is still at zero. Change pause without seeking.
@@ -779,7 +796,7 @@ mod tests {
                             writer
                                 .write_all(head)
                                 .await
-                                .map_err(|_| StreamError::Stop("fixture pipe"))?;
+                                .map_err(|_| StreamError::Stop("fixture_pipe", "fixture pipe"))?;
                             if reopens == 0 {
                                 stalled.notify_one();
                                 resume.notified().await;
@@ -787,7 +804,7 @@ mod tests {
                             writer
                                 .write_all(tail)
                                 .await
-                                .map_err(|_| StreamError::Stop("fixture pipe"))
+                                .map_err(|_| StreamError::Stop("fixture_pipe", "fixture pipe"))
                         },
                     )
                     .await;

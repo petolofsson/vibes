@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import termios
@@ -25,6 +26,46 @@ def get(port, path):
         return reply.status, reply.getheader("Location")
     finally:
         conn.close()
+
+
+def check_broken_display(root, binary):
+    """Keep input open while breaking only the output PTY during a redraw."""
+    for mode, key, component in [("--demo", b"s", "terminal"), ("login", b"\t", "youtube")]:
+        state = root / component
+        env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(state))
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+            env.pop(name, None)
+        keys, stdin = pty.openpty()
+        display, stdout = pty.openpty()
+        try:
+            for tty in (stdin, stdout):
+                termios.tcsetwinsize(tty, (24, 80))
+            initial = termios.tcgetattr(stdin)
+            process = subprocess.Popen([binary, "--plain", mode], env=env, stdin=stdin,
+                                       stdout=stdout, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                frame = bytearray()
+                for _ in range(25):
+                    frame.extend(drain(display, 0.06))
+                    if b"\x1b[?25l" in frame:
+                        break
+                assert b"\x1b[?25l" in frame
+                os.close(display)
+                display = None
+                os.write(keys, key)
+                assert process.wait(timeout=4) == 1
+                assert termios.tcgetattr(stdin) == initial
+                logged = (state / "vibes/vibes.log").read_bytes()
+                assert re.fullmatch(rb"[\dT.Z:-]+ ERROR component=" + component.encode()
+                                    + rb" code=frame_draw version=[\w.+-]+\n", logged)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+        finally:
+            for fd in (keys, stdin, display, stdout):
+                if fd is not None:
+                    os.close(fd)
 
 
 def check_graphics_resize(root, binary):
@@ -228,6 +269,8 @@ if __name__ == "__main__":
         }}))
         client.chmod(0o600)
         (directory / "config.toml").write_text('schema_version=1\n[keys]\nopen="F4"\n')
+        if sys.platform == "linux":
+            check_broken_display(root, args.binary)
         snapshot = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
         check_graphics_resize(root, args.binary)
         for action in ("cancel", "deny", "interrupt", "comments", "read-only"):

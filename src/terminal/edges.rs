@@ -104,8 +104,7 @@ enum Side {
     Player,
     Left,
     Right,
-    FullInfo,
-    BesideBrowse,
+    Stacked { shared_bottom: bool },
     Dialog,
     Button,
 }
@@ -118,10 +117,15 @@ fn slots(frame: Surfaces) -> [(Option<Surface>, Side); 4] {
             debug_assert!(frame.player.is_none() && frame.info.is_none());
             ((Some(accept), Side::Button), (Some(exit), Side::Button))
         }
-        None => (
-            (frame.player, Side::Player),
-            (frame.info, Side::Right.in_frame(frame)),
-        ),
+        None => {
+            let side = match frame.info {
+                Some(info) if !info.has_handle => Side::Stacked {
+                    shared_bottom: frame.player.is_some_and(|p| p.rect.intersects(info.rect)),
+                },
+                _ => Side::Right,
+            };
+            ((frame.player, Side::Player), (frame.info, side))
+        }
     };
     [
         first,
@@ -129,26 +133,6 @@ fn slots(frame: Surfaces) -> [(Option<Surface>, Side); 4] {
         third,
         (frame.dialog, Side::Dialog),
     ]
-}
-
-impl Side {
-    fn in_frame(self, frame: Surfaces) -> Self {
-        if self != Self::Right {
-            return self;
-        }
-        let Some(info) = frame.info else { return self };
-        if frame
-            .browse
-            .is_some_and(|b| b.rect.right() - 1 == info.rect.x)
-        {
-            // Browse owns the shared divider and the handle on it.
-            Self::BesideBrowse
-        } else if frame.player.is_some_and(|p| p.rect.x == info.rect.x) {
-            Self::FullInfo
-        } else {
-            Self::Right
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -192,10 +176,17 @@ fn pieces(surface: Option<Surface>, side: Side, dialog: Rect) -> [Option<Piece>;
         result[slot] = piece(first).filter(|p| !p.rect.is_empty());
         result[slot + 1] = piece(last).filter(|p| !p.rect.is_empty());
     };
-    let left = !matches!(side, Side::Right | Side::BesideBrowse);
+    let left = side != Side::Right;
     let right = side != Side::Left;
     // Each edge owns four IDs. The horizontal edges end with two corner tiles.
     for (slot, rule, y) in [(0, s.top_rule, 1), (4, s.bottom_rule, -1)] {
+        // Stacked Info leaves the tab row and any shared playback row to text
+        // or to the adjacent player, including the two corner cells.
+        if let Side::Stacked { shared_bottom } = side
+            && (y == 1 || shared_bottom)
+        {
+            continue;
+        }
         let row = if y == 1 { r.y } else { r.bottom() - 1 };
         let start = r.x + if left { 2 } else { 1 };
         let end = r.right() - if right { 2 } else { 1 };
@@ -205,19 +196,11 @@ fn pieces(surface: Option<Surface>, side: Side, dialog: Rect) -> [Option<Piece>;
             0,
             y,
         );
-        if side != Side::BesideBrowse {
-            add(slot + 2, Rect::new(r.x, row, start - r.x, 1), 1, y);
-        }
+        add(slot + 2, Rect::new(r.x, row, start - r.x, 1), 1, y);
         add(slot + 3, Rect::new(end, row, r.right() - end, 1), -1, y);
     }
     for (slot, col, x, outer) in [(8, r.x, 1, left), (12, r.right() - 1, -1, right)] {
-        if x == 1 && side == Side::BesideBrowse {
-            continue;
-        }
-        // Compact Info puts its own arrow on the right frame. When it fills
-        // the whole width, the left frame also carries the Browse arrow.
-        let overlay = matches!(side, Side::FullInfo | Side::BesideBrowse);
-        if !s.has_handle || (outer && !overlay) {
+        if !s.has_handle || outer {
             add(slot, Rect::new(col, r.y + 1, 1, r.height - 2), x, 0);
         } else {
             let handle = r.y + (r.height - 1) / 2;
@@ -251,8 +234,15 @@ fn tile(s: Surface, side: Side, x: i8, y: i8) -> (usize, usize, Vec<u8>) {
         1 => pos as f32 + 0.5 - inset,
         _ => (n - pos) as f32 - 0.5 - inset,
     };
+    // Only the expanded five-row playbar borrows space from its border
+    // cells for padding. Keep the compact outline aligned with the text.
+    let inset = if side == Side::Player && s.rect.height == 5 {
+        0.7
+    } else {
+        12.
+    };
     for row in 0..height {
-        let dy = distance(row, height, y, if side == Side::Player { 0.7 } else { 12. });
+        let dy = distance(row, height, y, inset);
         for col in 0..width {
             let dx = distance(col, width, x, 6.);
             // A sidebar's inner corners meet the main frame in a T.
@@ -437,18 +427,18 @@ mod tests {
                         .map(|d| d.rect)
                         .unwrap_or_default();
                     let handle = r.y + (r.height - 1) / 2;
-                    let full = button
-                        || index == 2 && frame.player.is_some_and(|b| b.rect.width == r.width);
-                    let shared =
-                        !button && index == 2 && frame.browse.is_some_and(|b| b.rect.intersects(r));
+                    let stacked = !button && index == 2 && !s.has_handle;
                     for p in r.positions().filter(|p| !cut.contains(*p)) {
-                        if shared && p.x == r.left() {
+                        if stacked
+                            && (p.y == r.top()
+                                || frame.player.is_some_and(|bar| bar.rect.contains(p)))
+                        {
                             continue;
                         }
                         let left = p.x == r.left();
                         let right = p.x + 1 == r.right();
                         let edge = if p.y == r.top() || p.y + 1 == r.bottom() {
-                            let corner = if (index != 2 || full) && p.x < r.x + 2 {
+                            let corner = if (index != 2 || button || stacked) && p.x < r.x + 2 {
                                 Some(Rect::new(r.x, p.y, 2, 1))
                             } else if index != 1 && p.x >= r.right() - 2 {
                                 Some(Rect::new(r.right() - 2, p.y, 2, 1))
@@ -465,10 +455,7 @@ mod tests {
                             }
                         } else {
                             (left && (index != 2 || !s.has_handle || p.y != handle))
-                                || (right
-                                    && (!(index == 1 || full || shared)
-                                        || !s.has_handle
-                                        || p.y != handle))
+                                || (right && (index != 1 || !s.has_handle || p.y != handle))
                         };
                         if edge {
                             expected.insert((p.x, p.y));
@@ -478,6 +465,69 @@ mod tests {
                 assert_eq!(actual, expected, "panel {index}");
             }
         }
+    }
+
+    #[test]
+    fn stacked_edges_leave_tabs_handles_and_shared_playback_rows_uncovered() {
+        use ratatui::buffer::Buffer;
+        use vibes::{app::App, ui};
+        let mut app = App::default();
+        let mut display = Display::default();
+        for (w, h) in [
+            (66, 41),
+            (52, 41),
+            (40, 22),
+            (40, 21),
+            (40, 16),
+            (40, 15),
+            (40, 10),
+            (39, 41),
+            (30, 10),
+            (80, 24),
+        ] {
+            app.resize(w, h);
+            let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
+            let frame = ui::render_into(&mut buf, &app, false, &mut Default::default());
+            let panel = frame.info.unwrap();
+            assert_eq!(frame.player.is_some(), h >= 16);
+            assert_eq!(panel.has_handle, app.split());
+            if !app.split() {
+                let r = panel.rect;
+                assert_eq!(buf[(r.right() - 1, r.y)].symbol(), ">");
+                assert!(
+                    r.rows()
+                        .next()
+                        .unwrap()
+                        .positions()
+                        .all(|p| buf[p].bg == buf[(0, 0)].bg)
+                );
+                for x in [r.left(), r.right() - 1] {
+                    assert_eq!(buf[(x, r.bottom() - 1)].bg, buf[(0, 0)].bg);
+                }
+            }
+            display.writer.invalidate();
+            display.present(frame);
+            display.present(frame);
+            if w == 52 {
+                use crossterm::event::KeyCode;
+                app.input(KeyCode::Char('a').into(), 0);
+                let mut buf = Buffer::empty(buf.area);
+                let browse = ui::render_into(&mut buf, &app, false, &mut Default::default());
+                let bar = browse.player.unwrap();
+                assert!(bar.top_rule.is_empty());
+                assert!(
+                    bar.rect
+                        .rows()
+                        .next()
+                        .unwrap()
+                        .positions()
+                        .any(|p| buf[p].symbol() == "┴")
+                );
+                display.present(browse);
+                app.input(KeyCode::Char('d').into(), 0);
+            }
+        }
+        display.present(Surfaces::default());
     }
 
     #[test]
@@ -572,6 +622,7 @@ mod tests {
                 key: Some(1),
                 collection: Some(0),
                 rows: vec![MusicRow {
+                    song_key: None,
                     item: Item::Track(11),
                     title: "Test".into(),
                     channel: None,
@@ -619,8 +670,8 @@ mod tests {
                 app.resize(80, 24);
                 let compact = render(&app);
                 assert!(compact.dialog.is_some());
-                assert_eq!(compact.browse.is_some(), pinned);
-                assert!(compact.info.is_none());
+                assert!(compact.browse.is_none());
+                assert!(compact.info.is_some());
                 display.present(compact);
                 press(&mut app, Esc);
                 display.present(render(&app));
@@ -629,7 +680,7 @@ mod tests {
             assert_eq!(render(&app), base);
             display.present(base);
         }
-        // A compact Info panel can share the Browse divider or fill the frame.
+        // At 80 columns only one sidebar fits beside the list.
         app.resize(80, 24);
         for pinned in [true, false] {
             app.pins.browse = pinned;

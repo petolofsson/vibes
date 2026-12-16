@@ -17,10 +17,10 @@ fn send(app: &mut App, key: crossterm::event::KeyCode) {
 }
 fn keys(app: &mut App, text: &str) {
     for c in text.chars() {
-        if matches!(c, '\x11' | '\x03') {
+        if matches!(c, '\x0e' | '\x03') {
             app.input(
                 KeyEvent::new(
-                    Char(if c == '\x11' { 'q' } else { 'c' }),
+                    Char(if c == '\x0e' { 'n' } else { 'c' }),
                     KeyModifiers::CONTROL,
                 ),
                 0,
@@ -96,14 +96,12 @@ fn journey() {
         keys(&mut a, "V");
         send(&mut a, Down);
         keys(&mut a, "V");
-        a.input(KeyEvent::new(Char('q'), KeyModifiers::CONTROL), 0);
-        assert_eq!(a.player.queue().len(), 3);
-        assert!(matches!(a.layer,Some(Layer::Preview(ref p)) if p.choice==0 && p.tracks==[6,7]));
-        let rendered = screen(&a, true);
-        assert!(rendered.contains("Signal Lights") && rendered.contains("Twin Rivers"));
+        a.input(KeyEvent::new(Char('n'), KeyModifiers::CONTROL), 0);
+        assert_eq!(a.player.queue().len(), 5);
+        assert!(a.layer.is_none());
+        assert!(screen(&a, true).contains("Undo"));
         a.player.advance(1);
-        send(&mut a, Down);
-        keys(&mut a, "\nz");
+        keys(&mut a, "z");
         assert_eq!(a.focus, Pane::Queue);
         assert!(screen(&a, false).contains("Twin Rivers"));
         assert_eq!(
@@ -211,21 +209,18 @@ fn edit_shortcuts_prefixes_and_reload() {
 }
 
 #[test]
-fn hidden_marks_preview_and_stale_confirmation() {
+fn filtered_marks_apply_only_to_the_chosen_scope() {
     let mut a = App::default();
-    keys(&mut a, "5sVsV/signal\n\x11");
-    assert!(screen(&a, false).contains("1 hidden"));
-    send(&mut a, Enter);
-    assert_eq!(a.player.queue().len(), 3);
-    keys(&mut a, "\x11s");
-    assert!(a.player.append(&[2]));
-    send(&mut a, Enter);
+    keys(&mut a, "5sVsV/signal\n");
+    assert!(screen(&a, false).contains("1 outside filter"));
+    a.input(KeyEvent::new(Char('m'), KeyModifiers::ALT), 0);
+    assert!(screen(&a, false).contains("1 matching only"));
+    keys(&mut a, "\x0e");
     assert_eq!(a.player.queue().len(), 4);
-    keys(&mut a, "\x11ss\n");
     assert_eq!(a.player.queue().last().unwrap().track.get(), 6);
     assert_eq!(a.view().marks, BTreeSet::from([7]));
     keys(&mut a, "u");
-    assert_eq!(a.player.queue().len(), 4);
+    assert_eq!(a.player.queue().len(), 3);
     keys(&mut a, "/");
     for _ in 0..6 {
         send(&mut a, Backspace)
@@ -307,10 +302,11 @@ fn transport_and_tiny_screen_safeguards() {
         (a.player.playing().track.get(), a.player.seconds),
         (WINDOW, 0)
     );
-    keys(&mut a, "\x11s");
+    a.input(KeyEvent::new(Char('a'), KeyModifiers::CONTROL), 0);
     a.resize(1, 1);
     keys(&mut a, "\n");
     assert_eq!(a.player.queue().len(), 3);
+    assert!(matches!(a.layer, Some(Layer::Playlists(0))));
     keys(&mut a, "\x1b1\x03\n");
     assert!(a.quit);
 }
@@ -384,7 +380,7 @@ fn local_queue_shortcuts_follow_overrides_and_never_open_demo_catalog() {
     keys(&mut a, "/sea\n");
     assert_eq!(a.view().rows.len(), 1);
     assert_eq!(a.view().title_of(a.view().selected().unwrap()), "Sea.flac");
-    keys(&mut a, "ys\nz");
+    keys(&mut a, "yz");
     assert_eq!(a.player.queue().len(), 3);
     assert!(screen(&a, true).contains("R remove"));
     let first = a.player.playing();
@@ -406,14 +402,16 @@ fn local_queue_shortcuts_follow_overrides_and_never_open_demo_catalog() {
 }
 
 #[test]
-fn preview_play_next_expires_if_current_occurrence_changes() {
+fn play_next_undo_expires_when_the_inserted_entry_starts() {
     let mut a = App::default();
     a.config = Config::parse("schema_version=1\n[keys]\nplay_next='y'").unwrap();
-    keys(&mut a, "ys");
+    keys(&mut a, "y");
+    assert!(screen(&a, true).contains("Undo"));
     a.player.skip(1);
-    keys(&mut a, "\n");
-    assert_eq!(a.player.queue().len(), 3);
-    assert!(a.notice.contains("changed"));
+    assert!(!screen(&a, true).contains("Undo"));
+    keys(&mut a, "u");
+    assert_eq!(a.player.queue().len(), 4);
+    assert!(a.notice.contains("Nothing safe"));
 }
 
 #[test]
@@ -593,6 +591,8 @@ fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
         (1, 0),
         (1, 1),
         (39, 9),
+        (20, 10),
+        (30, 10),
         (40, 10),
         (80, 24),
         (120, 35),
@@ -613,4 +613,187 @@ fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
         );
     }
     assert!(matches!(app.layer, Some(Layer::Edit(_, ref text, _)) if text == &input));
+}
+
+#[test]
+fn visiting_browse_keeps_tracks_visible_in_short_and_narrow_windows() {
+    let mut a = App::default();
+    keys(&mut a, "3s ");
+    let pins = a.pins;
+    for (w, h) in [
+        (160, 23),
+        (73, 30),
+        (64, 24),
+        (60, 15),
+        (49, 24),
+        (48, 24),
+        (41, 30),
+        (40, 10),
+    ] {
+        a.resize(w, h);
+        keys(&mut a, "a");
+        assert_eq!(a.focus, Pane::Browse);
+        let frame = screen(&a, false);
+        assert!(
+            frame.contains("TRACKS") && frame.contains("04  Window Seat"),
+            "{frame}"
+        );
+        assert!(frame.contains("80%") && a.visible_context().is_none());
+        if w == 40 || w == 64 {
+            insta::assert_snapshot!(format!("browse_{w}_{h}"), frame);
+        }
+        keys(&mut a, "d");
+        assert_eq!(a.focus, Pane::List);
+        assert_eq!(a.pins, pins);
+        assert_eq!(a.view().cursor, 3);
+        assert!(!a.browse_visible());
+        assert_eq!(a.visible_context().is_some(), w < 74);
+    }
+}
+
+#[test]
+fn stacked_lyrics_pictures() {
+    let mut a = App::default();
+    keys(&mut a, "3s d");
+    for (w, h, rows) in [(41, 30, 8), (40, 10, 1), (64, 24, 4), (160, 20, 5)] {
+        a.resize(w, h);
+        assert_eq!(a.focus, Pane::Lyrics);
+        assert_eq!(a.page(), rows);
+        assert!(a.view().cursor < a.view().top + rows);
+        insta::assert_snapshot!(format!("stacked_{w}_{h}"), screen(&a, false));
+    }
+}
+
+#[test]
+fn narrow_player_keeps_tracks_and_restores_the_focused_pane() {
+    let mut a = App::default();
+    keys(&mut a, "3s d");
+    let pins = a.pins;
+    for (w, h) in [
+        (39, 41),
+        (30, 10),
+        (29, 26),
+        (20, 10),
+        (19, 41),
+        (39, 9),
+        (30, 22),
+        (40, 10),
+    ] {
+        a.resize(w, h);
+        let frame = screen(&a, false);
+        assert_eq!(a.view().cursor, 3);
+        assert_eq!(a.pins, pins);
+        assert_eq!(frame.contains("Minimum 20 x 10"), w < 20 || h < 10);
+        if a.small() {
+            continue;
+        }
+        assert!(
+            frame.contains("Window Seat") && frame.contains("01:18"),
+            "{frame}"
+        );
+        assert_eq!(a.visible_context(), (w >= 30).then_some(Pane::Lyrics));
+        if w < 30 {
+            keys(&mut a, "adL");
+            assert_eq!(a.focus, Pane::List);
+            keys(&mut a, "sw ");
+            assert!(!a.player.paused);
+            keys(&mut a, " ");
+        } else {
+            assert_eq!(a.focus, Pane::Lyrics);
+            assert!(frame.contains(if w < 40 {
+                "Lyrics|Cmts|Related|Queue"
+            } else {
+                "Lyrics | Comments | Related | Queue"
+            }));
+        }
+        if matches!((w, h), (39, 41) | (30, 10) | (20, 10)) {
+            insta::assert_snapshot!(format!("narrow_{w}_{h}"), frame);
+        }
+    }
+}
+
+#[test]
+fn narrow_panes_and_playback_fit_at_each_height() {
+    let mut a = App::default();
+    a.config = Config::parse("schema_version=1\n[keys]\ncomments='g c'").unwrap();
+    for w in 20..40 {
+        for h in 10..=25 {
+            a.resize(w, h);
+            for pane in [
+                Pane::List,
+                Pane::Browse,
+                Pane::Lyrics,
+                Pane::Comments,
+                Pane::Queue,
+                Pane::Related,
+            ] {
+                if w < 30 && pane != Pane::List {
+                    continue;
+                }
+                a.focus = Pane::List;
+                keys(
+                    &mut a,
+                    match pane {
+                        Pane::List => "",
+                        Pane::Browse => "a",
+                        Pane::Lyrics => "L",
+                        Pane::Comments => "gc",
+                        Pane::Queue => "z",
+                        Pane::Related => "ge",
+                    },
+                );
+                assert_eq!(a.focus, pane);
+                for plain in [false, true] {
+                    a.config.ui.plain = plain;
+                    let frame = screen(&a, plain);
+                    assert!(
+                        frame.contains("TRACKS") && frame.contains("01:18"),
+                        "{w}×{h} {pane:?}\n{frame}"
+                    );
+                    assert_eq!(a.browse_visible(), pane == Pane::Browse);
+                    assert_eq!(
+                        a.visible_context().is_some(),
+                        w >= 30 && pane != Pane::Browse
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn short_windows_keep_the_selection_and_active_lyric_across_width_stages() {
+    let mut a = App::default();
+    keys(&mut a, "3s d");
+    let widths = [
+        160, 114, 113, 80, 74, 73, 60, 59, 40, 63, 64, 77, 78, 117, 118,
+    ];
+    for padding in [true, false] {
+        a.config.ui.padding = padding;
+        for w in widths {
+            for h in 10..=30 {
+                a.resize(w, h);
+                let top = a.view().top;
+                assert!((top..top + a.page()).contains(&a.view().cursor));
+                assert_eq!(a.visible_context(), Some(Pane::Lyrics));
+                if h < 24 {
+                    assert!(!a.split() && !a.browse_visible());
+                }
+                let frame = screen(&a, false);
+                let row = |label: &str| {
+                    frame
+                        .lines()
+                        .position(|line| line.contains(label))
+                        .unwrap_or_else(|| panic!("missing {label} at {w}×{h}: {frame}"))
+                };
+                let track = row("04  Window Seat");
+                let tabs = row("Lyrics | Comments | Related | Queue");
+                let lyric = row("Count every window");
+                if !a.split() {
+                    assert!(track < tabs && tabs < lyric, "{w}×{h}: {frame}");
+                }
+                assert!(lyric < row("80%"));
+            }
+        }
+    }
 }

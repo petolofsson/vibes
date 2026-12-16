@@ -21,7 +21,6 @@ enum Overlay {
     Playlist,
     Help,
     Theme,
-    Preview,
 }
 
 struct Frame {
@@ -75,7 +74,6 @@ impl Trace {
                 Some(Layer::Playlists(..)) => Overlay::Playlist,
                 Some(Layer::Help(..)) => Overlay::Help,
                 Some(Layer::Themes(..)) => Overlay::Theme,
-                Some(Layer::Preview(..)) => Overlay::Preview,
             },
             generation: intent.generation,
             seek: intent.seek,

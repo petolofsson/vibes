@@ -16,7 +16,7 @@ use super::{
     library::clipped,
 };
 use super::{LoginOptions, cache, vault};
-use crate::terminal::{Guard, begin_frame};
+use crate::terminal::{Failure, Guard, begin_frame};
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind};
 use futures_util::{Stream, StreamExt};
 use ratatui::{
@@ -53,11 +53,13 @@ pub(super) async fn run(
         no_cache,
         remember,
     } = options;
-    let mut term = signal(SignalKind::terminate())?;
-    let mut hup = signal(SignalKind::hangup())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut guard = Guard::enter()?;
-    guard.capture(config.ui.mouse)?;
+    let mut term = signal(SignalKind::terminate()).map_err(|_| Failure::Signals)?;
+    let mut hup = signal(SignalKind::hangup()).map_err(|_| Failure::Signals)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| Failure::Signals)?;
+    let mut guard = Guard::enter().map_err(|_| Failure::Setup)?;
+    guard
+        .capture(config.ui.mouse)
+        .map_err(|_| Failure::Capture)?;
     let mut ui = Prompt {
         cache_path: cache::path(),
         cache_failed: false,
@@ -73,7 +75,7 @@ pub(super) async fn run(
         config: config.clone(),
         settings: Some(crate::settings::Settings::new(settings.0, settings.1).0),
         guard: Some(&mut guard),
-        screen: Terminal::new(CrosstermBackend::new(stdout()))?,
+        screen: Terminal::new(CrosstermBackend::new(stdout())).map_err(|_| Failure::Setup)?,
         events: EventStream::new(),
         mono: std::env::var_os("NO_COLOR").is_some(),
     };
@@ -86,7 +88,7 @@ pub(super) async fn run(
         !no_cache,
     );
     let result = tokio::select! {
-        _ = crate::terminal::PANICKED.notified() => Err(Error::Terminal),
+        _ = crate::terminal::PANICKED.notified() => Err(Error::Terminal(Failure::Worker)),
         _ = term.recv() => {
             crate::diagnostics::log::warn("runtime", "terminated");
             Err(Error::Interrupted)
@@ -102,7 +104,7 @@ pub(super) async fn run(
     drop(ui);
     drop(guard);
     if let Some(active) = active {
-        active.close().await?;
+        active.close().await.map_err(|_| Failure::PlaybackTask)?;
     }
     result
 }
@@ -172,7 +174,7 @@ async fn resume(
 impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     async fn stop_audio(&mut self) -> Result<(), Error> {
         if let Some(active) = self.active.take() {
-            active.close().await?;
+            active.close().await.map_err(|_| Failure::PlaybackTask)?;
         }
         Ok(())
     }
@@ -215,7 +217,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             // Never replay a private read. A new sign-in must recheck the channel.
             match self.account(session).await {
                 Err(Error::Expired) => {
-                    self.screen.clear().map_err(|_| Error::Terminal)?;
+                    self.screen.clear().map_err(|_| Failure::Clear)?;
                     expired = true;
                 }
                 result => return result,
@@ -716,8 +718,8 @@ mod tests {
             keys.into_iter().map(|(delay, code)| {
                 let key = if code == Char('\x03') {
                     KeyEvent::new(Char('c'), KeyModifiers::CONTROL)
-                } else if code == Char('\x11') {
-                    KeyEvent::new(Char('q'), KeyModifiers::CONTROL)
+                } else if code == Char('\x0e') {
+                    KeyEvent::new(Char('n'), KeyModifiers::CONTROL)
                 } else if code == Char('\x04') {
                     KeyEvent::new(Char('d'), KeyModifiers::CONTROL)
                 } else {
@@ -815,6 +817,36 @@ mod tests {
             self.1.push(command);
             self.0
         }
+    }
+
+    #[tokio::test]
+    async fn input_failure_is_redacted_and_distinct_from_a_clean_end_of_input() {
+        let config = Config::default();
+        let events = stream::iter([Err(io::Error::other("CANARY"))]);
+        let mut ui = prompt_with_events(&config, events);
+        let error = ui.choose("Test", &[], &[QUIT]).await.unwrap_err();
+        assert_eq!(error.diagnostic_code(), "input_read");
+        assert_eq!(error.details().1, "terminal_error");
+        assert!(!format!("{error:?}").contains("CANARY"));
+        let mut closed = prompt_with_events(&config, stream::empty());
+        assert_eq!(closed.choose("Test", &[], &[QUIT]).await, Ok(Quit));
+    }
+
+    #[tokio::test]
+    async fn playback_task_failure_is_distinct_from_drawing_and_setup() {
+        let config = Config::default();
+        let mut ui = prompt(&config, []);
+        let intent = vibes::playback::Player::local(&[1], true).intent();
+        let (active, _) = Active::simulated(intent, vibes::playback::Status::Playing);
+        active.abort_for_test().await;
+        ui.active = Some(active);
+        let error = ui.stop_audio().await.unwrap_err();
+        assert_eq!(error.diagnostic_code(), "playback_task");
+        assert_eq!(Error::from(Failure::Draw).diagnostic_code(), "frame_draw");
+        assert_eq!(
+            Error::from(Failure::Setup).diagnostic_code(),
+            "terminal_setup"
+        );
     }
 
     #[tokio::test]
@@ -1375,9 +1407,15 @@ mod tests {
         .await
         .unwrap();
         assert!(loading.opening());
-        let result = |library: &Library, rows| {
-            ResultPage::Catalog(seed.clone(), Query::new(&seed, library).unwrap(), rows)
-        };
+        let result =
+            |library: &Library, rows: Result<Vec<crate::youtube::api::Row>, &'static str>| {
+                let cards = rows.map(|rows| {
+                    rows.into_iter()
+                        .map(crate::youtube::catalog::browse::Card::Song)
+                        .collect()
+                });
+                ResultPage::Catalog(seed.clone(), Query::new(&seed, library).unwrap(), cards)
+            };
         loading
             .complete(result(&library, Ok(rows.clone())), &mut app, &mut library)
             .unwrap();
@@ -1442,11 +1480,8 @@ mod tests {
 
     #[tokio::test]
     async fn local_lyrics_remain_accessible_without_granting_catalog_permission() {
-        let config = Config::parse("schema_version=1\n[keys]\nlyrics='F3'").unwrap();
-        let mut ui = prompt(
-            &config,
-            [Enter, KeyCode::F(3), Enter, KeyCode::F(3), KeyCode::Null],
-        );
+        let config = Config::parse("schema_version=1\n[keys]\nlocal_lyrics='F3'").unwrap();
+        let mut ui = prompt(&config, [Enter, KeyCode::F(3), KeyCode::Null]);
         let mut account = songs(0);
         let mut external = FakePlayer(Status::Opened, vec![]);
         ui.browse_with(&mut account, &mut external).await.unwrap();
@@ -1630,9 +1665,14 @@ mod tests {
         lyrics.complete(&mut app, &library, Ok(Some(sheet("ignored"))));
         assert_eq!(app.sheet().unwrap().lines[0].1, "local");
         app.input(KeyCode::End.into(), 3);
-        app.resize(80, 24);
+        app.resize(120, 23);
+        assert_eq!(app.lyrics_target(), None);
         lyrics.sync(&mut app, &library, true);
         assert!(app.sheet().is_none());
+        app.resize(73, 23);
+        assert_eq!(app.lyrics_target(), Some(3));
+        lyrics.sync(&mut app, &library, true);
+        assert_eq!(app.sheet().unwrap().lines[0].1, "third");
         app.resize(120, 35);
         lyrics.sync(&mut app, &library, true);
         assert_eq!(app.sheet().unwrap().lines[0].1, "third");
@@ -2277,7 +2317,7 @@ mod tests {
         for status in [Audio::Ended, Audio::Failed("Unavailable")] {
             let mut keys = vec![Enter];
             if status.failed() {
-                keys.extend([Char('\x11'), Down, Enter]); // queue while idle
+                keys.push(Char('\x0e')); // queue while idle
             }
             keys.extend([Char(' '), Char('g'), Char('p'), Esc, Char('\x03'), Enter]);
             let mut ui = prompt(&config, keys);
@@ -2626,15 +2666,13 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn only_deliberate_confirmation_revokes_once() {
-        use KeyCode::{Null, Up};
+        use KeyCode::Null;
         let config = Config::parse("schema_version=1\n[keys]\nrevoke='F8'\nremove='F4'").unwrap();
         for (keys, tiny, expected) in [
             (vec![F(4), Enter, Null], false, 0),
-            (vec![F(8), Enter, Enter, Null], false, 0),
-            (vec![F(8), Down, Esc, Null], false, 0),
-            (vec![F(8), Down, Up, Enter, Null], false, 0),
-            (vec![F(8), Down, Enter, Esc, Null], true, 0),
-            (vec![F(8), Down, Enter, Enter, Null], false, 1),
+            (vec![F(8), Esc, Null], false, 0),
+            (vec![F(8), Enter, Esc, Null], true, 0),
+            (vec![F(8), Enter, Null], false, 1),
         ] {
             let count = std::rc::Rc::new(std::cell::Cell::new(0));
             let mut session = songs(0);
@@ -2653,7 +2691,7 @@ mod tests {
         let config = Config::parse("schema_version=1\n[keys]\nrevoke='F8'").unwrap();
         for (keys, error) in [
             (vec![Enter], Error::Expired),
-            (vec![Esc, F(8), Down, Enter], Error::Revoke),
+            (vec![Esc, F(8), Enter], Error::Revoke),
         ] {
             let mut ui = prompt(&config, keys);
             assert_eq!(

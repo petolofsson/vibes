@@ -6,17 +6,42 @@ use tokio::{
 
 #[test]
 fn resolve_again_for_denied_or_moved_links_and_retry_only_transient_failures() {
+    let url = Url::parse("https://example.invalid/audio").unwrap();
     for code in [200, 206] {
-        assert_eq!(check_status(code), Ok(()));
+        assert_eq!(check_status(code, &url), Ok(()));
     }
     for code in [301, 302, 303, 307, 308, 403, 410] {
-        assert!(matches!(check_status(code), Err(Refresh(_))));
+        assert!(matches!(check_status(code, &url), Err(Refresh(..))));
     }
     for code in [408, 500, 502, 503, 504] {
-        assert!(matches!(check_status(code), Err(Retry(_))));
+        assert!(matches!(check_status(code, &url), Err(Retry(..))));
     }
     for code in [204, 300, 304, 305, 306, 399, 400, 401, 404, 416, 429, 501] {
-        assert!(matches!(check_status(code), Err(Stop(_))));
+        assert!(matches!(check_status(code, &url), Err(Stop(..))));
+    }
+}
+
+#[test]
+fn denial_is_not_proof_of_expiry_and_diagnostics_never_include_link_data() {
+    for (status, query, expected) in [
+        (403, "expire=1", "link_expired"),
+        (410, "expire=1", "link_expired"),
+        (403, "expire=1&expire=2", "link_denied"),
+        (403, "expire=invalid", "link_denied"),
+        (403, "expire=9999999999", "link_denied"),
+        (410, "", "link_gone"),
+        (302, "expire=1", "link_moved"),
+        (503, "expire=1", "server_unavailable"),
+        (429, "expire=1", "rate_limited"),
+    ] {
+        let url = Url::parse(&format!(
+            "https://example.invalid/audio?secret=CANARY&{query}"
+        ))
+        .unwrap();
+        let error = check_status(status, &url).unwrap_err();
+        let (code, message) = error.details();
+        assert_eq!(code, expected);
+        assert!(!message.contains("CANARY"));
     }
 }
 
@@ -160,7 +185,7 @@ async fn redirect_discards_the_response_and_spends_only_one_fresh_resolution() {
     assert_eq!(bytes, b"abcd");
     assert_eq!(
         recovery.refresh(result.unwrap_err()),
-        Err("Audio link moved. Retry track")
+        Err(("link_moved", "Audio link moved. Retry track"))
     );
 }
 
@@ -182,12 +207,12 @@ async fn refuses_duplicate_or_changed_audio_and_bounds_retries() {
     for (response, expected, body) in [
         (
             "200 OK\r\nContent-Length: 10\r\n\r\nabcdefghij",
-            Refresh("Audio source needs restarting"),
+            Refresh("range_ignored", "Audio source needs restarting"),
             "abcd",
         ),
         (
             "206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nETag: \"b\"\r\n\r\nefghij",
-            Refresh("Audio source changed"),
+            Refresh("source_changed", "Audio source changed"),
             "abcd",
         ),
         (
@@ -197,17 +222,17 @@ async fn refuses_duplicate_or_changed_audio_and_bounds_retries() {
         ),
         (
             "403 Forbidden\r\nContent-Length: 0\r\n\r\n",
-            Refresh("Audio link denied or expired"),
+            Refresh("link_denied", "Audio link denied or expired"),
             "abcd",
         ),
         (
             "429 Too Many Requests\r\nContent-Length: 0\r\n\r\n",
-            Stop("Audio rate limited. Try later"),
+            Stop("rate_limited", "Audio rate limited. Try later"),
             "abcd",
         ),
         (
             "206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nETag: \"a\"\r\n\r\nef",
-            Retry("Audio connection lost"),
+            Retry("connection_lost", "Audio connection lost"),
             "abcdef",
         ),
     ] {

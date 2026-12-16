@@ -17,6 +17,14 @@ pub(super) struct Menu {
 }
 
 impl Menu {
+    pub(super) fn spotify(&mut self) {
+        self.rows = vec![
+            Entry::Command(MusicSearch),
+            Entry::Command(Playlists),
+            Entry::Command(Queue),
+        ];
+    }
+
     fn rebuild(&mut self) {
         self.rows.clear();
         // Keep Search reachable even when its shortcut is disabled.

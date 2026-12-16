@@ -28,13 +28,14 @@ impl App {
             input.push_str(&sanitize(text));
             *input = sanitize(input);
             *n = 0;
-            self.refresh_queue_filter();
+            self.refresh_filter();
         }
     }
 
     pub fn input(&mut self, event: KeyEvent, ms: u64) {
         self.pointer = mouse::Pointer::default();
         let _ = self.on_time(ms);
+        self.queue_notice = None;
         self.notice.clear();
         let editing = matches!(self.layer, Some(Layer::Edit(..)));
         if editing
@@ -50,7 +51,14 @@ impl App {
         };
         let keys = &self.config.keys;
         let single = if editing {
-            keys.find_editor(&key)
+            keys.find_editor(&key).or_else(|| {
+                // In the playlist filter, printable aliases still belong to the query.
+                if matches!(self.layer, Some(Layer::Edit(Editor::Destination, ..))) {
+                    keys.find(&key).filter(|a| matches!(a, Focus | PrevFocus))
+                } else {
+                    None
+                }
+            })
         } else {
             keys.find(&key)
         };

@@ -42,6 +42,27 @@ pub(super) struct QueueFilter {
     indices: Vec<usize>,
 }
 
+/// Capture both sources before any destination read. A natural track change
+/// must never redirect an open picker to the next song.
+#[derive(Debug)]
+pub(crate) struct PlaylistPicker {
+    generation: u64,
+    playing: Option<u16>,
+    selected: Vec<u16>,
+    pub(crate) from_playback: bool,
+    pub(crate) can_switch: bool,
+}
+
+impl PlaylistPicker {
+    pub(crate) fn tracks(&self) -> &[u16] {
+        if self.from_playback {
+            self.playing.as_slice()
+        } else {
+            &self.selected
+        }
+    }
+}
+
 impl App {
     fn queue_indices(&self, query: &str) -> Vec<usize> {
         self.player
@@ -58,7 +79,13 @@ impl App {
     }
 
     // Refresh on edits only. Redrawing must never mutate the projection.
-    pub(super) fn refresh_queue_filter(&mut self) {
+    pub(super) fn refresh_filter(&mut self) {
+        if let Some(Layer::Edit(Editor::Filter, text, _)) = &self.layer {
+            let mut view = self.view().clone();
+            view.filter(text.clone());
+            self.filter_draft = Some(view);
+            return;
+        }
         let Some(Layer::Edit(Editor::PaneFilter, text, _)) = &self.layer else {
             self.queue_filter = None;
             return;
@@ -129,11 +156,60 @@ impl App {
             "demo only"
         }
     }
-    pub(crate) fn destination_name(&self, index: usize) -> &str {
-        if let Some(page) = self.destination_page() {
-            return page.rows.get(index).map_or("", |row| row.title.as_str());
+    pub(crate) fn playlist_playing(&self) -> Option<u16> {
+        let intent = self.player.intent();
+        if self.external_music()
+            || intent.stopped
+            || self.player.status.failed()
+            || (intent.paused && self.player.status == crate::playback::Status::Loading)
+        {
+            return None;
         }
-        PLAYLISTS[index]
+        let id = intent.entry.track.get();
+        (id != 0).then_some(id)
+    }
+
+    pub(crate) fn playlist_picker(&self) -> Option<&PlaylistPicker> {
+        self.playlist_selection.as_ref()
+    }
+
+    pub(super) fn open_destinations(&mut self, action: Action) {
+        let playing = self.playlist_playing();
+        let selected = self.view().edit_tracks();
+        let from_playback = action == AddToPlaylist && playing.is_some();
+        let can_switch = playing.is_some_and(|id| match selected.as_slice() {
+            [] => false,
+            [other] => !self.same_song(id, *other),
+            _ => true,
+        });
+        self.playlist_selection = Some(PlaylistPicker {
+            generation: self.nav.generation,
+            playing,
+            selected,
+            from_playback,
+            can_switch,
+        });
+        if self.music.is_some() && self.destination_page().is_none() {
+            self.music_request(MusicRequest::LoadDestinations);
+        } else {
+            self.layer = Some(Layer::Playlists(0));
+        }
+    }
+
+    pub(crate) fn list_view(&self) -> &View {
+        if matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..))) {
+            self.filter_draft.as_ref().unwrap_or_else(|| self.view())
+        } else {
+            self.view()
+        }
+    }
+
+    pub(crate) fn pane_edit_suspended(&self, layer: &Layer) -> bool {
+        self.titles_only()
+            && matches!(
+                layer,
+                Layer::Edit(Editor::PaneFilter | Editor::Comment(_), ..)
+            )
     }
 
     pub(super) fn modal(&mut self, action: Option<Action>, typed: Option<char>) {
@@ -152,6 +228,8 @@ impl App {
         let delta = match action {
             Some(Cancel) => {
                 self.queue_filter = None;
+                self.filter_draft = None;
+                self.playlist_selection = None;
                 self.draft = None;
                 return;
             }
@@ -163,8 +241,20 @@ impl App {
             Some(Up) => -1,
             _ => 0,
         };
+        if matches!(action, Some(Focus | PrevFocus))
+            && matches!(
+                layer,
+                Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..)
+            )
+            && let Some(picker) = &mut self.playlist_selection
+            && picker.can_switch
+        {
+            picker.from_playback = !picker.from_playback;
+            self.layer = Some(layer);
+            return;
+        }
         let enter = action == Some(Open);
-        if self.small() && enter {
+        if enter && (self.small() || self.pane_edit_suspended(&layer)) {
             self.layer = Some(layer);
             return;
         }
@@ -198,10 +288,13 @@ impl App {
                                 self.layer = Some(layer);
                             }
                         }
-                        Editor::Filter => self.nav.view.filter(text.clone()),
+                        Editor::Filter => {
+                            self.filter_draft = None;
+                            self.nav.view.filter(text.clone());
+                        }
                         Editor::Destination => {
                             if let Some(&id) = self.playlist_matches(text).get(*n) {
-                                self.preview(Some(usize::from(id)), false);
+                                self.apply_tracks(Some(id), false);
                             } else {
                                 self.layer = Some(layer);
                             }
@@ -295,8 +388,8 @@ impl App {
                     self.layer = Some(Layer::Edit(Editor::Destination, String::new(), *n));
                     return;
                 }
-                if enter {
-                    self.preview(Some(*n), false);
+                if enter && let Some(&id) = self.playlist_matches("").get(*n) {
+                    self.apply_tracks(Some(id), false);
                     return;
                 }
                 let count = self
@@ -317,29 +410,45 @@ impl App {
                 }
                 *n = n.saturating_add_signed(delta).min(Theme::ALL.len() - 1)
             }
-            Layer::Preview(p) => {
-                if enter {
-                    if p.choice != 0 {
-                        self.confirm(p)
-                    }
-                    return;
-                }
-                let choices = if p.hidden > 0 && p.hidden < p.tracks.len() {
-                    2
-                } else {
-                    1
-                };
-                p.choice = p.choice.saturating_add_signed(delta).min(choices);
-            }
         }
         self.layer = Some(layer);
         if edited {
-            self.refresh_queue_filter();
+            self.refresh_filter();
         }
     }
-    pub(super) fn preview(&mut self, playlist: Option<usize>, next: bool) {
-        let tracks = self.view().marked();
-        if let Some(page) = self.music_page()
+    pub(super) fn queue_feedback(&mut self, next: bool, count: usize) {
+        self.queue_notice = Some(QueueNotice {
+            revision: self.player.revision(),
+            next,
+            count,
+        });
+    }
+
+    pub(super) fn apply_tracks(&mut self, playlist: Option<u16>, next: bool) {
+        let (tracks, from_playback) = if playlist.is_some() {
+            let Some(picker) = self.playlist_selection.take() else {
+                return;
+            };
+            if picker.from_playback {
+                (picker.playing.into_iter().collect(), true)
+            } else {
+                if picker.generation != self.nav.generation
+                    || picker.selected != self.view().edit_tracks()
+                {
+                    self.notice = "Selection changed. Choose a playlist again".into();
+                    return;
+                }
+                (picker.selected, false)
+            }
+        } else {
+            (self.view().edit_tracks(), false)
+        };
+        if tracks.is_empty() {
+            self.notice = "Select tracks first".into();
+            return;
+        }
+        if !from_playback
+            && let Some(page) = self.music_page()
             && tracks
                 .iter()
                 .any(|&id| !page.row(Item::Track(id)).is_some_and(|r| r.available))
@@ -347,52 +456,21 @@ impl App {
             self.notice = "Selection contains unavailable entries".into();
             return;
         }
-        let mut preview = Preview {
-            tracks,
-            hidden: self.view().hidden(),
-            choice: 0,
-            playlist,
-            next,
-            after: self.player.playing().id,
-            revision: self.player.revision(),
-            generation: self.nav.generation,
-        };
-        if preview.playlist.is_some() && preview.tracks.len() == 1 && preview.hidden == 0 {
-            preview.choice = 1;
-            self.confirm(&preview);
-        } else {
-            self.layer = Some(Layer::Preview(preview));
-        }
-    }
-    fn confirm(&mut self, p: &Preview) {
-        if (p.next && p.after != self.player.playing().id)
-            || p.revision != self.player.revision()
-            || p.generation != self.nav.generation
-            || p.tracks != self.view().marked()
-            || p.hidden != self.view().hidden()
-        {
-            self.notice = "Selection changed. Review again".into();
-            return;
-        }
-        let tracks: Vec<_> = p
-            .tracks
-            .iter()
-            .copied()
-            .filter(|&t| p.choice == 1 || self.view().rows.contains(&Item::Track(t)))
-            .collect();
-        if let Some(id) = p.playlist {
+        if let Some(index) = playlist {
             if let Some(page) = self.destination_page() {
                 if let Some(collection) = page.key
-                    && let Some(Item::Playlist(index)) = page.rows.get(id).map(|row| row.item)
+                    && page.row(Item::Playlist(index)).is_some()
                 {
                     self.music_request(MusicRequest::Add {
                         collection,
                         index,
                         tracks,
+                        from_playback,
                     });
                 }
                 return;
             }
+            let id = usize::from(index);
             let added = self.nav.add_to_playlist(id, &tracks);
             self.notice = if added == 0 {
                 format!("Already in {}", PLAYLISTS[id])
@@ -403,19 +481,21 @@ impl App {
                     self.destination_scope()
                 )
             };
-        } else if self.player.insert(&tracks, p.next) {
-            self.notice = format!(
-                "Added {} - {} in queue - {} Undo",
-                tracks.len(),
-                self.player.queue().len(),
-                self.config.format_key(self.config.keys.key(Undo))
-            );
+        } else if self.player.insert(&tracks, next) {
+            self.queue_feedback(next, tracks.len());
         } else {
             self.notice = "Queue limit reached".into();
             return;
         }
+        if !from_playback {
+            self.clear_added_marks(&tracks);
+        }
+    }
+
+    pub(super) fn clear_added_marks(&mut self, tracks: &[u16]) {
+        self.nav.view.matching_only = false;
         for t in tracks {
-            self.nav.view.marks.remove(&t);
+            self.nav.view.marks.remove(t);
         }
     }
 }

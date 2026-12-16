@@ -1,8 +1,7 @@
 //! Hold begin_frame from capture through the last graphics write.
-use super::{Guard, begin_frame};
+use super::{Failure, Guard, begin_frame};
 use crossterm::event::MouseEvent;
 use ratatui::{Terminal, backend::Backend};
-use std::io;
 use vibes::{
     app::{
         App,
@@ -18,8 +17,8 @@ pub(crate) fn present<B: Backend>(
     mono: bool,
     hits: &mut HitMap,
     after_resize: impl FnOnce(&mut App),
-) -> io::Result<ui::Surfaces> {
-    draw(screen, guard, |buf| {
+) -> Result<ui::Surfaces, Failure> {
+    draw(screen, guard, Failure::Draw, |buf| {
         let area = buf.area;
         crate::diagnostics::log::frame(area.width, area.height);
         app.resize(area.width, area.height);
@@ -38,13 +37,15 @@ pub(crate) fn mouse<B: Backend>(
     hits: &mut HitMap,
     event: MouseEvent,
     ms: u64,
-) -> io::Result<bool> {
+) -> Result<bool, Failure> {
     match app.mouse(hits, event, ms) {
         MouseEffect::Action => Ok(true),
         MouseEffect::None => Ok(false),
         MouseEffect::Paint => {
-            let _frame = begin_frame()?;
-            draw(screen, guard, |buf| ui::render_into(buf, app, mono, hits))?;
+            let _frame = begin_frame().map_err(|_| Failure::Worker)?;
+            draw(screen, guard, Failure::MouseDraw, |buf| {
+                ui::render_into(buf, app, mono, hits)
+            })?;
             Ok(false)
         }
     }
@@ -53,16 +54,17 @@ pub(crate) fn mouse<B: Backend>(
 fn draw<B: Backend>(
     screen: &mut Terminal<B>,
     guard: Option<&mut Guard>,
+    failure: Failure,
     render: impl FnOnce(&mut ratatui::buffer::Buffer) -> ui::Surfaces,
-) -> io::Result<ui::Surfaces> {
+) -> Result<ui::Surfaces, Failure> {
     let mut surfaces = ui::Surfaces::default();
     screen
         .draw(|frame| {
             surfaces = render(frame.buffer_mut());
         })
-        .map_err(|_| io::Error::other("terminal draw failed"))?;
+        .map_err(|_| failure)?;
     if let Some(guard) = guard {
-        guard.surfaces(surfaces)?;
+        guard.surfaces(surfaces).map_err(|_| Failure::Graphics)?;
     }
     Ok(surfaces)
 }

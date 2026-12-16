@@ -66,15 +66,21 @@ struct Guard;
 impl Drop for Guard {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
-        let _ = execute!(stdout(), DisableBracketedPaste, Show, LeaveAlternateScreen);
+        let _ = execute!(
+            stdout(),
+            crossterm::event::DisableMouseCapture,
+            DisableBracketedPaste,
+            Show,
+            LeaveAlternateScreen
+        );
     }
 }
 
 pub struct Ui {
     pub config: Config,
-    screen: DefaultTerminal,
-    events: EventStream,
-    mono: bool,
+    pub(super) screen: DefaultTerminal,
+    pub(super) events: EventStream,
+    pub(super) mono: bool,
     _guard: Guard,
 }
 

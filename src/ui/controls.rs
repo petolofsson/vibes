@@ -32,6 +32,10 @@ impl Screen<'_> {
     fn shortcuts(&mut self, y: u16) {
         let app = self.app;
         if let Some(layer) = &app.layer {
+            if app.pane_edit_suspended(layer) {
+                self.hints(1, y, self.area.width, &[(Cancel, "cancel")]);
+                return;
+            }
             if matches!(layer, Layer::Help(_)) {
                 self.hints(
                     1,
@@ -54,12 +58,12 @@ impl Screen<'_> {
                     y,
                     self.area.width,
                     &[
-                        (Cancel, "cancel"),
                         if *n == 0 {
                             (Down, "select Submit")
                         } else {
                             (Open, "submit")
                         },
+                        (Cancel, "cancel"),
                         (Up, "edit"),
                     ],
                 );
@@ -70,13 +74,37 @@ impl Screen<'_> {
                     1,
                     y,
                     self.area.width,
-                    &[(Cancel, "cancel"), (Open, "search")],
+                    &[(Open, "search"), (Cancel, "cancel")],
+                );
+                return;
+            }
+            if matches!(layer, Layer::Playlists(_)) {
+                self.hints(
+                    1,
+                    y,
+                    self.area.width,
+                    &[
+                        (Open, "add"),
+                        (Cancel, "cancel"),
+                        (Filter, "filter"),
+                        (Up, "up"),
+                        (Down, "down"),
+                    ],
                 );
                 return;
             }
             let actions = [
+                (
+                    Open,
+                    match layer {
+                        Layer::Edit(Editor::Filter, ..) => "apply",
+                        Layer::Edit(Editor::Comment(_), ..) => "save",
+                        Layer::ConfirmQuit(_) => "quit",
+                        Layer::Edit(Editor::Destination, ..) => "add",
+                        _ => "select",
+                    },
+                ),
                 (Cancel, "cancel"),
-                (Open, "select"),
                 (Up, "up"),
                 (Down, "down"),
             ];
@@ -95,6 +123,10 @@ impl Screen<'_> {
         let right = self.area.width.saturating_sub(quit.width() as u16 + 6);
         self.hints(right, y, self.area.width, &[(Quit, "quit")]);
         let end = right.saturating_sub(2);
+        if app.titles_only() {
+            self.hints(1, y, end, &[(Open, "select"), (Help, "help")]);
+            return;
+        }
         let up = self.keycap(Up);
         let down = self.keycap(Down);
         let left = self.keycap(PrevFocus);
@@ -129,6 +161,21 @@ impl Screen<'_> {
             end
         };
         self.hints(x, y, limit, &pane_hints(app));
+    }
+
+    pub(super) fn selection_summary(&self) -> String {
+        let v = self.app.list_view();
+        let count = v.marked_count();
+        let outside = v.hidden();
+        if outside == 0 {
+            format!("{count} selected")
+        } else if v.matching_only {
+            format!("{} matching only", count - outside)
+        } else if self.area.width < 40 {
+            format!("All {count} / {outside} out")
+        } else {
+            format!("All {count} marked / {outside} outside filter")
+        }
     }
 
     pub(super) fn playbar_hints(&mut self) {
@@ -194,6 +241,54 @@ impl Screen<'_> {
                     format!("{}   {choices}", a.config.format_key(&a.prefix.first))
                 }
             }
+        } else if a.layer.is_none()
+            && a.notice.is_empty()
+            && let Some(edit) = a.queue_notice
+            && edit.revision == a.player.revision()
+        {
+            let key = self.keycap(Undo);
+            let result = match (edit.next, self.area.width < 32) {
+                (true, true) => format!("Next {}", edit.count),
+                (true, false) => format!("Play next: {}", edit.count),
+                (false, true) => format!("Added {}", edit.count),
+                (false, false) => format!("Added {} to queue", edit.count),
+            };
+            let undo = format!("{key} Undo");
+            let x = self.area.width.saturating_sub(1 + undo.width() as u16);
+            if a.player.can_undo() && !key.is_empty() && x > 2 {
+                let y = self.area.height - 1;
+                self.clipped(1, y, x - 2, &result, p.focus);
+                self.button(x, y, &undo, Undo, p.text);
+                return;
+            }
+            result
+        } else if a.layer.is_none()
+            && a.focus == Pane::List
+            && a.notice.is_empty()
+            && a.view().hidden() > 0
+        {
+            let v = a.view();
+            let summary = self.selection_summary();
+            let key = self.keycap(MarkScope);
+            if !key.is_empty() && v.hidden() < v.marks.len() {
+                let action = if v.matching_only {
+                    "all marked"
+                } else {
+                    "matching only"
+                };
+                let mut label = format!("{key} {action}");
+                if label.width() + summary.width() + 4 > self.area.width as usize {
+                    label = key;
+                }
+                let x = self.area.width.saturating_sub(1 + label.width() as u16);
+                if x > 2 {
+                    let y = self.area.height - 1;
+                    self.clipped(1, y, x - 2, &summary, p.marked);
+                    self.button(x, y, &label, MarkScope, p.text);
+                    return;
+                }
+            }
+            summary
         } else {
             a.notice.clone()
         };
@@ -268,14 +363,12 @@ fn pane_hints(app: &App) -> Vec<(Action, &'static str)> {
         Pane::Lyrics => {
             let timed = app.sheet().is_some_and(|s| s.timed());
             if app.music_page().is_some() {
-                let label = if app.seek_lyric_selection() {
-                    "seek"
+                if app.seek_lyric_selection() {
+                    actions.push((Open, "seek"));
                 } else if app.offer_online_lyrics() {
-                    "online lyrics"
-                } else {
-                    "load lyrics"
-                };
-                actions.push((Open, label));
+                    actions.push((Open, "online lyrics"));
+                }
+                actions.push((LocalLyrics, "load lyrics"));
             } else if timed || !app.is_local() {
                 actions.push((Open, "seek"));
             }
@@ -330,6 +423,14 @@ fn pane_hints(app: &App) -> Vec<(Action, &'static str)> {
                 }
                 actions.extend([(Sort, "sort"), (Theme, "theme"), (Reload, "reload")]);
             }
+        }
+    }
+    if app.focus == Pane::List && app.allowed(AddSelection) && app.playlist_playing().is_some() {
+        let selected = (AddSelection, "add selected");
+        if !app.view().marks.is_empty() && !app.config.keys.aliases(AddSelection).is_empty() {
+            actions.insert(0, selected);
+        } else {
+            actions.push(selected);
         }
     }
     actions.retain(|(action, _)| show_playbar_hint(app, *action));

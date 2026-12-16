@@ -89,29 +89,41 @@ fn blend_edges(buf: &mut Buffer, surface: Surface) {
 }
 
 impl Screen<'_> {
-    fn surface(&mut self, bounds: Rect, player: bool) -> Option<Surface> {
+    pub(super) fn surface(&mut self, bounds: Rect, player: bool) -> Option<Surface> {
         let mut p = self.p;
         let outer = self.rect(bounds.x, bounds.y, bounds.width, bounds.height);
         if player && let Some(bg) = tint(p.panel.bg, p.bar.bg, 1) {
             p.panel = p.panel.bg(bg);
             p.rule = p.rule.fg(tint(p.rule.fg, p.pause.fg, 1)?);
         }
-        let trim = !self.plain && self.app.expanded_playbar();
         let surface = inset(self.buf, outer, p)?;
-        blend_edges(self.buf, surface);
-        trim.then_some(surface)
+        if self.app.expanded_playbar() {
+            blend_edges(self.buf, surface);
+        }
+        (!self.plain).then_some(surface)
+    }
+
+    pub(super) fn stacked_surface(&mut self, tabs: u16, bottom: u16) {
+        let outer = self.rect(0, tabs, self.area.width, bottom - tabs + 1);
+        // Keep the text border on the page background, including the tab
+        // labels and arrow. A blended cell would bleed past the outline.
+        self.surfaces.info = inset(self.buf, outer, self.p).filter(|_| !self.plain);
     }
 
     pub(super) fn sidebar_surface(&mut self, x: u16, w: u16, pane: Pane) {
         let top = self.app.frame_top();
         let bottom = self.app.frame_bottom(self.area.height);
         let bounds = Rect::new(x - 1, top, w + 2, bottom - top + 1);
-        let surface = self.surface(bounds, false).map(|mut s| {
-            s.has_handle = true;
-            s
-        });
+        // An inline timeline shares this border with playback controls.
+        let surface = self
+            .surface(bounds, false)
+            .filter(|_| self.app.expanded_playbar())
+            .map(|mut s| {
+                s.has_handle = true;
+                s
+            });
         match pane {
-            Pane::Browse if self.app.browse_inline() => self.surfaces.browse = surface,
+            Pane::Browse => self.surfaces.browse = surface,
             Pane::Lyrics | Pane::Related | Pane::Comments | Pane::Queue => {
                 self.surfaces.info = surface;
             }

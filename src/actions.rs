@@ -38,7 +38,8 @@ registry! {
     Theme,"theme","Preview themes";
     Reload,"reload","Reload settings";
     Help,"help","Help";
-    AddToPlaylist,"add_to_playlist","Add to playlist copy";
+    AddToPlaylist,"add_to_playlist","Add current to playlist";
+    AddSelection,"add_selection","Add selected to playlist";
     Filter,"filter","Filter focused pane";
     Home,"home","Home";
     Library,"library","Library";
@@ -71,6 +72,8 @@ registry! {
     Repeat,"repeat","Change repeat mode";
     Shuffle,"shuffle","Toggle queue shuffle";
     MusicSearch,"music_search","Search";
+    PreviousCategory,"previous_category","Previous search category";
+    NextCategory,"next_category","Next search category";
     Recommendations,"recommendations","Top Picks";
     Radio,"radio","Radio";
     Discovery,"discovery","Discovery";
@@ -78,6 +81,8 @@ registry! {
     Comments,"comments","Comments";
     Related,"related","Related";
     WriteComment,"write_comment","Write a private note";
+    MarkScope,"mark_scope","All marks or matches only";
+    LocalLyrics,"local_lyrics","Import local lyrics";
     Transliteration,"transliteration","Switch lyric script";
 }
 
@@ -156,12 +161,32 @@ impl Keys {
     pub fn new(map: Keymap, mut overrides: BTreeMap<String, Vec<String>>) -> Result<Self, String> {
         let mut bindings: Vec<(Action, Vec<String>)> = Vec::new();
         let mut editor_bindings: Vec<(Action, String)> = Vec::new();
+        // Preserve existing explicit uses of new default shortcuts.
+        let optional_defaults = [
+            Action::PreviousCategory,
+            Action::NextCategory,
+            Action::MarkScope,
+            Action::AddSelection,
+        ];
+        for action in optional_defaults {
+            if !overrides.contains_key(action.id())
+                && overrides.values().flatten().any(|key| {
+                    key.split(' ')
+                        .next()
+                        .is_some_and(|first| map.bindings(action).iter().any(|k| k == first))
+                })
+            {
+                overrides.insert(action.id().into(), vec![]);
+            }
+        }
         for &a in Action::ALL {
             let raw = overrides
                 .remove(a.id())
                 .unwrap_or_else(|| map.bindings(a).to_vec());
             // Search remains optional for configs that explicitly disabled its shortcut.
-            let optional = a == Action::MusicSearch || map.bindings(a).is_empty();
+            let optional = a == Action::MusicSearch
+                || optional_defaults.contains(&a)
+                || map.bindings(a).is_empty();
             if (raw.is_empty() && !optional) || raw.len() > 8 {
                 return Err(format!("Invalid bindings for {}", a.id()));
             }
@@ -256,7 +281,7 @@ impl Keys {
             .find(|(_, k)| k == key)
             .map(|(a, _)| *a)
     }
-    fn editor_key(key: &str) -> bool {
+    pub(crate) fn editor_key(key: &str) -> bool {
         key.len() > 1 && !key.contains(' ') && key != "Space"
     }
     pub fn aliases(&self, a: Action) -> &[String] {

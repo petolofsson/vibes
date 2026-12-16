@@ -17,6 +17,10 @@ def mouse(button, column, row, release=False):
     return f"\x1b[<{button};{column};{row}{end}".encode()
 
 
+def click(column, row):
+    return mouse(0, column, row) + mouse(0, column, row, release=True)
+
+
 def update_screen(screen, update, x=0, y=0):
     """Apply Ratatui's cell differences to a fixed-size, plain ASCII screen."""
     width = len(screen[0])
@@ -100,7 +104,7 @@ def check(width, height, no_mouse, root, late_init=False):
             column = title - 3
             row = (height - 7) // 2 + 1
             assert screen[row - 1][column - 1] == ord(">")
-            send(mouse(0, column, row))
+            send(click(column, row))
             if not no_mouse:
                 assert b"Lyrics | Comments" not in b"".join(screen)
                 assert screen[row - 1][-2] == ord("<")
@@ -109,17 +113,15 @@ def check(width, height, no_mouse, root, late_init=False):
                 send(b"a")
                 assert b"Lyrics | Comments" not in b"".join(screen)
                 send(b"d", b"Lyrics | Comments")
-                send(mouse(0, column, row))
+                send(click(column, row))
                 send(b"a")
                 assert b"Lyrics | Comments" in b"".join(screen)
             assert screen[row - 1][column - 1] == ord(">")
         if not no_mouse:
-            if width < 100:
-                send(mouse(0, *position(b"Info")), b"Lyrics | Comments")
             send(mouse(0, *position(b"Queue")), b"3 tracks")
             assert b"Lyrics | Comments | Related | Queue" in b"".join(screen)
             send(mouse(0, *position(b"Info")), b"TRACKS")
-            assert (b"3 tracks" in b"".join(screen)) == (width >= 100)
+            assert b"3 tracks" in b"".join(screen)
             send(mouse(0, *position(b"Info")), b"3 tracks")
             send(mouse(0, *position(b"Lyrics")), b"Count every window")
             send(b"\x1b", b"TRACKS")
@@ -159,10 +161,18 @@ def check(width, height, no_mouse, root, late_init=False):
             send(mouse(65, 36, 8), b"02 / 24")
             send(mouse(0, *position(b"[+ Playlist]")), b"ADD TO PLAYLIST")
             send(b"\x1b", b"WASD")
-            send(b"\x01", b"ADD TO PLAYLIST")
+            send(b"\x01", b"Now playing")
+            send(b"\t", b"Tab Playing")
             send(b"\x1b", b"WASD")
-            send(b"\x11", b"APPEND TO QUEUE")
+            send(b"\x1ba", b"Tab Playing")
+            send(b"\t", b"Now playing")
             send(b"\x1b", b"WASD")
+            send(mouse(0, *position(b"[+]")), b"Now playing")
+            send(b"\x1b", b"WASD")
+            send(b"\x11", b"Play next")
+            send(b"u", b"Queue edit undone")
+            send(b"\x0e", b"Added 1")
+            send(b"u", b"Queue edit undone")
         send(b"?", b"HELP")
         send(b"\x1b", b"WASD")
         send(b"/", b"FILTER")
@@ -193,10 +203,10 @@ def check(width, height, no_mouse, root, late_init=False):
         config.write_text('schema_version=1\n[keys]\nfilter="w"\n')
         send(expected=b"Key conflict")
         send(b"e", b"FILTER")
-        send(b"e", b"> e_")
+        send(b"e", b"FILTER / e_")
         config.write_text('schema_version=1\n[keys]\nfilter="x"\n')
         # An in-progress edit survives a valid reload.
-        send(b"e", b"> ee_")
+        send(b"e", b"FILTER / ee_")
         send(b"\x1b", b"X filter")
         send(b"x", b"FILTER")
         send(b"\x1b", b"X filter")
@@ -217,8 +227,8 @@ def check(width, height, no_mouse, root, late_init=False):
         relaunch = width == 120 and not no_mouse
         if relaunch:
             # Hide both panels and quit while visiting Browse temporarily.
-            send(mouse(0, screen[row - 1].index(b"<") + 1, row))
-            send(mouse(0, column, row))
+            send(click(screen[row - 1].index(b"<") + 1, row))
+            send(click(column, row))
             assert screen[row - 1][1] == ord(">") and screen[row - 1][-2] == ord("<")
             send(b"a")
             assert screen[row - 1][1] != ord(">")

@@ -1,0 +1,14 @@
+---
+source: tests/offline.rs
+expression: frame
+---
+ vibes  ‹      DEMO
+╭ › TRACKS ────────╮
+│ II Window Seat   │
+│    Railway Glass │
+│    Signal Lights │
+│    Twin Rivers   │
+├01:18 ───•────────┤
+│ <   ▶   >     80%│
+╰──────────────────╯
+ ↵ select   ⌃C quit

@@ -1,11 +1,15 @@
 //! Signed-in display state. Only session-local page and row numbers cross into
 //! the UI. The account, provider identifiers and page tokens stay in the host.
 use super::*;
+use crate::navigation::SearchTab;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MusicRow {
     pub item: Item,
+    /// Opaque, session-local equality hint for two occurrences of a song.
+    /// Never used for playback or playlist writes.
+    pub song_key: Option<u64>,
     pub title: String,
     pub channel: Option<String>,
     pub available: bool,
@@ -19,11 +23,23 @@ pub struct MusicPage {
     pub mix: Option<Action>,
     pub title: String,
     pub rows: Vec<MusicRow>,
+    pub search_folders: std::collections::BTreeMap<u16, SearchTab>,
     // Only reordered pages need a separate lookup for stable queue IDs.
     pub positions: std::collections::BTreeMap<Item, usize>,
 }
 
 impl MusicPage {
+    pub(crate) fn search_tab(&self, item: Item) -> SearchTab {
+        match item {
+            Item::Folder(i) => self
+                .search_folders
+                .get(&i)
+                .copied()
+                .unwrap_or(SearchTab::Songs),
+            _ => SearchTab::Songs,
+        }
+    }
+
     pub(crate) fn manual_mix(&self) -> bool {
         self.key.is_some() && matches!(self.mix, Some(Recommendations | Radio | Discovery))
     }
@@ -98,6 +114,7 @@ pub enum MusicRequest {
         collection: usize,
         index: u16,
         tracks: Vec<u16>,
+        from_playback: bool,
     },
     Details(u16),
     External(u16),
@@ -108,6 +125,7 @@ pub enum MusicRequest {
 pub(super) struct Music {
     pub(super) menu: browse::Menu,
     direct: bool,
+    spotify: bool,
     pub(super) loading: Option<&'static str>,
     tail_status: Option<&'static str>,
     public: Option<PublicComments>,
@@ -148,6 +166,24 @@ impl App {
         app.set_browse_groups(&[]);
         app.sync_sidebar();
         app
+    }
+
+    /// Use the signed-in player with Spotify catalog and browser audio capabilities.
+    pub fn spotify(config: Config) -> Self {
+        let mut app = Self::music(config, true);
+        if let Some(music) = &mut app.music {
+            music.spotify = true;
+            music.menu.spotify();
+            music.lyric_status = Some("Lyrics unavailable for Spotify");
+        }
+        app.context = Pane::Queue;
+        app.player.set_volume(25);
+        app.sync_sidebar();
+        app
+    }
+
+    pub(crate) fn is_spotify(&self) -> bool {
+        self.music.as_ref().is_some_and(|m| m.spotify)
     }
 
     pub fn enable_public_comments(&mut self) {
@@ -355,6 +391,9 @@ impl App {
         for view in std::iter::once(&mut self.nav.view).chain(&mut self.nav.parents) {
             view.refresh_music(page, playlists);
         }
+        if matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..))) {
+            self.refresh_filter();
+        }
     }
 
     pub fn automatic_music_key(&self) -> Option<usize> {
@@ -421,10 +460,16 @@ impl App {
         true
     }
 
-    pub fn playlist_added(&mut self, page: Arc<MusicPage>, tracks: &[u16], count: usize) {
+    pub fn playlist_added(
+        &mut self,
+        page: Arc<MusicPage>,
+        tracks: &[u16],
+        count: usize,
+        from_playback: bool,
+    ) {
         self.refresh_music(&page, &[]);
-        for track in tracks {
-            self.nav.view.marks.remove(track);
+        if !from_playback {
+            self.clear_added_marks(tracks);
         }
         self.notice = if count == 0 {
             format!("Already in session copy of {}", page.title)
@@ -455,6 +500,11 @@ impl App {
 
     pub(crate) fn destination_page(&self) -> Option<&MusicPage> {
         self.music.as_ref()?.destinations.as_deref()
+    }
+
+    pub(super) fn same_song(&self, a: u16, b: u16) -> bool {
+        let key = |id| self.music.as_ref()?.track(id)?.song_key;
+        a == b || key(a).zip(key(b)).is_some_and(|(x, y)| x == y)
     }
 
     pub(crate) fn track_duration(&self, id: u16) -> Option<u32> {
@@ -510,6 +560,7 @@ impl App {
 
     pub(crate) fn related_status(&self) -> &'static str {
         match &self.music {
+            Some(m) if m.spotify => "Related tracks unavailable for Spotify",
             None => "No related tracks",
             Some(_) if self.related_target().is_none() => "Select an available song",
             Some(music) => music
@@ -562,12 +613,23 @@ impl App {
     }
 
     pub(super) fn music_supported(&self, a: Action) -> bool {
+        if self.is_spotify()
+            && matches!(
+                a,
+                Radio | Recommendations | Discovery | Refresh | RevokeAccess | Reload | LocalLyrics
+            )
+        {
+            return false;
+        }
         let loaded = self.music_page().is_some_and(|p| p.key.is_some());
         match a {
+            PreviousCategory | NextCategory => {
+                self.view().is_music_search() && self.focus == Pane::List
+            }
             Transliteration | Repeat => false,
-            AddToPlaylist => {
-                self.destination_page().is_some()
-                    || self.music_page().is_some_and(|p| p.mix.is_some())
+            AddToPlaylist if self.playlist_playing().is_some() => true,
+            AddToPlaylist | AddSelection => {
+                self.destination_page().is_some() || self.music_page().is_some_and(|p| p.songs())
             }
             Follow => self.sheet().is_some_and(Sheet::timed),
             Artist => self.music_page().is_some_and(|p| p.songs()),
@@ -608,6 +670,16 @@ impl App {
         ));
     }
 
+    pub(super) fn choose_search_tab(&mut self, tab: SearchTab) {
+        if self.view().is_music_search() {
+            self.focus = Pane::List;
+            self.owner = None;
+            self.nav.view.choose_search_tab(tab);
+            let height = self.page();
+            self.nav.view.ensure_visible(height);
+        }
+    }
+
     pub(super) fn music_action(&mut self, action: Action) -> bool {
         let Some(page) = self.music_page() else {
             return false;
@@ -630,8 +702,6 @@ impl App {
                     return false;
                 } else if self.offer_online_lyrics() {
                     self.music_request(MusicRequest::OnlineLyrics);
-                } else {
-                    self.open_lyric_file();
                 }
             }
             Home | Library | Playlists if page.playlist_index() => {
@@ -639,8 +709,18 @@ impl App {
                 self.set_music_loading(None);
             }
             Home | Library | Playlists => self.music_request(MusicRequest::LoadPlaylists),
-            AddToPlaylist if self.allowed(action) && self.destination_page().is_none() => {
-                self.music_request(MusicRequest::LoadDestinations);
+            PreviousCategory | NextCategory => {
+                if self.focus == Pane::List {
+                    self.choose_search_tab(self.view().adjacent_tab(action == NextCategory));
+                }
+            }
+            Cancel
+                if self.focus == Pane::List
+                    && self.view().range.is_none()
+                    && self.view().marks.is_empty()
+                    && self.view().search_tab != SearchTab::All =>
+            {
+                self.choose_search_tab(SearchTab::All);
             }
             MusicSearch => self.open_music_search(SearchPlacement::Popup),
             Recommendations | Radio | Discovery => self.music_mix(action),
@@ -716,7 +796,12 @@ impl App {
             return;
         };
         if !page.row(Item::Track(id)).is_some_and(|row| row.available) {
-            self.notice = "No YouTube Music link for this entry".into();
+            self.notice = if self.is_spotify() {
+                "Track unavailable on Spotify"
+            } else {
+                "No YouTube Music link for this entry"
+            }
+            .into();
         } else if self.external_music() {
             self.music_request(MusicRequest::External(id));
         } else {

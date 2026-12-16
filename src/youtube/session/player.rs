@@ -119,7 +119,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         .map(|file| super::super::catalog::browse::BrowseSession { file, channel });
                 }
                 Ok(None) => return Ok(Exit::Close),
-                Err(e @ (Error::Expired | Error::Terminal | Error::Interrupted)) => return Err(e),
+                Err(e @ (Error::Expired | Error::Terminal(_) | Error::Interrupted)) => {
+                    return Err(e);
+                }
                 Err(error) if personal.is_some() => return Err(error),
                 Err(Error::Busy | Error::Forbidden) => {
                     load_collection = false;
@@ -193,7 +195,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     streams.prepare(next);
                 }
                 app.refresh_side();
-                let _frame = begin_frame()?;
+                let _frame = begin_frame().map_err(|_| Failure::Worker)?;
                 crate::terminal::frame::present(
                     &mut self.screen,
                     self.guard.as_deref_mut(),
@@ -269,7 +271,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 (config, _) = reload => {
                     app.reconfigure(config);
                     self.config = app.config.clone();
-                    if let Some(guard) = &mut self.guard {guard.capture(self.config.ui.mouse)?;}
+                    if let Some(guard) = &mut self.guard {guard.capture(self.config.ui.mouse).map_err(|_| Failure::Capture)?;}
                     dirty = true;
                     continue;
                 }
@@ -297,7 +299,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     dirty = app.on_time(elapsed());
                     continue;
                 }
-                event = self.events.next() => event.transpose()?,
+                event = self.events.next() => event.transpose().map_err(|_| Failure::Input)?,
             };
             match event {
                 None => {
@@ -457,14 +459,11 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         Ok(())
     }
 
-    async fn allow_catalog(&mut self, from_lyrics: bool) -> Result<Action, Error> {
+    async fn allow_catalog(&mut self) -> Result<Action, Error> {
         if self.catalog_allowed {
             return Ok(Open);
         }
-        let mut choices = vec![(Open, "I have permission"), (Cancel, "Back"), QUIT];
-        if from_lyrics && !self.config.keys.key(Lyrics).is_empty() {
-            choices.insert(1, (Lyrics, "Local file"));
-        }
+        let choices = [(Open, "I have permission"), (Cancel, "Back"), QUIT];
         self.choose(
             "vibes   /   YouTube Music catalog",
             &[
@@ -499,7 +498,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 unreachable!("comment requests are bound to the active thread")
             }
             Sections { .. } | Folder { .. } | Shelf { .. } | RefreshBrowse { .. } => {
-                match self.allow_catalog(false).await? {
+                match self.allow_catalog().await? {
                     Open => self.catalog_allowed = true,
                     Quit => return Ok(Some(Exit::Close)),
                     _ => return Ok(None),
@@ -531,7 +530,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     app.notice = "Select an available song first".into();
                     return Ok(None);
                 };
-                match self.allow_catalog(false).await? {
+                match self.allow_catalog().await? {
                     Open => self.catalog_allowed = true,
                     Quit => return Ok(Some(Exit::Close)),
                     _ => return Ok(None),
@@ -540,45 +539,26 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 return Ok(None);
             }
             Revoke => {
-                let mut selected = false;
-                loop {
-                    let choices = if selected {
-                        [
-                            (Open, "Confirm revocation"),
-                            (Up, "Select Back"),
-                            (Cancel, "Cancel"),
-                        ]
-                    } else {
-                        [
-                            (Open, "Back"),
-                            (Down, "Select revocation"),
-                            (Cancel, "Cancel"),
-                        ]
-                    };
-                    match self
-                        .choose(
-                            "vibes   /   Revoke Google access?",
-                            &[
-                                "Clear the playlist cache, revoke access and close vibes?",
-                                "This may revoke access for every app in this Google project.",
-                                "Closing without revoking leaves the Google grant in place.",
-                            ],
-                            &choices,
-                        )
-                        .await?
-                    {
-                        Down => selected = true,
-                        Up => selected = false,
-                        Open if selected => return Ok(Some(Exit::Revoke)),
-                        Quit => return Ok(Some(Exit::Close)),
-                        _ => return Ok(None),
-                    }
-                }
+                return match self
+                    .choose(
+                        "vibes   /   Revoke Google access?",
+                        &[
+                            "Clear the playlist cache, revoke access and close vibes?",
+                            "This may revoke access for every app in this Google project.",
+                            "Closing without revoking leaves the Google grant in place.",
+                        ],
+                        &[(Open, "Revoke access"), (Cancel, "Cancel")],
+                    )
+                    .await?
+                {
+                    Open => Ok(Some(Exit::Revoke)),
+                    Quit => Ok(Some(Exit::Close)),
+                    _ => Ok(None),
+                };
             }
             OnlineRelated | OnlineLyrics => {
-                match self.allow_catalog(request == OnlineLyrics).await? {
+                match self.allow_catalog().await? {
                     Open => self.catalog_allowed = true,
-                    Lyrics => app.open_lyric_file(),
                     Quit => return Ok(Some(Exit::Close)),
                     _ => (),
                 }
@@ -658,13 +638,18 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             };
             display
         };
-        if let Add { tracks, .. } = request {
+        if let Add {
+            tracks,
+            from_playback,
+            ..
+        } = request
+        {
             if display.key.is_some_and(|key| loading.pending(key)) {
                 app.notice = "Finish loading the destination playlist before adding".into();
             } else if let Some((updated, count)) =
                 display.key.and_then(|key| library.add(key, &tracks))
             {
-                app.playlist_added(updated, &tracks, count);
+                app.playlist_added(updated, &tracks, count, from_playback);
             } else {
                 app.notice = "Cannot add tracks. Check session limits".into();
             }

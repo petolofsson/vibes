@@ -3,17 +3,31 @@ use crate::app::info::wrap;
 mod comments;
 mod tracks;
 
-use crate::app::info::INFO_WIDTH as MIN_WIDTH;
-
 impl Screen<'_> {
-    fn info_tabs(&mut self, left: u16, y: u16, pane: Pane) {
+    fn info_tabs(&mut self, body: Rect, y: u16, pane: Pane, stacked: bool) {
+        let short = self.area.width < 40;
         let tabs = [
             ("Lyrics", Lyrics, Pane::Lyrics),
-            ("Comments", Comments, Pane::Comments),
+            (
+                if short { "Cmts" } else { "Comments" },
+                Comments,
+                Pane::Comments,
+            ),
             ("Related", Related, Pane::Related),
             ("Queue", Queue, Pane::Queue),
         ];
-        let gap = " | ";
+        let gap = if short { "|" } else { " | " };
+        let left = if stacked {
+            let span = tabs
+                .iter()
+                .filter(|(_, action, _)| self.app.supported(*action))
+                .map(|(name, _, _)| name.len() + gap.len())
+                .sum::<usize>()
+                .saturating_sub(gap.len());
+            (self.area.width - span as u16) / 2
+        } else {
+            body.x
+        };
         if self.app.focus == pane && (self.plain || self.p.select.bg.is_none()) {
             self.put(left - 1, y, 1, self.cursor(), self.p.cursor);
         }
@@ -47,26 +61,22 @@ impl Screen<'_> {
         let x = body.x - 2;
         let w = body.width + 4;
         let start = a.frame_top() + 1;
-        let roomy_header = self.area.height >= 20;
-        let tabs = if roomy_header {
-            start + 1
-        } else {
-            a.frame_top()
-        };
+        let stack = a.stack();
+        let roomy_header = stack.is_none();
+        let tabs = stack.as_ref().map_or(start + 1, |s| s.tabs);
         let top = if roomy_header { tabs + 2 } else { start };
         let end = x + w - 1;
         let left = x + 2;
         let queue = pane == Pane::Queue;
         let y = body.y;
-        let bottom = body.bottom();
-        let available = body.height;
-        self.sidebar_surface(x, w, pane);
-        // At the minimum terminal width (40) use one less cell of left padding.
-        self.info_tabs(left - u16::from(w < MIN_WIDTH), tabs, pane);
+        if roomy_header {
+            self.sidebar_surface(x, w, pane);
+        }
+        self.info_tabs(body, tabs, pane, !roomy_header);
         if roomy_header {
             self.line(left, y - if queue { 1 } else { 2 }, w - 4);
         }
-        if queue {
+        if queue && roomy_header {
             let count = a.player.queue().len();
             let tracks = if count == 1 {
                 "1 track".into()
@@ -90,7 +100,7 @@ impl Screen<'_> {
                     p.playing,
                 );
             }
-        } else {
+        } else if roomy_header {
             let id = a.side_id();
             let reserve = if pane == Pane::Related { 0 } else { 11 };
             if id == 0 && a.music_page().is_some() {
@@ -108,64 +118,50 @@ impl Screen<'_> {
         match pane {
             Pane::Queue => self.queue_rows(body),
             Pane::Related => self.related_rows(body),
-            Pane::Comments => self.comment_rows(body, top),
+            Pane::Comments => self.comment_rows(body, roomy_header.then_some(top)),
             Pane::Lyrics => {
                 let id = a.side_id();
                 let Some(sheet) = a.sheet() else {
-                    if a.music_page().is_some() && id != 0 {
-                        let mut row = y;
-                        let mut prefix = format!("{} ", self.keycap(Open));
-                        if a.offer_online_lyrics() {
-                            let online = format!("{prefix}YouTube Music lyrics");
-                            self.put(left, row, w - 4, &online, p.focus);
-                            self.hit(
-                                left,
-                                row,
-                                (online.width() as u16).min(w - 4),
-                                Target::OnlineLyrics,
-                            );
-                            prefix.clear();
-                            row += 1;
-                        } else if let Some(status) = a.lyric_status()
-                            && available > 1
-                        {
-                            self.put(left, row, w - 4, status, p.soft);
-                            row += 1;
-                        }
-                        if row >= bottom {
-                            return;
-                        }
-                        let label = format!("{prefix}Load .lrc or .txt");
-                        self.put(left, row, w - 4, &label, p.focus);
+                    if id != 0 && a.offer_online_lyrics() {
+                        let online = format!("{} YouTube Music lyrics", self.keycap(Open));
+                        self.put(left, y, w - 4, &online, p.focus);
                         self.hit(
                             left,
-                            row,
-                            (label.width() as u16).min(w - 4),
-                            Target::LyricFile,
+                            y,
+                            (online.width() as u16).min(w - 4),
+                            Target::OnlineLyrics,
                         );
                     } else if id != 0 {
-                        self.put(left, y, w - 3, "No lyrics for this track", p.soft);
+                        self.put(
+                            left,
+                            y,
+                            w - 3,
+                            a.lyric_status().unwrap_or("No lyrics for this track"),
+                            p.soft,
+                        );
                     }
                     return;
                 };
-                let follow = if a.alternate {
-                    "Alternate"
-                } else if !sheet.timed() {
-                    "Text"
-                } else if a.lyric.is_none() {
-                    "Follow on"
-                } else {
-                    "Follow off"
-                };
-                self.put(
-                    end - 10,
-                    top,
-                    10,
-                    follow,
-                    if a.lyric.is_some() { p.soft } else { p.playing },
-                );
-                if sheet.timed() {
-                    self.hit(end - 10, top, 10, Target::Info(pane, Follow));
+                if roomy_header {
+                    let follow = if a.alternate {
+                        "Alternate"
+                    } else if !sheet.timed() {
+                        "Text"
+                    } else if a.lyric.is_none() {
+                        "Follow on"
+                    } else {
+                        "Follow off"
+                    };
+                    self.put(
+                        end - 10,
+                        top,
+                        10,
+                        follow,
+                        if a.lyric.is_some() { p.soft } else { p.playing },
+                    );
+                    if sheet.timed() {
+                        self.hit(end - 10, top, 10, Target::Info(pane, Follow));
+                    }
                 }
                 self.lyric_rows(body, sheet);
             }
@@ -222,6 +218,10 @@ impl Screen<'_> {
         let gap = usize::from(h >= lines.len() + 7);
         let start = selected.saturating_sub(3.min(h.saturating_sub(lines.len() + gap * 2) / 2));
         let mut y = body.y;
+        if a.stack().is_some() {
+            let center = h.saturating_sub(lines.len()) / 2;
+            y += center.saturating_sub(selected - start + gap) as u16;
+        }
         for (i, (when, _)) in sheet.lines.iter().enumerate().skip(start) {
             let chosen = i == selected;
             if chosen {

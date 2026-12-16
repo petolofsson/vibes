@@ -459,19 +459,28 @@ impl Player {
     }
 
     #[must_use]
-    pub fn undo(&mut self) -> bool {
-        let Some(old) = &self.undo else { return false };
+    fn undo_position(&self) -> Option<usize> {
+        let old = self.undo.as_ref()?;
         if self.revision != old.revision {
-            return false;
+            return None;
         }
         let current = self.playing();
-        let at = if current.id == 0 {
-            0
-        } else if let Some(index) = old.active.iter().position(|e| *e == current) {
-            index
+        if current.id == 0 {
+            Some(0)
         } else {
+            old.active.iter().position(|e| *e == current)
+        }
+    }
+
+    pub(crate) fn can_undo(&self) -> bool {
+        self.undo_position().is_some()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(at) = self.undo_position() else {
             return false;
         };
+        let current = self.playing();
         let old = self.undo.take().expect("undo checkpoint validated above");
         self.queue = old.active;
         self.original = old.original;

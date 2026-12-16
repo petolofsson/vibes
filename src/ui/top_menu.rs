@@ -1,7 +1,7 @@
 use super::*;
 
 impl Screen<'_> {
-    pub(super) fn top_menu(&mut self, overlay: bool) {
+    pub(super) fn top_menu(&mut self, temporary_browse: bool) {
         let a = self.app;
         let p = self.p;
         self.put(1, 0, 5, "vibes", p.text.bold());
@@ -11,6 +11,8 @@ impl Screen<'_> {
             } else {
                 ("OFFLINE DEMO", p.soft)
             }
+        } else if a.is_spotify() {
+            ("SPOTIFY", p.pause.bold())
         } else if a.music_page().is_some() {
             ("YOUTUBE", p.pause.bold())
         } else if a.is_local() {
@@ -59,7 +61,7 @@ impl Screen<'_> {
             stop -= 2;
         }
         let mut x = 8;
-        if overlay && stop >= x + 7 {
+        if temporary_browse && stop >= x + 7 {
             self.button(x, 0, self.glyph("< Back", "‹ Back"), Cancel, p.focus);
             x += 8;
         } else if let Some(parent) = a.nav.parents.last() {

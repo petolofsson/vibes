@@ -174,7 +174,11 @@ mod tests {
             library
                 .store_catalog(
                     CatalogQuery::Discovery,
-                    songs()[..2].to_vec(),
+                    songs()[..2]
+                        .iter()
+                        .cloned()
+                        .map(crate::youtube::catalog::browse::Card::Song)
+                        .collect(),
                     Action::Discovery,
                     "Test".into(),
                 )

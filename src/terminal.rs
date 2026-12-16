@@ -135,6 +135,47 @@ impl Drop for Guard {
     }
 }
 
+// Classify failures where the operation is known. Never carry the underlying
+// I/O error (which can include private data) into the diagnostic writer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Failure {
+    Runtime,
+    Signals,
+    Setup,
+    Capture,
+    Input,
+    Draw,
+    Graphics,
+    Clear,
+    MouseDraw,
+    Worker,
+    PlaybackTask,
+    PlaybackCommand,
+    Desktop,
+    Background,
+}
+
+impl Failure {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Runtime => "runtime_setup",
+            Self::Signals => "signal_setup",
+            Self::Setup => "terminal_setup",
+            Self::Capture => "mouse_capture",
+            Self::Input => "input_read",
+            Self::Draw => "frame_draw",
+            Self::Graphics => "graphics_write",
+            Self::Clear => "screen_clear",
+            Self::MouseDraw => "mouse_draw",
+            Self::Worker => "worker_panic",
+            Self::PlaybackTask => "playback_task",
+            Self::PlaybackCommand => "playback_command",
+            Self::Desktop => "disconnected",
+            Self::Background => "background_exit",
+        }
+    }
+}
+
 /// A shell background job with no terminal state, input thread, config watcher or UI clock.
 pub async fn background(config: Config, files: Selection, mpris: bool) -> io::Result<u8> {
     let mut term = signal(SignalKind::terminate())?;
@@ -183,10 +224,10 @@ pub async fn run(
     input: InputOptions,
     files: Option<Selection>,
     mpris: bool,
-) -> io::Result<u8> {
-    let mut term = signal(SignalKind::terminate())?;
-    let mut hup = signal(SignalKind::hangup())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
+) -> Result<u8, Failure> {
+    let mut term = signal(SignalKind::terminate()).map_err(|_| Failure::Signals)?;
+    let mut hup = signal(SignalKind::hangup()).map_err(|_| Failure::Signals)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| Failure::Signals)?;
     let mut desktop = Desktop::open(mpris).await;
     let (mut settings, unavailable) = crate::settings::Settings::new(source, input);
     let mut timings = crate::diagnostics::Timings::new();
@@ -196,9 +237,9 @@ pub async fn run(
     } else {
         None
     };
-    let mut guard = Guard::enter()?;
+    let mut guard = Guard::enter().map_err(|_| Failure::Setup)?;
     let mut hits = HitMap::default();
-    let mut screen = Terminal::new(CrosstermBackend::new(stdout()))?;
+    let mut screen = Terminal::new(CrosstermBackend::new(stdout())).map_err(|_| Failure::Setup)?;
     let mut events = EventStream::new();
     let (mut app, mut audio) = match files {
         None => (App::default(), None),
@@ -223,8 +264,8 @@ pub async fn run(
             if dirty {
                 desktop.publish(&app.player);
                 app.refresh_side();
-                let _frame = begin_frame()?;
-                guard.capture(app.config.ui.mouse)?;
+                let _frame = begin_frame().map_err(|_| Failure::Worker)?;
+                guard.capture(app.config.ui.mouse).map_err(|_| Failure::Capture)?;
                 let _draw = timings.draw.start();
                 let _surfaces = frame::present(&mut screen,Some(&mut guard),&mut app,mono,&mut hits,|_|{})?;
                 #[cfg(debug_assertions)]
@@ -238,7 +279,7 @@ pub async fn run(
             let paused = app.player.paused;
             let before=app.player.intent();
             tokio::select! {
-                _ = PANICKED.notified() => return Err(io::Error::other("worker panicked")),
+                _ = PANICKED.notified() => return Err(Failure::Worker),
                 _ = interrupt.recv() => return Ok(130),
                 _ = term.recv() => return Ok(143),
                 _ = hup.recv() => return Ok(129),
@@ -247,8 +288,8 @@ pub async fn run(
                     let update = session.changed().await?;
                     Ok::<_, io::Error>((session, update))
                 }, if audio.is_some() => {
-                    let (session, update) = update?;
-                    apply_update(&mut app, session, update)?;
+                    let (session, update) = update.map_err(|_| Failure::PlaybackTask)?;
+                    apply_update(&mut app, session, update).map_err(|_| Failure::PlaybackCommand)?;
                     dirty = true;
                 }
                 event=desktop.dispatch(&mut app.player)=> {
@@ -262,7 +303,7 @@ pub async fn run(
                         desktop::Event::Handled=>{
                             let current=app.player.intent();
                             if let Some(session)=audio.as_ref() && before!=current {
-                                session.submit(current)?;
+                                session.submit(current).map_err(|_| Failure::PlaybackCommand)?;
                                 dirty=true;
                             }
                         }
@@ -289,7 +330,7 @@ pub async fn run(
                 event = events.next() => {
                     let _event = timings.event.start();
                     let ms = start.elapsed().as_millis() as u64;
-                    match event.transpose()? {
+                    match event.transpose().map_err(|_| Failure::Input)? {
                         None => {
                             crate::diagnostics::log::warn("terminal", "input_closed");
                             return Ok(0);
@@ -327,7 +368,7 @@ pub async fn run(
                     // A bounded in-memory page needs no task or I/O.
                     app.resolve_pending();
                     if let Some(session) = audio.as_ref() && before != app.player.intent() {
-                        session.submit(app.player.intent())?;
+                        session.submit(app.player.intent()).map_err(|_| Failure::PlaybackCommand)?;
                     }
                     if paused && !app.player.paused {
                         next_tick = Instant::now() + Duration::from_secs(1);
@@ -340,7 +381,10 @@ pub async fn run(
     drop(screen);
     drop(guard);
     if let Some(session) = audio {
-        session.shutdown().await?;
+        session
+            .shutdown()
+            .await
+            .map_err(|_| Failure::PlaybackTask)?;
     }
     #[cfg(debug_assertions)]
     if matches!(result, Ok(0))

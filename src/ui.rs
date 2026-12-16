@@ -5,9 +5,11 @@ pub mod startup;
 mod context;
 mod controls;
 mod dialog;
+mod inline;
 mod left_sidebar;
 mod list;
 mod playbar;
+mod search;
 mod surface;
 mod top_menu;
 use crate::{
@@ -197,53 +199,57 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
     }
     let help = matches!(app.layer, Some(Layer::Help(_)));
     let info = app.visible_context();
-    let left = app.browse_visible();
-    let overlay = (left && !app.sidebar_fits()) || (info.is_some() && !app.split());
-    let start = if app.browse_inline() {
-        app.rail_width() + 2
-    } else {
-        1
-    };
+    let browse_width = app.browse_visible().then(|| app.rail_width());
+    let start = browse_width.map_or(1, |width| width + 2);
     let end = match info {
         // Allow two cells of padding between the divider and Info's body.
         Some(pane) if app.split() => app.info_body(pane).x - 3,
         _ => w - 1,
     };
 
-    s.top_menu(overlay);
+    s.top_menu(browse_width.is_some() && !app.pinned_browse_fits());
     let bottom = app.frame_bottom(h);
-    let outer_bottom = if app.expanded_playbar() {
-        bottom
+    let outer_bottom = if app.expanded_playbar() || app.minimal() && h >= 16 {
+        bottom - u16::from(app.minimal() && h >= 22 && app.stack().is_some())
     } else {
         h - 2
     };
     s.frame(0, app.frame_top(), w, outer_bottom - app.frame_top() + 1);
-    // Each region draws once. A sidebar that needs the list's space takes it
-    // over, so the covered rows never register mouse targets.
-    let browse = left.then(|| {
-        let width = if app.sidebar_fits() {
-            app.rail_width()
+    if let Some(stack) = app.stack() {
+        s.stacked_surface(stack.tabs, outer_bottom);
+        if stack.tabs > stack.list_end {
+            s.frame(0, app.frame_top(), w, stack.list_end - app.frame_top() + 1);
+            s.frame(0, stack.tabs, w, outer_bottom - stack.tabs + 1);
         } else {
-            end - 1
-        };
-        s.left_sidebar(1, width)
-    });
-    if !help && !overlay {
+            s.line(1, stack.tabs, w - 2);
+            s.put(0, stack.tabs, 1, s.glyph("+", "├"), p.rule);
+            s.put(w - 1, stack.tabs, 1, s.glyph("+", "┤"), p.rule);
+        }
+    }
+    let browse = browse_width.map(|width| s.left_sidebar(1, width));
+    if !help {
         s.main_view(start, end - start);
     }
     if let Some(pane) = info {
         s.right_sidebar(pane);
     }
     s.playbar();
-    if !help {
+    if !help && !app.titles_only() {
         s.dividers(start - 1, end, bottom);
     }
     if let Some(layer) = &app.layer {
-        if let Layer::Edit(Editor::Comment(track), text, selected) = layer
-            && app.public_comments()
+        if let Layer::Edit(Editor::Filter | Editor::PaneFilter, text, n) = layer
+            && !app.pane_edit_suspended(layer)
+        {
+            s.inline_filter(text, *n, start, end);
+        } else if let Layer::Edit(Editor::Comment(track), text, selected) = layer
             && info == Some(Pane::Comments)
         {
-            s.public_editor(*track, text, *selected != 0);
+            if app.public_comments() {
+                s.public_editor(*track, text, *selected != 0);
+            } else {
+                s.private_note(text);
+            }
         } else if let (Some(field), Some(text)) = (browse, app.inline_search()) {
             s.browse_search(field, text);
         } else {
@@ -410,6 +416,17 @@ impl Screen<'_> {
     }
     fn playback_marker(&mut self, x: u16, y: u16) {
         let paused = self.app.player.paused;
+        if self.app.minimal() {
+            let symbol = if paused { "II" } else { self.glyph(">", "▶") };
+            self.put(
+                x,
+                y,
+                2,
+                symbol,
+                if paused { self.p.pause } else { self.p.play },
+            );
+            return;
+        }
         let symbol = match (self.plain, self.app.config.ui.nerd_font, paused) {
             (true, _, _) => "*",
             (_, true, false) => "",
@@ -469,7 +486,18 @@ impl Screen<'_> {
         ] {
             if x > 0 && x < self.area.width - 1 {
                 self.border(x);
+                self.hits.add(
+                    self.rect(x, a.frame_top() + 1, 1, bottom - a.frame_top() - 1),
+                    Target::Divider(target == Target::PinBrowse),
+                );
             }
+            let middle = a.stack().map_or(middle, |s| {
+                if target == Target::PinInfo {
+                    s.tabs
+                } else {
+                    a.frame_top() + (s.list_end - a.frame_top()) / 2
+                }
+            });
             self.put(
                 x,
                 middle,
@@ -493,6 +521,12 @@ impl Screen<'_> {
         let row = self.app.frame_bottom(self.area.height);
         if !self.plain && self.buf[(self.area.x + x, self.area.y + row)].symbol() == "─" {
             self.put(x, row, 1, "┴", Style::new());
+            // A compact playbar can share its top rule with the Browse divider.
+            if let Some(player) = &mut self.surfaces.player
+                && player.rect.top() == self.area.y + row
+            {
+                player.top_rule = Rect::default();
+            }
         }
         for y in self.app.frame_top() + 1..row {
             self.put(x, y, 1, self.glyph("|", "│"), self.p.rule)
@@ -532,7 +566,7 @@ impl Screen<'_> {
                 .title_of(Item::Track(self.app.player.playing().track.get())),
             self.p.text,
         );
-        self.put(0, 3, self.area.width, "Enlarge to continue", self.p.soft);
+        self.put(0, 3, self.area.width, "Minimum 20 x 10", self.p.soft);
     }
 }
 

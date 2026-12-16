@@ -1,0 +1,45 @@
+---
+source: tests/offline.rs
+expression: frame
+---
+ vibes   Playlists  Browse  Info  DEMO
+╭ TRACKS ─── 04 / 24 ─────────────────╮
+│ Night Lines  /  North Ferry         │
+│ ─────────────────────────────────── │
+│     01  Sleepers              02:17 │
+│     02  East Platform         03:21 │
+│     03  South of Dawn         05:03 │
+│ II  04  Window Seat           04:18 │
+│     05  Railway Glass         02:28 │
+>     06  Signal Lights         03:46 │
+│     07  Twin Rivers           04:01 │
+│     08  Semaphore             03:18 │
+│     09  The Last Bridge       05:22 │
+│     10  Green Lamp            02:36 │
+│     11  Westbound             01:15 │
+│     12  Snow in May           02:38 │
+│     13  Lost Minutes          03:13 │
+╰─────────────────────────────────────╯
+╭──────Lyrics|Cmts|Related|Queue──────>
+│                                     │
+│                                     │
+│                                     │
+│  00:32  A town slips by             │
+│  01:04  Green lights on the river   │
+│  01:11  Hands on the rail           │
+│                                     │
+│  01:17  Count every window          │
+│                                     │
+│  01:23  Watch the light turn pale   │
+│  01:38  Wheels on the wire          │
+│  02:05  A bell in the rain          │
+│  02:38  Hold the door open          │
+│  03:02  Till we meet again          │
+│  03:25  Glass catches the sky       │
+│                                     │
+╰─────────────────────────────────────╯
+╭─────────────────────────────────────╮
+│ 01:18 ────────•──────────────────── │
+│  <   ▶   >     Window Seat  [+]     │
+╰─────────────────────────────────────╯
+ WASD nav   ␣ play/pause       ⌃C quit

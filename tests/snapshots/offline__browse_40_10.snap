@@ -1,0 +1,14 @@
+---
+source: tests/offline.rs
+expression: frame
+---
+ vibes    Playlists  Browse  Info  DEMO
+╭────────────────┬ TRACKS ─── 04 / 24 ─╮
+│                │ II  04  Window Seat │
+│  Home         ┃<     05  Railway Gl… <
+│  Library      ││     06  Signal Lig… │
+│  Playlists    ││     07  Twin Rivers │
+├01:18  ───────•─┴────────────── −03:00┤
+│  <   ▶   >    Window Seat  ▮▮▮▯  80% │
+╰──────────────────────────────────────╯
+ WASD nav   ␣ play/pause        ⌃C quit

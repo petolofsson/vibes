@@ -1,6 +1,70 @@
 use super::*;
 
 impl Screen<'_> {
+    fn playlist_source(&self) -> (String, String, Option<String>) {
+        let a = self.app;
+        let Some(picker) = a.playlist_picker() else {
+            return ("Selection changed".into(), "Reopen the picker".into(), None);
+        };
+        let playing = picker.from_playback;
+        let mut source = if playing {
+            if a.playlist_playing().as_slice() == picker.tracks() {
+                "Now playing"
+            } else {
+                "Was playing"
+            }
+        } else if a.focus != Pane::List {
+            "Main list"
+        } else {
+            "Selected"
+        }
+        .to_owned();
+        let detail = match picker.tracks() {
+            &[id] => {
+                if !playing && a.view().matching_only {
+                    source = if a.width < 24 {
+                        "1 matching".into()
+                    } else {
+                        self.selection_summary()
+                    };
+                }
+                let title = a.title_of(Item::Track(id));
+                let artist = a.artist_name(id);
+                if artist.is_empty() {
+                    title.into_owned()
+                } else {
+                    format!("{title} {} {artist}", self.glyph("-", "—"))
+                }
+            }
+            _ => self.selection_summary(),
+        };
+        let mut switch = None;
+        if picker.can_switch {
+            let keys = &a.config.keys;
+            let key = keys
+                .aliases(Focus)
+                .iter()
+                .find(|key| {
+                    crate::actions::Keys::editor_key(key) && keys.find_editor(key).is_none()
+                })
+                .map(|key| a.config.format_key(key))
+                .unwrap_or_else(|| self.keycap(Focus));
+            let other = if !playing {
+                "Playing"
+            } else if a.focus == Pane::List {
+                "Selected"
+            } else {
+                "Main list"
+            };
+            let room = usize::from(a.width.min(64) - 4).saturating_sub(source.width() + 1);
+            let label = format!("{key} {other}");
+            switch = [label, key, other.to_owned()]
+                .into_iter()
+                .find(|s| !s.is_empty() && s.width() <= room);
+        }
+        (source, detail, switch)
+    }
+
     pub(super) fn dialog(&mut self, layer: &Layer) {
         // Modal controls replace every hit target behind the dialog, including the divider.
         self.hits.clear();
@@ -12,7 +76,7 @@ impl Screen<'_> {
         let mut header = vec![];
         let mut selected = 0;
         let mut picker = None;
-        let mut pane = None;
+        let mut source_switch = None;
         let title;
         let name = match layer {
             Layer::Help(n) => {
@@ -36,51 +100,76 @@ impl Screen<'_> {
                 &title[..]
             }
             Layer::ConfirmQuit(_) => {
-                header.push(format!(
-                    "{} Quit     {} Keep listening",
-                    self.keycap(Open),
-                    self.keycap(Cancel)
-                ));
-                "QUIT VIBES?"
+                let (yes, no) = (self.keycap(Open), self.keycap(Cancel));
+                header.push(if a.width < 40 {
+                    format!("{yes} Yes  {no} No")
+                } else {
+                    format!("{yes} Quit     {no} Keep listening")
+                });
+                if a.titles_only() {
+                    "QUIT?"
+                } else {
+                    "QUIT VIBES?"
+                }
             }
-            Layer::Edit(kind, text, n) => {
+            Layer::Playlists(n) | Layer::Edit(Editor::Destination, _, n) => {
+                let query = if let Layer::Edit(_, text, _) = layer {
+                    let tail = input_tail(text, a.width.min(64).saturating_sub(10));
+                    header.push(format!("> {tail}_"));
+                    text.as_str()
+                } else {
+                    ""
+                };
+                let (source, detail, switch) = self.playlist_source();
+                header.insert(0, source);
+                header.insert(1, detail);
+                source_switch = switch;
+                let ids = a.playlist_matches(query);
+                if ids.is_empty() {
+                    header.push("No matching playlists".into());
+                }
+                if let Some(page) = a.destination_page() {
+                    picker = Some((page, ids));
+                    if a.width >= 39 {
+                        header.push(
+                            if a.is_spotify() {
+                                "Clears on exit. No Spotify changes."
+                            } else {
+                                "Clears on exit. No YouTube changes."
+                            }
+                            .into(),
+                        );
+                    }
+                } else {
+                    lines = ids
+                        .into_iter()
+                        .map(|id| PLAYLISTS[id as usize].into())
+                        .collect();
+                }
+                selected = *n;
+                let scope = a.destination_scope();
+                title = if a.width >= 44 {
+                    format!("ADD TO PLAYLIST   /   {scope}")
+                } else if a.width >= 29 {
+                    format!("ADD   /   {scope}")
+                } else if a.music_page().is_some() || a.is_local() {
+                    "ADD / COPY".into()
+                } else {
+                    "ADD / DEMO".into()
+                };
+                &title[..]
+            }
+            Layer::Edit(kind, text, _) => {
                 let tail = input_tail(text, self.area.width.min(64).saturating_sub(10));
                 header.push(format!("> {tail}_"));
                 match kind {
-                    Editor::PaneFilter => {
-                        let matches = a.pane_matches(text);
-                        let empty = matches.len() == 0;
-                        pane = Some(matches);
-                        if empty {
-                            header.push("No matches".into());
-                        }
-                        selected = *n;
-                        "FILTER   /   selected pane"
+                    _ if a.pane_edit_suspended(layer) => {
+                        header.push("Widen to 30 cols".into());
+                        "DRAFT"
                     }
-                    Editor::Filter if a.music_page().is_some_and(|p| p.mix.is_some()) => {
-                        "FILTER   /   titles and artists"
-                    }
-                    Editor::Filter if a.music_page().is_some() => {
-                        "FILTER   /   titles and channels"
-                    }
-                    Editor::Filter => "FILTER   /   loaded rows",
-                    Editor::Destination => {
-                        let ids = a.playlist_matches(text);
-                        if ids.is_empty() {
-                            header.push("No matching playlists".into());
-                        }
-                        if let Some(page) = a.destination_page() {
-                            picker = Some((page, ids));
-                        } else {
-                            lines = ids
-                                .into_iter()
-                                .map(|id| PLAYLISTS[id as usize].into())
-                                .collect();
-                        }
-                        selected = *n;
-                        title = format!("ADD TO PLAYLIST   /   {}", a.destination_scope());
-                        &title[..]
-                    }
+                    Editor::PaneFilter | Editor::Filter => unreachable!("filters render inline"),
+                    Editor::Destination => unreachable!("shared playlist picker"),
+                    Editor::MusicSearch(_) if a.is_spotify() => "SEARCH   /   Spotify",
                     Editor::MusicSearch(_) => "SEARCH   /   YouTube Music",
                     Editor::LyricFile(_) => "LYRICS   /   local .lrc or .txt path",
                     Editor::Comment(_) if a.public_comments() => {
@@ -89,21 +178,6 @@ impl Screen<'_> {
                     }
                     Editor::Comment(_) => "COMMENT   /   session only",
                 }
-            }
-            Layer::Playlists(n) => {
-                let count = a.view().marked_count();
-                header.push(format!(
-                    "{count} selected   /   {}   /   {} filter",
-                    a.destination_scope(),
-                    self.keycap(Filter)
-                ));
-                if let Some(page) = a.destination_page() {
-                    picker = Some((page, a.playlist_matches("")));
-                } else {
-                    lines = PLAYLISTS.iter().map(|title| title.to_string()).collect();
-                }
-                selected = *n;
-                "ADD TO PLAYLIST"
             }
             Layer::Themes(n) => {
                 lines = Theme::ALL
@@ -118,54 +192,7 @@ impl Screen<'_> {
                 );
                 &title[..]
             }
-            Layer::Preview(pr) => {
-                let count = pr.tracks.len();
-                let unit = if count == 1 { "track" } else { "tracks" };
-                header.push(format!("{count} {unit}   {} hidden", pr.hidden));
-                for t in pr.tracks.iter().take(2) {
-                    header.push(a.title_of(Item::Track(*t)).into_owned())
-                }
-                if count > 2 {
-                    header.push(format!("and {} more", count - 2))
-                }
-                lines.push("Cancel".into());
-                let verb = if pr.next {
-                    "play next"
-                } else if pr.playlist.is_some() {
-                    "add"
-                } else {
-                    "append"
-                };
-                if count == 1 {
-                    lines.push(format!("Confirm - {verb} track"));
-                } else {
-                    lines.push(format!("Confirm - {verb} all {count}"));
-                }
-                if pr.hidden > 0 && pr.hidden < count {
-                    lines.push(format!("Visible only - {verb} {}", count - pr.hidden))
-                }
-                selected = pr.choice;
-                if let Some(id) = pr.playlist {
-                    title = format!(
-                        "ADD TO {}   /   {}",
-                        a.destination_name(id),
-                        a.destination_scope()
-                    );
-                    &title[..]
-                } else {
-                    if pr.next {
-                        "PLAY NEXT"
-                    } else {
-                        "APPEND TO QUEUE"
-                    }
-                }
-            }
         };
-        if a.destination_page().is_some()
-            && (picker.is_some() || matches!(layer, Layer::Preview(pr) if pr.playlist.is_some()))
-        {
-            header.push("Clears on exit. No YouTube changes.".into());
-        }
         let show_logo = matches!(layer, Layer::Help(_)) && !self.plain;
         let space = if a.expanded_playbar() {
             a.frame_bottom(self.area.height) + 2
@@ -174,10 +201,7 @@ impl Screen<'_> {
         };
         let margin = if show_logo && space >= 24 { 4 } else { 2 };
         let body = (space - margin).max(7);
-        let count = pane.as_ref().map_or_else(
-            || picker.as_ref().map_or(lines.len(), |(_, ids)| ids.len()),
-            |m| m.len(),
-        );
+        let count = picker.as_ref().map_or(lines.len(), |(_, ids)| ids.len());
         let h = (count + header.len() + 4).min(body as usize) as u16;
         let logo = if show_logo {
             logo::Mark::fit(a.width, h, &bindings, &lines)
@@ -211,9 +235,31 @@ impl Screen<'_> {
             self.help_logo(mark, x + controls - 1, y, h);
         }
         let w = controls;
-        let visible_header = header.len().min(h.saturating_sub(4) as usize);
+        // An empty destination list can give its first row to the no-match message.
+        let reserved = if count == 0 { 3 } else { 4 };
+        let visible_header = header.len().min(h.saturating_sub(reserved) as usize);
         for (i, text) in header.iter().take(visible_header).enumerate() {
-            self.put(x + 2, y + 2 + i as u16, w - 4, text, p.text);
+            let style = match (layer, i) {
+                (Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..), 0) => p.marked,
+                (Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..), 1) => p.text.bold(),
+                _ => p.text,
+            };
+            self.clipped(x + 2, y + 2 + i as u16, w - 4, text, style);
+        }
+        if let Some(label) = source_switch {
+            let at = x + w - 2 - label.width() as u16;
+            self.put(at, y + 2, label.width() as u16, &label, p.focus);
+            self.hit(at, y + 2, label.width() as u16, Target::SwitchSource);
+        }
+        if matches!(layer, Layer::ConfirmQuit(_)) {
+            let yes = self.keycap(Open).width() as u16 + if a.width < 40 { 4 } else { 5 };
+            let gap = if a.width < 40 { 2 } else { 5 };
+            self.hit(x + 2, y + 2, yes.min(w - 4), Target::Choice(0));
+            let no = (w - 4).saturating_sub(yes + gap);
+            if no > 0 {
+                let width = self.keycap(Cancel).width() as u16 + if a.width < 40 { 3 } else { 15 };
+                self.hit(x + 2 + yes + gap, y + 2, no.min(width), Target::Close);
+            }
         }
         let first = y + 2 + visible_header as u16;
         let rows = (y + h - first - 1) as usize;
@@ -225,11 +271,7 @@ impl Screen<'_> {
             (selected + 1).saturating_sub(rows)
         };
         for i in offset..(offset + rows).min(count) {
-            let label;
-            let text = if let Some(m) = &pane {
-                label = m.label(i);
-                label.as_ref()
-            } else if let Some((page, ids)) = &picker {
+            let text = if let Some((page, ids)) = &picker {
                 let Some(row) = page.row(Item::Playlist(ids[i])) else {
                     continue;
                 };

@@ -78,6 +78,22 @@ impl Query {
         })
     }
 
+    pub async fn catalog(
+        &self,
+        account: Option<&browse::BrowseSession>,
+    ) -> Result<Vec<browse::Card>, &'static str> {
+        if self.action == Action::MusicSearch {
+            browse::search(&fetch(&self.body, account).await?, account.is_some())
+        } else {
+            Ok(self
+                .fetch(account)
+                .await?
+                .into_iter()
+                .map(browse::Card::Song)
+                .collect())
+        }
+    }
+
     pub async fn fetch(
         &self,
         account: Option<&browse::BrowseSession>,
@@ -360,7 +376,7 @@ mod tests {
         let page = library
             .store_catalog(
                 CatalogQuery::Search("live".into()),
-                rows,
+                rows.into_iter().map(browse::Card::Song).collect(),
                 Action::MusicSearch,
                 "Results".into(),
             )

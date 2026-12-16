@@ -1,6 +1,35 @@
 use crate::provider::{self, Item, NIGHT, PAGE, PLAYLISTS};
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchTab {
+    #[default]
+    All,
+    Songs,
+    Albums,
+    Artists,
+    Playlists,
+}
+
+impl SearchTab {
+    pub(crate) const TABS: [Self; 5] = [
+        Self::All,
+        Self::Songs,
+        Self::Albums,
+        Self::Artists,
+        Self::Playlists,
+    ];
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Songs => "Songs",
+            Self::Albums => "Albums",
+            Self::Artists => "Artists",
+            Self::Playlists => "Playlists",
+        }
+    }
+}
+
 pub type Names = std::sync::Arc<[String]>;
 pub const LOCAL_START: u16 = 1001;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +123,9 @@ pub struct View {
     pub(crate) route: Route,
     // Catalog results are immutable for this route, including while paged or suspended.
     catalog: Arc<[Item]>,
+    pub search_tab: SearchTab,
+    pub(crate) search_counts: [usize; 5],
+    search_positions: [Option<(Item, usize)>; 5],
     pub filter: String,
     pub sorted: bool,
     pub loaded: usize,
@@ -103,8 +135,10 @@ pub struct View {
     pub top: usize,
     pub marks: BTreeSet<u16>,
     pub range: Option<usize>,
+    pub(crate) matching_only: bool,
     additions: Vec<Item>,
     before_filter: Option<(Item, usize)>,
+    before_filter_tab: SearchTab,
 }
 
 impl View {
@@ -118,6 +152,9 @@ impl View {
         let mut v = Self {
             catalog: items.into(),
             route,
+            search_tab: SearchTab::All,
+            search_counts: [0; 5],
+            search_positions: [None; 5],
             filter: String::new(),
             sorted: false,
             loaded,
@@ -126,9 +163,11 @@ impl View {
             cursor: 0,
             top: 0,
             marks: BTreeSet::new(),
+            matching_only: false,
             range: None,
             additions: vec![],
             before_filter: None,
+            before_filter_tab: SearchTab::All,
         };
         v.rebuild(None);
         v
@@ -214,6 +253,78 @@ impl View {
         all
     }
 
+    pub(crate) fn is_music_search(&self) -> bool {
+        matches!(&self.route, Route::Music(p) if p.mix == Some(crate::actions::Action::MusicSearch))
+    }
+
+    pub(crate) fn search_tabs(&self) -> impl Iterator<Item = SearchTab> + '_ {
+        SearchTab::TABS
+            .into_iter()
+            .filter(|&t| t == SearchTab::All || self.search_counts[t as usize] > 0)
+    }
+
+    pub(crate) fn adjacent_tab(&self, next: bool) -> SearchTab {
+        let tabs = SearchTab::TABS;
+        let index = self.search_tab as usize;
+        let step = if next { 1 } else { tabs.len() - 1 };
+        (1..=tabs.len())
+            .map(|n| tabs[(index + n * step) % tabs.len()])
+            .find(|&t| t == SearchTab::All || self.search_counts[t as usize] > 0)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn choose_search_tab(&mut self, tab: SearchTab) {
+        if tab != self.search_tab && self.search_tabs().any(|t| t == tab) {
+            self.search_positions[self.search_tab as usize] = self.anchor();
+            self.search_tab = tab;
+            self.rebuild(self.search_positions[tab as usize]);
+        }
+    }
+
+    pub(crate) fn search_heading(&self, index: usize) -> Option<SearchTab> {
+        if self.search_tab != SearchTab::All || !self.is_music_search() {
+            return None;
+        }
+        let Route::Music(page) = &self.route else {
+            return None;
+        };
+        if index == 0 {
+            return Some(SearchTab::All);
+        }
+        let tab = page.search_tab(self.rows[index]);
+        (index == 1 || tab != page.search_tab(self.rows[index - 1])).then_some(tab)
+    }
+
+    // Keep the entire provider snapshot for filtering, marks and full category lists.
+    fn group_search(&mut self, rows: &mut Vec<Item>, top: Option<Item>) {
+        let Route::Music(page) = &self.route else {
+            return;
+        };
+        self.search_counts = [0; 5];
+        self.search_counts[0] = rows.len();
+        for &item in rows.iter() {
+            self.search_counts[page.search_tab(item) as usize] += 1;
+        }
+        if self.search_counts[self.search_tab as usize] == 0 {
+            self.search_tab = SearchTab::All;
+        }
+        if self.search_tab != SearchTab::All {
+            rows.retain(|&item| page.search_tab(item) == self.search_tab);
+        } else if let Some(top) = top {
+            let all = std::mem::take(rows);
+            rows.push(top);
+            for tab in self.search_tabs().skip(1) {
+                let limit = if tab == SearchTab::Songs { 3 } else { 2 };
+                rows.extend(
+                    all.iter()
+                        .copied()
+                        .filter(|&item| item != top && page.search_tab(item) == tab)
+                        .take(limit),
+                );
+            }
+        }
+    }
+
     fn rebuild(&mut self, anchor: Option<(Item, usize)>) {
         self.total = self.catalog.len() + self.additions.len();
         self.loaded = self.loaded.min(self.total);
@@ -231,13 +342,18 @@ impl View {
                 rows.retain(|i| i.matches(&filter));
             }
         }
+        let top = rows.first().copied();
         if self.sorted {
             rows.sort_by_cached_key(|i| (self.title_of(*i), *i))
+        }
+        if self.is_music_search() {
+            self.group_search(&mut rows, top);
         }
         if self.loaded < self.total {
             rows.push(Item::More)
         }
         self.rows = rows;
+        self.matching_only = false;
         self.range = None;
         self.cursor = 0;
         self.top = 0;
@@ -264,10 +380,12 @@ impl View {
     }
     pub fn filter(&mut self, text: String) {
         if self.filter.is_empty() {
+            self.before_filter_tab = self.search_tab;
             self.before_filter = self.anchor()
         }
         self.filter = text;
         let anchor = if self.filter.is_empty() {
+            self.search_tab = self.before_filter_tab;
             self.before_filter.take()
         } else {
             None
@@ -287,6 +405,7 @@ impl View {
         }
     }
     pub fn range(&mut self) {
+        self.matching_only = false;
         if self.selected().is_none() {
             self.range = None;
             return;
@@ -324,6 +443,13 @@ impl View {
                 _ => None,
             })
             .collect()
+    }
+    pub(crate) fn edit_tracks(&self) -> Vec<u16> {
+        let mut tracks = self.marked();
+        if self.matching_only {
+            tracks.retain(|&t| self.rows.contains(&Item::Track(t)));
+        }
+        tracks
     }
     pub fn hidden(&self) -> usize {
         self.marks

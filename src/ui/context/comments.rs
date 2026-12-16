@@ -1,10 +1,12 @@
 use super::*;
 
 impl Screen<'_> {
-    pub(super) fn comment_rows(&mut self, b: Rect, top: u16) {
+    pub(super) fn comment_rows(&mut self, b: Rect, top: Option<u16>) {
         let a = self.app;
         let p = self.p;
-        if a.side_id() != 0 {
+        if let Some(top) = top
+            && a.side_id() != 0
+        {
             self.put(b.right() - 9, top, 9, "+ Comment", p.focus);
             self.hit(
                 b.right() - 9,
@@ -140,7 +142,10 @@ impl Screen<'_> {
         let Some(draft) = &a.draft else {
             return;
         };
-        let top = b.y - if a.height >= 20 { 3 } else { 1 };
+        let top =
+            b.y.saturating_sub(3)
+                .max(a.frame_top() + 1)
+                .min(b.bottom() - 4);
         self.clear(b.x - 1, top, b.width + 3, b.bottom() - top, p.panel);
         let who = if let Some(i) = draft.parent {
             format!(
@@ -200,10 +205,10 @@ impl Screen<'_> {
         {
             self.put(b.x, first + n as u16, b.width, line, p.text);
         }
-        self.put(b.x, last, 6, "Cancel", p.soft);
-        self.hit(b.x, last, 6, Target::Close);
+        self.put(b.right() - 6, last, 6, "Cancel", p.soft);
+        self.hit(b.right() - 6, last, 6, Target::Close);
         self.put(
-            b.x + 9,
+            b.x + if b.width < 26 { 9 } else { 11 },
             last,
             8,
             format!("{}/500", text.graphemes(true).count()),
@@ -217,15 +222,9 @@ impl Screen<'_> {
         } else {
             p.focus
         };
-        self.put(
-            b.right() - 8,
-            last,
-            8,
-            self.glyph("Submit >", "Submit ›"),
-            style,
-        );
+        self.put(b.x, last, 8, self.glyph("Submit >", "Submit ›"), style);
         if enabled {
-            self.hit(b.right() - 8, last, 8, Target::Submit);
+            self.hit(b.x, last, 8, Target::Submit);
         }
     }
 }

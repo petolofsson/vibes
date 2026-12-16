@@ -1,0 +1,14 @@
+---
+source: tests/offline.rs
+expression: frame
+---
+ vibes     Browse  Info  DEMO
+╭ TRACKS ─── 04 / 24 ────────╮
+> II  04  Window Seat        │
+├─Lyrics|Cmts|Related|Queue──>
+│  01:17  Count every       ┃│
+│         window            ││
+├01:18 ──────•───────────────┤
+│ <   ▶   >    Window Seat   │
+╰────────────────────────────╯
+ WASD nav   ↵ seek    ⌃C quit

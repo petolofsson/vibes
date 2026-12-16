@@ -1,0 +1,27 @@
+---
+source: tests/offline.rs
+expression: frame
+---
+
+  vibes  ‹ Back  Night Lines     Playlists  Browse  Info  DEMO
+ ╭────────────────┬ TRACKS ─── 04 / 24 ───────────────────────╮
+ │                │ Night Lines  /  North Ferry… [+ Playlist] │
+ │  Home          │ ───────────────────────────────────────── │
+ │  Library       │    01  Sleepers                     02:17 │
+ │  Playlists     │    02  East Platform                03:21 │
+ │  Bus rides     │    03  South of Dawn                05:03 │
+ │  After dark    < ⏸  04  Window Seat                  04:18 <
+ │  Rainy days    │    05  Railway Glass                02:28 │
+ │  Queue     3   │    06  Signal Lights                03:46 │
+ │  Top Picks     │    07  Twin Rivers                  04:01 │
+ │  Radio         │    08  Semaphore                    03:18 │
+ │  Discovery     │    09  The Last Bridge              05:22 │
+ ╰────────────────┴───────────────────────────────────────────╯
+
+ ╭────────────────────────────────────────────────────────────╮
+ │   01:18  ━━━━━━━━━━━━•─────────────────────────── −03:00   │
+ │                                                            │
+ │   <     ▶     >        Window Seat  [+]  ▮▮▮▮▮▮▮▮▮▮  80%   │
+ ╰────────────────────────────────────────────────────────────╯
+
+  WASD nav   ␣ play/pause   ↵ select          ? help   ⌃C quit

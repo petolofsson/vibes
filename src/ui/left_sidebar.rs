@@ -11,7 +11,7 @@ impl Screen<'_> {
         let height = usize::from(bottom - top);
         let count = a.browse_len();
         let music = a.music_page().is_some();
-        let spaced = !music && a.wide();
+        let spaced = !music && height >= count + 10;
         let editing = a.inline_search().is_some();
         let cursor = if editing { 0 } else { a.browse };
         let offset = cursor

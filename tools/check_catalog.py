@@ -18,8 +18,8 @@ class Music:
     home = [song]
     trending = [song]
 
-    def search(self, text, *, filter, limit):
-        assert (text, filter, limit) == ("海", "songs", 100)
+    def search(self, text, *, limit):
+        assert (text, limit) == ("海", 100)
         return [None, song, video, dict(video, videoType=None, views="300K"),
                 dict(song, videoId="bad"), dict(other, isAvailable=False),
                 dict(other, resultType="podcast"), song]
@@ -76,6 +76,20 @@ def fixtures():
     a = dict(id=song["videoId"], title="海 (Live)", artist="Band", album="Tour", duration=None)
     b = dict(a, id=other["videoId"], title="Next", duration=221)
     assert query(music, dict(kind="search", query="海")) == [a]
+    album = dict(resultType="album", title="Tour", browseId="MPRE1234", playlistId="OLAK12345678",
+                 artists=[{"name": "Band"}], year="1995")
+    artist = dict(resultType="artist", artist="Band", browseId="UC" + "A" * 22)
+    playlist = dict(resultType="playlist", title="Mix", browseId="VLPL0123456789")
+    top = dict(resultType="artist", artists=[{"id": artist["browseId"], "name": "Band"}])
+    mixed = [top, dict(song, resultType="song"), album, playlist, song, artist,
+             dict(playlist, playlistId="PL0123456789"), dict(artist, resultType="profile", title="Fan"),
+             dict(album, browseId="bad"), dict(video, resultType="video"), dict(other, resultType="episode")]
+    assert list(catalog["search_results"](mixed)) == [
+        dict(folder="artist", key=artist["browseId"], title="Band"), a,
+        dict(folder="album", key="MPRE1234", title="Tour", detail="Band · 1995"),
+        dict(folder="playlist", key="PL0123456789", title="Mix")]
+    assert list(catalog["search_results"]([artist])) == [dict(folder="artist", key=artist["browseId"], title="Band")]
+    assert len(list(catalog["search_results"](dict(song, videoId=f"{i:011d}") for i in range(120)))) == 100
     assert query(music, dict(kind="picks", seed=a["id"])) == [b]
     assert query(music, dict(kind="radio", seed=a["id"])) == [a, b]
     assert query(music, dict(kind="picks")) == [a]
@@ -140,6 +154,25 @@ def client_check():
 
     calls = []
 
+    # Exercise the pinned parser too. An artist at the top uses a linked
+    # title run, while collection rows have their own navigation endpoints.
+    def endpoint(key):
+        return {"browseEndpoint": {"browseId": key}}
+
+    def collection(key, title, byline):
+        def column(text):
+            return {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": text}]}}}
+        return {"musicResponsiveListItemRenderer": {
+            "navigationEndpoint": endpoint(key), "flexColumns": [column(title), column(byline)]}}
+
+    artist = "UC" + "A" * 22
+    top = {"musicCardShelfRenderer": {
+        "title": {"runs": [{"text": "Band", "navigationEndpoint": endpoint(artist)}]},
+        "subtitle": {"runs": [{"text": "Artist"}]}}}
+    shelf = {"musicShelfRenderer": {"contents": [
+        collection("MPRE1234", "Tour", "Band"), collection("VLPL0123456789", "Mix", "8 songs")]}}
+    search_response = {"contents": {"sectionListRenderer": {"contents": [top, shelf]}}}
+
     def respond(adapter, request, **kwargs):
         url = urlsplit(request.url)
         assert url.netloc == "music.youtube.com" and url.scheme == "https"
@@ -178,8 +211,9 @@ def client_check():
                 node = {name: node}
             response._content = json.dumps(node).encode()
         elif request.method == "POST":
-            assert json.loads(request.body)["query"] == "海"
-            response._content = b"{}"
+            body = json.loads(request.body)
+            assert body["query"] == "海" and "params" not in body
+            response._content = json.dumps(search_response).encode()
         else:
             response._content = b'ytcfg.set({"VISITOR_DATA":"dummy"});'
         response._content_consumed = True
@@ -187,7 +221,10 @@ def client_check():
 
     with patch.object(requests.adapters.HTTPAdapter, "send", respond):
         yt = catalog["client"]()
-        assert query(yt, dict(kind="search", query="海")) == []
+        assert query(yt, dict(kind="search", query="海")) == [
+            dict(folder="artist", key=artist, title="Band"),
+            dict(folder="album", key="MPRE1234", title="Tour", detail="Band"),
+            dict(folder="playlist", key="PL0123456789", title="Mix")]
         assert calls == [("GET", "/"), ("POST", "/youtubei/v1/search")]
         mix = query(yt, dict(kind="refill", seeds=[song["videoId"], other["videoId"]]))
         assert len(mix) == 1 and mix[0]["title"] == "Next"

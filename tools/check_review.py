@@ -31,12 +31,11 @@ def journey(binary, env, socket, width, height):
         tmux("set-option", "-p", "remain-on-exit", "on")
         initial = see("OFFLINE DEMO")
         assert "Night Lines" in initial and initial.isascii()
-        original = see("night   |", "gl", "/night", "Enter")
+        # Pause the demo clock so lyric and timeline comparisons stay deterministic.
+        original = see("night   |", "Space", "gl", "/night", "Enter")
         assert "Night Lines" in original
         see("01 / 24", "Enter")
-        preview = see("APPEND TO QUEUE", "5sVsV", "C-q")
-        assert "Signal Lights" in preview and "Twin Rivers" in preview
-        see("Added 2", "s", "Enter")
+        see("Added 2", "5sVsV", "C-n")
         queue = see("5 tracks", "z")
         assert "Lyrics | Comments | Related | Queue" in queue
         # The wide view still shows the album on the left. Inspect only the queue.
@@ -45,7 +44,33 @@ def journey(binary, env, socket, width, height):
         assert entries.index("Signal Lights") < entries.index("Twin Rivers")
         see("07 / 24", "Escape")
         see("Count every window", "L")
+        tabs = "Lyrics | Comments | Related | Queue"
+        for w, h in [(160, 23), (64, 24), (41, 30), (40, 10), (width, height)]:
+            tmux("resize-window", "-x", str(w), "-y", str(h))
+            lyrics = see(tabs, size=h)
+            assert "07 / 24" in lyrics and "80%" in lyrics, lyrics
+            if (w, h) != (width, height):
+                assert lyrics.index("Twin Rivers") < lyrics.index(tabs) < lyrics.index("01:17"), lyrics
+        for w, h in [(39, 41), (30, 10), (20, 10), (19, 41), (30, 11), (width, height)]:
+            tmux("resize-window", "-x", str(w), "-y", str(h))
+            if w < 20:
+                see("Minimum 20 x 10", size=h)
+            elif w < 30:
+                titles = see("Twin Rivers", size=h)
+                assert "80%" in titles and "Lyrics" not in titles, titles
+            else:
+                lyrics = see(tabs if w >= 40 else "Lyrics|Cmts|Related|Queue", size=h)
+                assert "07 / 24" in lyrics and "01:17" in lyrics, lyrics
         see("07 / 24", "Escape")
+        # Narrowing with the list focused must also move pinned Info below it.
+        for w, h in [(73, 30), (41, 29), (40, 10), (width, height)]:
+            tmux("resize-window", "-x", str(w), "-y", str(h))
+            lyrics = see(tabs, size=h)
+            if w < 74:
+                assert lyrics.index("Twin Rivers") < lyrics.index(tabs) < lyrics.index("01:17"), lyrics
+                browse = see("Home", "a", size=h)
+                assert "Twin Rivers" in browse and "TRACKS" in browse and "80%" in browse, browse
+                assert "Twin Rivers" in see(tabs, "d", size=h)
         expected = original.replace("Queue (3)", "Queue (5)").replace("Queue     3", "Queue     5")
         for visit in range(2):
             restored = see("night   |", "Escape")
