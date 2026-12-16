@@ -10,9 +10,12 @@ The default layout is **left**. Press `?` for Help. Scroll with the movement key
 | `⇧Q` / `⇧E` | Previous / next song |
 | Space | Pause or resume playback |
 | Enter | Open a list, select an option or play a highlighted track |
-| `Ctrl+A` | Choose a destination playlist. Enter adds one song immediately. Esc cancels |
+| `Ctrl+A` | Choose a playlist for the playing or paused song. When idle, use the main list selection |
+| `Alt+A` | Choose a playlist for the highlighted or marked songs in the main list |
+| Tab in the playlist picker | Switch between the two sources when they differ. Enter adds to the highlighted playlist. Esc cancels |
 | `Ctrl+Space` | Open Search in YouTube Music while signed in |
-| `/` | Filter the focused list. Enter applies the filter in the main view or jumps to a matching entry in a side pane. Clear the query to reset |
+| Left / Right | Switch categories in the signed-in search results |
+| `/` | Filter the focused list in place as you type. Esc cancels. Enter applies the filter in the main view or jumps to a matching entry in a side pane. Clear the query to reset |
 | `⌃C` | Ask to quit. Enter confirms and Esc returns to the previous screen |
 | Esc | Dismiss one layer or return to the parent list |
 | Backspace | Delete the last character in a text field |
@@ -24,7 +27,7 @@ The default layout is **left**. Press `?` for Help. Scroll with the movement key
 | `⇧T` / `⇧R` | Preview theme / reload settings |
 | `Alt+R` | Refresh the open Browse section, collection or mix |
 
-Collapsed sidebars open when you move into them and close when you leave. Either inward arrow pins its sidebar, even while you’re visiting it. Only the outward arrow unpins and hides it. In a narrow window the focused pane can cover the list until you leave. The [saved pins](configuration.md#sidebar-preferences) take effect again when space allows.
+Collapsed sidebars open when you move into them and close when you leave. Either inward arrow pins its sidebar, even while you’re visiting it. Only the outward arrow unpins and hides it. Below 74 columns [pinned Info](configuration.md#sidebar-preferences) moves under the list automatically. D focuses it. A or Esc returns to the list and leaves pinned Info visible. In a narrow or short window A opens Browse beside the tracks. Press D or Esc to return to the list.
 
 ## Custom shortcuts
 
@@ -39,13 +42,13 @@ add_to_playlist = "Alt+Y"
 
 Use printable ASCII keys except digits, which enter counts. Special names include `Space`, `Tab`, `Shift+Tab`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown` and `F1` through `F12`. Use uppercase letters after `Ctrl+`, `Alt+` or `Shift+`. Alt also works with arrows. Separate two keys in a sequence with one space. The active `cancel` key (Esc by default) clears a pending sequence. A single-key `cancel` or `quit` binding cannot finish a sequence.
 
-Ctrl+S and Ctrl+J are unavailable. Ctrl+H, Ctrl+I, Ctrl+M and Ctrl+[ share Backspace, Tab, Enter and Esc respectively. Remapping a command replaces its previous shortcuts. If your terminal intercepts Ctrl+Q, remap `append`.
+Ctrl+S and Ctrl+J are unavailable. Ctrl+H, Ctrl+I, Ctrl+M and Ctrl+[ share Backspace, Tab, Enter and Esc respectively. Remapping a command replaces its previous shortcuts. If your terminal intercepts Ctrl+Q, remap `play_next`.
 
 In text fields, printable shortcuts and spaces insert text. The `erase` key deletes one character. The `first` and `last` keys go to the ends of a match list. Assign single nonprinting keys such as F4 or Ctrl+G for use in editors. When `open`, `cancel`, `erase`, `up` or `down` has only printable keys or sequences, text fields use that action’s first nonprinting key from the [preset](../src/shortcuts.toml). For example, `open = "o"` keeps Enter in text fields only. Setting `open = "F4"` replaces Enter everywhere. Editor hints follow the active bindings.
 
 ## Vim keymap
 
-Run `vibes --keymap vim` or set `keymap = "vim"` under `[ui]`. This right-hand layout uses `k` / `j` for up / down, `h` / `l` for seeking, `p` / `n` for previous / next, `g g` / `G` for first / last, and `K` / `J` to move queue entries. Use Tab or Shift+Tab for panes and `⌃A` to add to a session playlist. `q` also opens the quit prompt. Use `keymap = "left"` to switch back. Per-action overrides apply on top of either layout.
+Run `vibes --keymap vim` or set `keymap = "vim"` under `[ui]`. This right-hand layout uses `k` / `j` for up / down, `h` / `l` for seeking, `p` / `n` for previous / next, `g g` / `G` for first / last, and `K` / `J` to move queue entries. Use Tab or Shift+Tab for panes and `⌃A` or `Alt+A` to add to a session playlist. `q` also opens the quit prompt. Use `keymap = "left"` to switch back. Per-action overrides apply on top of either layout.
 
 ## Migrating from Classic
 
@@ -55,7 +58,7 @@ Existing `keymap = "classic"` settings and `--keymap classic` commands now selec
 
 With [remembered sign-in](authentication.md#remember-a-sign-in), successful validation opens Playlists directly. On the sign-in screen, press `?` or click a permission for details. Use W/S to switch sections and Esc to return. Enter accepts the summary and opens sign-in in your default browser on supported Linux desktops. A one-time link appears if needed. Esc on the summary declines and exits.
 
-Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playlists header link returns to the main list from any section. The `playlists`, `library` and `home` bindings share one Playlists row in Help while signed in. Use `/` to filter the current list locally. Press `i` on a song for details and Esc to return. `Ctrl+A` opens the destination picker. Type `/` there to narrow the choices. **Changes last until exit.** Opening a destination may read its contents. No playlist changes are sent to Google.
+Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playlists header link returns to the main list from any section. The `playlists`, `library` and `home` bindings share one Playlists row in Help while signed in. Use `/` to filter the current list locally. Press `i` on a song for details and Esc to return. Both shortcuts open the [same playlist picker](navigation.md#add-to-a-playlist). Type `/` there to narrow the choices. **Changes last until exit.** Opening a destination may read its contents. No playlist changes are sent to Google.
 
 **In-app audio** requires [the private Linux option](authentication.md#private-audio-preview). Enter plays a song. Space starts the selection when the queue is empty, then pauses or resumes. The playbar starts with `WASD nav   ␣ play/pause   ↵ select` in Browse, the main list and Queue when space permits. The keys follow your TOML bindings. The `g p` Playlists shortcut remains in Help and works from the song list. The playbar omits Playlists even when you pause after `g`. Click the progress line, drag the dot and release, or use `⇧A` and `⇧D` for five-second jumps. Distant jumps may take time to load. Rewinding past the buffer reopens the stream. Playback continues through the queue when a song ends.
 
@@ -64,11 +67,12 @@ Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playl
 ## Music views
 
 - Ctrl+Space (`⌃␣` or `^Space` in plain mode) and **Search** in the header open the popup, even when Browse has focus. To type directly in Browse, click its **Search** field or select it with Enter. Resizing keeps your draft in the same place. Enter submits a nonempty query to YouTube Music. Esc or `[×]` discards it. If your desktop intercepts Ctrl+Space, [remap `music_search`](configuration.md).
+- [Search results](navigation.md#youtube-preview) open on **All**. Click a heading or use Left and Right to see **Songs**, **Albums**, **Artists** or **Playlists**. Empty categories are hidden. Esc returns from a category to All. Remap the arrows with `previous_category` and `next_category`. Existing custom bindings for those arrows take priority over the new defaults.
 - **Playlists** next to **Search** returns to the main list. Press `/` to filter, Enter to apply the filter and Enter again to open the highlighted playlist.
 - **Browse** expands one group at a time. Open Home (For You with signed-in Browse), Explore or Charts and choose a section. Results vary by region and date. Under **Mixes**, choose Top Picks, Radio or Discovery. Select a song first for Radio. Use `/` to filter the results locally. Demo and local mixes stay offline.
 - **Refresh** (`Alt+R`, configurable with `refresh`) and **↻** at the right of the main view header reload the open Browse section, collection or mix. Plain text shows `[Refresh]`. Account playlists sync automatically. To change the song behind Radio or Top Picks, highlight it in a playlist or search results, open the section and press Refresh. Esc cancels the request.
 - Info reopens on its last tab. Click Lyrics, Comments, Related or Queue. Queue is available for in-app playback and keeps your position when collapsed. Use `⇧L` for Lyrics, `g e` for Related, `⇧F` to follow timed lyrics and `g t` for available transliteration.
-- **Lyrics** follows timed lyrics in the private player. Move to a timed line and press Enter to seek. While following, Enter opens the local file prompt.
+- **Lyrics** follows timed lyrics in the private player. Move to a timed line and press Enter to seek. To enable local import in the signed-in player, set `local_lyrics = "F3"` under `[keys]`. It is unbound by default. Local playback still accepts `--lyrics`.
 - **Comments** shows [public threads](authentication.md#public-comments) by default. In a `--read-only` session, **+ Comment** saves a private note that disappears on exit. For public threads, Enter opens the selected comment and its replies. Scroll with the wheel or movement keys. Click **+ Comment** or **Reply** to write. Click **Submit ›** or press Down then Enter to publish immediately. Esc cancels.
 - **Related** groups song recommendations by artist match. In the in-app player, Enter adds a recommendation to Queue. Select a different track in **Queue** for **Play next** or **Remove**.
 
@@ -84,13 +88,13 @@ Use [`play --mpris`](../README.md#linux-desktop-and-background-playback) for des
 
 ## Queue editing
 
-Press `⇧V` on the first track, move to the last and press `⇧V` again to select the whole range. Esc cancels a pending range or clears completed marks. The review includes selected tracks hidden by the current filter.
+Press `⇧V` on the first track, move to the last and press `⇧V` again to select the whole range. Esc cancels a pending range or clears completed marks. Edits include all marked songs by default, even those outside the filter. When only some marks match, press `Alt+M` (`mark_scope`) or click the footer control to switch to matching songs only. An edit leaves excluded marks intact.
 
 | Keys | Action ID | Behavior |
 |---|---|---|
 | z | `queue` | Focus Queue or return. The song order stays the same |
-| ⌃Q | `append` | Review the selection and confirm to add it after the last queued song |
-| ⌃N | `play_next` | Review the selection and confirm to play it after the current song. In Queue, move the highlighted entry there immediately |
+| ⌃N | `append` | Add the selection to the end immediately. Press `u` or click Undo while safe |
+| ⌃Q | `play_next` | Insert the selection after the current song immediately. In Queue, move the highlighted entry there immediately |
 | c | `jump` | Find the playing entry in the queue, even when the song appears twice |
 | ⇧W / ⇧S | `move_up` / `move_down` | Move the selected queue entry one place, preserving playback |
 | ⌃D / u | `remove` / `undo` | Remove one queue entry / undo the last safe queue edit |
@@ -98,7 +102,7 @@ Press `⇧V` on the first track, move to the last and press `⇧V` again to sele
 | ⌃U | `repeat` | Cycle off, all and one. Explicit skips override repeat-one |
 | Enter / Esc | `open` / `cancel` | Play the selected entry / return to the previous pane |
 
-In Related, `⌃Q` adds the highlighted song immediately or jumps to its existing queue entry.
+In Related, `⌃N` adds the highlighted song immediately or jumps to its existing queue entry.
 
 Removal never deletes a file. Removing the playing entry selects its successor paused, or the previous entry at the end. Moving rows while shuffled changes only the shuffled order. Undo protects an entry that has since started playing.
 
@@ -113,11 +117,12 @@ Terminals that report movement highlight the control under the pointer. Moving w
 | Sign-in | Click a permission or the highlighted terms for details. Press and release on the same button to agree or decline |
 | Navigation | Click Playlists, Search, an edge arrow, an Info tab, the back chevron or a sidebar item |
 | Sidebar arrows | Pin Browse with `>` on the left or Info with `<` on the right. Click the reversed arrow to hide that side |
+| Sidebar dividers | Drag the line or arrow to resize. Double-click the line away from its arrow to reset that width |
 | List or queue | Click a row to select. Double-click the same row within 400 ms to open or play. Scroll over rows to move one step at a time |
-| Player | Click previous, play/pause or next |
+| Player | Click previous, play/pause or next. When space permits, **[+]** beside the title opens the picker for that song |
 | Progress bar | Click the line or drag the dot to preview a time. Release to seek once. Paused tracks stay paused. Requires a known duration and in-app playback |
-| Volume | Scroll over the meter, percentage or mute label to move one step. The meter treats repeated wheel reports in the same direction within 20 ms as one step. Each block spans three steps. A dot and a small square mark the intermediate steps. The percentage shows the control position. Steps 1–30 run from −60 to 0 dB in increments of about 2.07 dB. At 0% the player is silent. Scrolling preserves manual mute. At widths below 60 columns, use `+` or `-` |
+| Volume | Scroll over the meter, percentage or mute label to move one step. The meter treats repeated wheel reports in the same direction within 20 ms as one step. On the full playbar each block spans three steps. A dot and a small square mark the intermediate steps. The percentage shows the control position. Steps 1–30 run from −60 to 0 dB in increments of about 2.07 dB. At 0% the player is silent. Scrolling preserves manual mute. Minimal shows four blocks and accepts the wheel, `+` or `-` |
 | Tracks | Click **[+ Playlist copy]** when signed in or **[+ Playlist]** in the demo or local player. Choose a [temporary destination](navigation.md#add-to-a-playlist) for the selection |
 | Dialog | Scroll inside, click an option by name or click **[×]** to close. The dialog blocks controls behind it |
 
-In split view, `⇧C` moves focus between Info and the list. Use the edge arrow to change the pin. On smaller screens click **‹ Back** or press Esc to dismiss the overlay. Shortcut strips and key labels have no mouse actions.
+In split view, `⇧C` moves focus between Info and the list. Use the edge arrow to change the pin. On smaller screens press Esc to leave Browse or stacked Info. The footer buttons for Undo and the marked selection are clickable. Shortcut hints only show the keys.

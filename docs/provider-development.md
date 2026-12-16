@@ -7,8 +7,9 @@ The [Cargo workspace](../Cargo.toml) builds one player. The Spotify developer ca
 | Location | Responsibility |
 | --- | --- |
 | [vibes](../src/) | Application state, input, terminal rendering, settings, queue and local playback. The existing YouTube Music session still lives here. |
-| [vibes-spotify](../crates/vibes-spotify/src/lib.rs) | Browser authorization protocol, loopback callback, redacted failures and bounded read-only requests. No terminal or player dependencies. |
-| [Spotify example](../examples/spotify/main.rs) | Consent, masked input, cancellation, fictional controller and presentation of check results. This is the only consumer of the experiment. |
+| [vibes-spotify](../crates/vibes-spotify/src/lib.rs) | Browser authorization, loopback callback, bounded catalog requests, fixed errors and the Web Playback SDK bridge. No terminal or player dependencies. |
+| [Read-only checker](../examples/spotify/main.rs) | Consent, masked input, cancellation, fictional controller and read-only account checks. |
+| [Streaming example](../examples/spotify_stream.rs) | Separate consent, browser audio activation, [catalog mapping](../examples/spotify/library.rs) and [shared terminal player](../examples/spotify/player.rs). |
 
 The root package uses a development dependency. CI checks the normal player dependency graph and builds the Spotify crate independently to catch accidental reliance on the player's features. Both packages share a lockfile. Add provider-only dependencies in the provider manifest. Discuss changes to shared versions first.
 
@@ -18,7 +19,7 @@ Pick one agreed behavior, such as handling an empty playlist. Add a synthetic re
 
 ```sh
 cargo test --locked -p vibes-spotify
-cargo test --locked --example spotify
+cargo test --locked --example spotify --example spotify_stream
 cargo run --locked --example spotify -- --no-config
 ```
 
@@ -26,7 +27,7 @@ The first command needs local loopback for simulated browser callbacks. The demo
 
 ## Shared contract proposal
 
-Before integrating real catalog data, agree on one small search operation and its fixtures in an issue. Introduce a shared crate when both implementations can use it. Keep service IDs opaque and scoped to the selected provider. The caller supplies a request ID, cancels outdated work and ignores late replies. Search changes the visible results while preserving the playing track and queue.
+Both providers have catalog code today. The [next step](../plan.md) is to agree on one small search operation and its fixtures in an issue. Introduce a shared crate when both implementations can use it. Keep service IDs opaque and scoped to the selected provider. The caller supplies a request ID, cancels outdated work and ignores late replies. Search changes the visible results while preserving the playing track and queue.
 
 Test both adapters against the same cases for empty results, missing fields, stale responses, cancellation and authorization loss. Keep catalog reads, transport and authentication separate. A capability should control which actions appear in the player. Keep credentials, HTTP types, terminal widgets and decoder details out of the shared contract.
 

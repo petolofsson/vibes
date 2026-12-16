@@ -1,5 +1,7 @@
 # Private Spotify check for Linux x86_64
 
+This guide covers the read-only GitHub preview. For the shared terminal player and browser audio, use the [Spotify TUI package and guide](../INSTALL_SPOTIFY_STREAM.md).
+
 Use this standalone preview in a private terminal at least 80 columns wide and 24 rows tall. You need a browser on the same machine. No Rust installation or GitHub account is required. This is an unsigned test build. Obtain the expected SHA-256 from the owner through a trusted channel.
 
 ## Before signing in
@@ -17,7 +19,7 @@ The first run uses fictional data. Press Enter twice to simulate playing a song,
 
 ## Optional read-only check
 
-Ask the owner to invite your Spotify account and provide the app name and Client ID privately. Never send anyone a password, token, browser link or authorization code.
+Use your own Premium account and Web API app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard). Save `http://127.0.0.1:8000/callback` as a redirect URI. Copy the Client ID and sign in with the app owner account. If using another developer’s app, ask them to invite your account and confirm the app name and Client ID privately. Never share a client secret, password, token, browser link or authorization code.
 
 ```sh
 ./spotify --no-config --check-live

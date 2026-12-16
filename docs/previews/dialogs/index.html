@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+  <title>Popups &amp; confirmations · vibes</title>
+  <link rel="stylesheet" href="review.css">
+  <script defer src="frames.js"></script>
+  <script defer src="flows.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#all"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>vibes</a>
+      <nav aria-label="Review mode">
+        <a href="#all">Overview</a><a href="#01" id="walk">Walkthrough</a><a href="#compare" id="pair">Compare</a>
+      </nav>
+      <label class="size">Terminal
+        <select id="size" aria-label="Terminal size">
+          <option value="120">120 × 35</option>
+          <option value="80" selected>80 × 24</option>
+          <option value="39">39 × 16</option>
+          <option value="20">20 × 10</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main class="wrap" id="review"></main>
+  <footer class="wrap">vibes · Phase 6.1 · Earlier popup design · Sample terminal frames · No live actions</footer>
+</body>
+</html>

@@ -91,10 +91,10 @@ footer{border-top:1px solid var(--border);padding-top:12px;font-size:13px}
 <body>
 <header>
  <div class="brand"><div class="logo" aria-hidden="true"><i style="height:8px"></i><i style="height:16px"></i><i style="height:12px"></i><i style="height:24px"></i><i style="height:16px"></i></div><b>vibes</b><h1>Resize lab</h1></div>
- <nav aria-label="Size presets"><button>160×20</button><button>120×35</button><button>80×24</button><button>64×24</button><button>48×19</button><button>41×30</button><button>40×10</button><button id="reset">Reset</button></nav>
+ <nav aria-label="Size presets"><button>160×20</button><button>120×35</button><button>80×24</button><button>64×24</button><button>48×19</button><button>41×30</button><button>40×10</button><button>39×41</button><button>30×10</button><button>20×10</button><button id="reset">Reset</button></nav>
 </header>
 <div class="tools">
- <div class="size"><label for="width">Columns</label><input id="width" type="range" min="32" max="180"><input id="cols" type="number" min="32" max="180" aria-label="Exact columns"></div>
+ <div class="size"><label for="width">Columns</label><input id="width" type="range" min="16" max="180"><input id="cols" type="number" min="16" max="180" aria-label="Exact columns"></div>
  <div class="size"><label for="height">Rows</label><input id="height" type="range" min="7" max="52"><input id="rows" type="number" min="7" max="52" aria-label="Exact rows"></div>
  <label class="toggle"><input id="buffer" type="checkbox" checked>4-column buffer</label>
 </div>
@@ -102,7 +102,7 @@ footer{border-top:1px solid var(--border);padding-top:12px;font-size:13px}
  <button><b>1</b> Full <small>114+</small></button>
  <button><b>2</b> Reduced <small>74–113</small></button>
  <button><b>3</b> Compact <small>60–73</small></button>
- <button><b>4</b> Minimal <small>40–59</small></button>
+ <button><b>4</b> Minimal <small>20–59</small></button>
 </div>
 <div class="meter"><span id="budget"></span><span id="boundary"></span></div>
 <main id="desk">
@@ -165,7 +165,7 @@ const browse=16, artistMin=53, surround=4;
 // playback marker, duration and spacing before moving Info below the list.
 const listMin=14+16;
 const withInfo=surround+1+infoMin;
-const limits=[withInfo+artistMin+1+browse,withInfo+listMin,60,40];
+const limits=[withInfo+artistMin+1+browse,withInfo+listMin,60,20];
 function stageAt(w,previous,buffer) {
  let s=previous;
  while(s<3 && w<limits[s]) s++;
@@ -173,21 +173,23 @@ function stageAt(w,previous,buffer) {
  return s;
 }
 // User choices survive automatic compression. A temporary visit never changes a pin.
-let pins,preferred,visitingBrowse;
+let pins,preferred,visitingBrowse,browseCursor,suspended;
+const destinations=['Search','Playlists','Queue','Home','Explore','Charts','Top Picks','Radio','Discovery'];
 function layout(w,h,stage,manual,pin=pins,pref=preferred,visiting=visitingBrowse) {
- if(w<40||h<10) return {tiny:true};
- const fullBar=stage!==3 && h>=22;
+ if(w<20||h<10) return {tiny:true};
+ const fullBar=stage!==3 && h>=24;
  const pad=Number(stage!==3 && h>=24);
  const headings=h>=26 && stage!==3;
  const gap=Number(h>=30 && stage!==3);
  const inside=w-2*pad-2;
- const side=stage<=1 && (pin.info||manual) && (!visiting||stage===0);
- const stacked=stage>=2 && manual;
- const showBrowse=stage!==3 && !stacked && (visiting || (pin.browse && (stage===0||(!side&&stage===1))));
+ const inline=stage<=1 && h>=24;
+ const side=inline && (pin.info||manual) && (!visiting||stage===0);
+ const stacked=w>=30 && !inline && !visiting && (manual || (stage>=2 && pin.info));
+ const showBrowse=w>=30 && (visiting || (inline && pin.browse && (stage===0||!side)));
  const room=inside-Number(showBrowse)-Number(side);
  const minList=showBrowse&&side&&pref.browse===browse&&pref.info===null?artistMin:listMin;
  const right=side ? Math.min(pref.info??clamp(Math.floor(inside/3),infoMin,47),room-minList-(showBrowse?browse:0)) : 0;
- const left=showBrowse ? Math.min(pref.browse,room-minList-right) : 0;
+ const left=showBrowse ? Math.min(pref.browse,Math.max(browse,room-minList-right)) : 0;
  const list=room-left-right;
  const top=pad+1+gap;
  const minimal=stage===3;
@@ -219,7 +221,7 @@ const current=()=>layout(w,h,stage,manual);
 const visible=(l=current())=>!!(l.side||l.stacked);
 function focusPane(pane){
  manual=pane==='info';
- visitingBrowse=pane==='browse'&&stage!==3;
+ visitingBrowse=pane==='browse';
  paint();
 }
 function wrap(text,width) {
@@ -269,12 +271,14 @@ function song(x,y,width,i,active,secondary=false) {
  const ink=playing?c.green:c.ink;
  if(selected) fill(x,y,width,1,c.selected);
  if(playing)playbackIcon(x+1,y,!timer);
- text(x+3,y,num(i+1),selected?ink:c.soft,selected);
+ const titlesOnly=w<30||width<21;
+ if(!titlesOnly)text(x+3,y,num(i+1),selected?ink:c.soft,selected);
  const artist=width>=artistMin && h>=20;
- const cut=artist?Math.floor(width*.55):width-8;
- text(x+7,y,tracks[i],ink,selected||playing,cut-8);
+ const cut=artist?Math.floor(width*.55):width-(width>=listMin?8:0);
+ const start=titlesOnly?3:7;
+ text(x+start,y,tracks[i],ink,selected||playing,cut-start-1);
  if(artist)text(x+cut,y,playing?'North Ferry':artists[i%5],c.soft,false,width-cut-9);
- text(x+width-7,y,times[i],c.soft);
+ if(width>=listMin)text(x+width-7,y,times[i],c.soft);
  hit(x,y,width,()=>{if(secondary)choice[mode]=i;else cursor=i;focusPane(secondary?'info':'list')});
 }
 function list(x,y,width,count,selected,secondary=false) {
@@ -292,8 +296,10 @@ function drawBrowse(x,y,width,count) {
  const entries=['Search','Playlists','Queue','','BROWSE','  Home','  Explore','  Charts','','MIXES','  Top Picks','  Radio','  Discovery'];
  const fit=entries.filter(s=>(count>=13||s)&&(count>=11||!['BROWSE','MIXES'].includes(s)));
  const start=y+Number(count>=15);
- fit.slice(0,count).forEach((s,j)=>{
-  const marked=s==='Playlists',label=s==='BROWSE'||s==='MIXES';
+ const index=fit.findIndex(s=>s.trim()===destinations[browseCursor]);
+ const first=Math.max(0,index-count+1);
+ fit.slice(first,first+count).forEach((s,j)=>{
+  const marked=j+first===index,label=s==='BROWSE'||s==='MIXES';
   if(marked)fill(x+.4,start+j,width-.8,1,c.selected);
   text(x+2,start+j,s,label?c.gold:marked?c.rose:c.ink,label||marked);
  });
@@ -301,7 +307,7 @@ function drawBrowse(x,y,width,count) {
 }
 function drawLyrics(x,y,width,count) {
  const i=line(),active=wrap(lyrics[i][1],width-10);
- const anchor=Math.floor((count-active.length)/2);
+ const anchor=Math.max(0,Math.floor((count-active.length)/2));
  const space=Number(count>=active.length+8);
 
  for(let j=0;j<count;j++){
@@ -351,7 +357,9 @@ function drawComments(x,y,width,count) {
  }
 }
 function drawInfo(x,top,width,count,edge=null) {
- const span=infoMin-4;
+ const tabs=w<40?['Lyrics','Cmts','Related','Queue']:modes;
+ const gap=w<40?1:3;
+ const span=tabs.join(' '.repeat(gap)).length;
  let tx=x+(width-span)/2;
  if(edge){
   const lower=edge.infoEnd-(edge.infoEnd<edge.bottom?0:.06);
@@ -365,15 +373,15 @@ function drawInfo(x,top,width,count,edge=null) {
   fill(x,top,width,count,c.panel);
   tx=Math.floor(tx);
  }
- for(const [i,title] of modes.entries()){
+ for(const [i,title] of tabs.entries()){
   text(tx,top,title,mode===i?c.gold:c.soft,mode===i);
   hit(tx,top,title.length,()=>chooseMode(i));
   tx+=title.length;
-  if(i<3)text(tx+1,top,'│',c.muted);
-  tx+=3;
+  if(i<3)text(tx+(gap-1)/2,top,'│',c.muted);
+  tx+=gap;
  }
  let y=edge?edge.infoStart:top+1,n=count-1;
- if(n>=10 && !edge) {
+ if(n>=10 && !edge && !current().stacked) {
   const hint=['Follow on','9 comments','15 tracks','15 queued'][mode];
   text(x+2,y+1,'Window Seat',c.ink,true);
   text(x+width-hint.length-2,y+1,hint,c.soft);
@@ -394,8 +402,8 @@ function playbar(l) {
  }
  if(l.fullBar)rect(x-.5,y-1.5,width+1,5,c.rule,c.panel);
  text(x+1,y,time(seconds),c.soft);
- text(x+width-7,y,'−'+time(258-seconds),c.soft);
- const a=x+8,b=x+width-9;
+ if(w>=40)text(x+width-7,y,'−'+time(258-seconds),c.soft);
+ const a=x+8,b=x+width-(w<40?2:9);
  stroke(a,y+.5,b,y+.5,c.rule,3);
  stroke(a,y+.5,a+(b-a)*seconds/258,y+.5,c.rose,3);
  fill(a+(b-a)*seconds/258-.2,y+.27,.4,.46,c.rose);
@@ -405,6 +413,12 @@ function playbar(l) {
  playbackIcon(x+5,cy,!!timer);
  hit(x+4,cy,3,toggle);
  text(x+8,cy,'›|',c.soft);
+ if(w<40){
+  if(w>=30)text(x+13,cy,'Window Seat',c.ink,true,width-14);
+  else text(x+width-5,cy,'80%',c.soft);
+  text(x+1,h-1,w<30?'WS Move   ␣ Play':'WASD Nav   ␣ Play',c.soft);
+  return;
+ }
  const wide=width>=60&&!l.minimal;
  const title=wide?'Window Seat · North Ferry':'Window Seat';
  const center=(w-title.length)/2;
@@ -424,8 +438,8 @@ function drawPlayer(l) {
  if(l.tiny){
   const mid=Math.floor(h/2);
   text(2,mid-1,'vibes',c.rose,true);
-  text(2,mid,'Resize to at least 40 × 10',c.ink);
-  text(2,mid+1,'Window Seat  '+time(seconds),c.soft);
+  text(1,mid,'Minimum 20 × 10',c.ink);
+  text(2,mid+1,'Window Seat',c.soft);
   return;
  }
  const {top,pad,bottom,first}=l;
@@ -433,7 +447,7 @@ function drawPlayer(l) {
  const width=w-2*x;
  text(x,pad,'vibes',c.rose,true);
  if(width>=50)text(x+8,pad,'› Night Lines',c.soft);
- text(x+width-26,pad,'Playlists   Search',c.ink);
+ if(width>=38)text(x+width-26,pad,'Playlists   Search',c.ink);
  text(x+width-7,pad,'YOUTUBE',c.rose,true);
  const listEnd=l.minimal?first+l.tracks+.04:(l.fullBar?bottom:h-pad-2)+.5;
  rect(x-.5,top+.5,width+1,listEnd-top-.5);
@@ -441,19 +455,19 @@ function drawPlayer(l) {
   drawBrowse(x,top+1,l.left,bottom-top-1);
   x+=l.left+1;
  }
- const label=' TRACKS  '+num(cursor+1)+' / '+tracks.length+' ';
+ const label=l.list<20?' TRACKS ':' TRACKS  '+num(cursor+1)+' / '+tracks.length+' ';
  fill(x+1,top,label.length,1,c.bg);
  text(x+1,top,label,manual&&!l.stacked?c.gold:c.rose,true);
- if(l.summary) {
+ if(l.summary&&l.list>=13) {
   text(x+1,top+1,'Night Lines',c.ink,true);
-  text(x+14,top+1,'· 15 tracks',c.soft);
+  if(l.list>=26)text(x+14,top+1,'· 15 tracks',c.soft);
  }
  if(l.rule)stroke(x+1,top+2.5,x+l.list-1,top+2.5);
  if(l.headings){
   text(x+3,first-1,'#',c.soft);
   text(x+7,first-1,'Title',c.soft);
   if(l.list>=artistMin)text(x+Math.floor(l.list*.55),first-1,'Artist',c.soft);
-  text(x+l.list-7,first-1,'Time',c.soft);
+  if(l.list>=listMin)text(x+l.list-7,first-1,'Time',c.soft);
  }
  list(x,first,l.list,l.tracks,cursor);
  if(l.stacked)drawInfo(x,l.tab,l.list,l.infoRows+1,l.minimal?l:null);
@@ -472,13 +486,13 @@ function syncSize(id,number,n) {
 function placeHandles(l){
  for(const pane of ['browse','info']){
   const left=pane==='browse',pin=$('#'+pane+'Pin'),divider=$('#'+pane+'Width');
-  pin.hidden=l.tiny||(left&&stage===3);
+  pin.hidden=l.tiny||w<30;
   divider.hidden=pin.hidden||!(left?l.left:l.right);
   if(pin.hidden)continue;
   const shown=left?l.left:l.side||l.stacked;
   const closing=shown&&pins[pane];
   const x=left?l.pad+.5+(l.left?l.left+1:0):w-l.pad-.5-(l.right?l.right+1:0);
-  const mid=l.stacked&&!left?l.tab+.5:(l.top+l.bottom+1)/2;
+  const mid=l.stacked?(left?(l.top+l.first+l.tracks+1)/2:l.tab+.5):(l.top+l.bottom+1)/2;
   pin.style.left=divider.style.left=x*cell+'px';
   pin.style.top=mid*2*cell+'px';
   pin.textContent=left===!!closing?'‹':'›';
@@ -508,52 +522,60 @@ function paint(){
  const [full,reduced,compact]=limits.map((limit,i)=>limit+(stage>i?adjust:0));
  const bounds=[
   pins.browse&&pins.info?'Browse hides below '+full:'Drag a divider to resize',
-  (manual?'Info stacks':'Info hides')+' below '+reduced+(pins.browse&&pins.info?' · Browse returns at '+full:''),
+  (manual||pins.info?'Info stacks':'Info hides')+' below '+reduced+(pins.browse&&pins.info?' · Browse returns at '+full:''),
   'Minimal below '+compact+((pins.info||manual)?' · Info beside list at '+reduced:''),
   'Compact returns at '+compact];
- const ranges=[full+'+',reduced+'–'+(full-1),compact+'–'+(reduced-1),'40–'+(compact-1)];
+ const ranges=[full+'+',reduced+'–'+(full-1),compact+'–'+(reduced-1),'20–'+(compact-1)];
  all('.rail small').forEach((el,i)=>el.textContent=ranges[i]);
- const cost=l.tiny?'Minimum 40 × 10':[
+ const cost=l.tiny?'Minimum 20 × 10':[
   l.left&&'Browse '+l.left, 'List '+l.list,
   l.right&&'Info '+l.right,l.stacked&&('Split '+l.tracks+' + '+l.infoRows+' rows'),
   l.fullBar?'Full bar':'Compact bar'].filter(Boolean).join(' · ');
  $('#budget').textContent=w+' × '+h+'  ·  '+cost;
- $('#boundary').textContent=l.tiny?'Selection saved':bounds[stage];
+ $('#boundary').textContent=l.tiny?'Selection saved':w<30?'Track titles · Info at 30':w<40?'Short tabs · Full tabs at 40':h<24?(l.stacked?'Info below the list':'Sidebars collapse below 24 rows'):bounds[stage];
  all('.rail button').forEach((el,i)=>el.setAttribute('aria-pressed',!l.tiny&&stage===i));
  all('nav button:not(#reset)').forEach(el=>el.setAttribute('aria-pressed',el.textContent===w+'×'+h));
  all('#tabs button').forEach((el,i)=>{
   el.setAttribute('aria-pressed',!l.tiny&&visible(l)&&i===mode);
-  el.disabled=l.tiny;
+  el.disabled=l.tiny||w<30;
  });
- $('#panel').disabled=l.tiny;
- $('#panel').textContent=visitingBrowse?'D  Back to list':manual?'A  Back to list':l.side?'D  Focus Info':'D  Open Info';
+ $('#panel').disabled=l.tiny||w<30;
+ $('#panel').textContent=w<30?'Info at 30 cols':visitingBrowse?'D  Back to list':manual?'A  Back to list':visible(l)?'D  Focus Info':'D  Open Info';
  $('#play').textContent=timer?'Pause preview':'Play preview';
- $('#back').disabled=l.tiny||(manual?index():cursor)===0;
- $('#next').disabled=l.tiny||(manual?index()===items().length-1:cursor===tracks.length-1);
- $('#status').textContent=l.tiny?'Resize to continue':visitingBrowse?'D or Esc Back to list':manual?
+ $('#back').disabled=l.tiny||(visitingBrowse?browseCursor:manual?index():cursor)===0;
+ $('#next').disabled=l.tiny||(visitingBrowse?browseCursor===destinations.length-1:manual?index()===items().length-1:cursor===tracks.length-1);
+ $('#status').textContent=l.tiny?'Resize to continue':w<30?'↑ ↓ Track · Space Play':visitingBrowse?'↑ ↓ Browse · D or Esc Back to list':manual?
     '↑ ↓ '+['Lyric','Comment','Related track','Queue'][mode]+(mode===1?' · W S Read':'')+' · A or Esc Back':
     '↑ ↓ Track · D Info · Space Play';
  canvas.setAttribute('aria-label','vibes, '+w+' columns, '+h+' rows. '+(l.tiny?'Too small':
-   names[stage]+'. '+tracks[cursor]+(visible(l)?'. '+modes[mode]+'. '+(mode<2?items()[index()][1]:tracks[index()]):'')));
+   names[stage]+'. '+(visitingBrowse?destinations[browseCursor]:tracks[cursor])+(visible(l)?'. '+modes[mode]+'. '+(mode<2?items()[index()][1]:tracks[index()]):'')));
 }
 function setSize(cols,rows) {
- w=clamp(Math.round(cols),32,180);
+ w=clamp(Math.round(cols),16,180);
+ if(w<30){
+  suspended??={manual,visitingBrowse};
+  manual=visitingBrowse=false;
+ }else if(suspended){
+  ({manual,visitingBrowse}=suspended);
+  suspended=null;
+ }
  h=clamp(Math.round(rows),7,52);
  stage=stageAt(w,stage,buffer());
- if(stage===3)visitingBrowse=false;
+
  paint();
 }
 function reset(){
+ suspended=null;
  clearInterval(timer);timer=null;
  $('#buffer').checked=true;
  pins={browse:true,info:true};preferred={browse,info:null};visitingBrowse=false;
- stage=0;mode=0;cursor=7;manual=false;seconds=78;word=0;choice=[0,3,4,7];
+ stage=0;mode=0;cursor=7;browseCursor=1;manual=false;seconds=78;word=0;choice=[0,3,4,7];
  setSize(120,35);
 }
 function chooseMode(i){mode=i;focusPane('info')}
 function togglePin(pane){
  const l=current(),left=pane==='browse';
- if(l.tiny||(left&&stage===3))return;
+ if(l.tiny)return;
  const shown=left?l.left:l.side||l.stacked;
  const closing=shown&&pins[pane];
  pins[pane]=!closing;
@@ -563,10 +585,10 @@ function togglePin(pane){
   // If only one side fits, an explicit visit wins until we return to the list.
   if(left){
    manual=false;
-   visitingBrowse=stage===2||(stage===1&&pins.info);
+   visitingBrowse=h<24||stage>=2||(stage===1&&pins.info);
   }else{
    visitingBrowse=false;
-   manual=stage>=2;
+   manual=h<24||stage>=2;
   }
  }
  paint();
@@ -600,7 +622,8 @@ for(const pane of ['browse','info']){
  el.ondblclick=()=>{preferred[pane]=left?browse:null;paint()};
 }
 function move(by){
- if(!manual)cursor=clamp(cursor+by,0,tracks.length-1);
+ if(visitingBrowse)browseCursor=clamp(browseCursor+by,0,destinations.length-1);
+ else if(!manual)cursor=clamp(cursor+by,0,tracks.length-1);
  else {
   const n=clamp(index()+by,0,items().length-1);
   if(mode===0)seconds=lyrics[n][0];
@@ -643,7 +666,7 @@ document.addEventListener('keydown',e=>{
  const key=e.key.toLowerCase();
  if(key===' '&&e.target.matches?.('button'))return;
  if(key===' ')toggle();
- else if(w<40||h<10)return;
+ else if(w<20||h<10||(w<30&&['a','d'].includes(key)))return;
  else if(key==='d')focusPane(visitingBrowse?'list':'info');
  else if(key==='a')focusPane(manual?'list':'browse');
  else if(key==='escape')focusPane('list');
@@ -676,10 +699,8 @@ for(const el of all('.grip')){
 }
 window.addEventListener('resize',paint);
 reset();
-if(location.hash.toUpperCase()==='#B'){
- setSize(41,30);
- focusPane('info');
-}
+if(location.hash.toUpperCase()==='#B')setSize(41,30);
+if(location.hash==='#narrow')setSize(39,41);
 document.fonts.ready.then(paint);
 </script>
 </body>

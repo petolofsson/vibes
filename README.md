@@ -8,7 +8,7 @@ A keyboard-first terminal music player with left-hand controls and an optional r
 
 ![Rose theme with tracks 6 and 7 marked while Window Seat plays](docs/previews/rose-app.png)
 
-[Compact 80×24 view](docs/previews/rose-80.png) · [Controls](docs/keybindings.md) · [Earlier layout comparison](docs/previews/index.html) · [Architecture](docs/architecture.md)
+[Resize guide](vibes-resizing.md#current-player) · [Interactive preview](docs/previews/resizing/index.html#B) · [Controls](docs/keybindings.md) · [Earlier layout comparison](docs/previews/index.html) · [Architecture](docs/architecture.md)
 
 Press `?` in the player to see your shortcuts alongside the terminal logo. [Wide Help](docs/previews/rose-help.png)
 
@@ -37,7 +37,9 @@ If the player exits unexpectedly, [check the private crash and error log](docs/t
 
 ### Try the separate Spotify experiment
 
-Run `cargo run --locked --example spotify` to simulate playlists, search and device switching without an account or audio. A tester can check real sign-in and read access using the [Phase 5.5 instructions](docs/spotify.md). Spotify handles sound. The main player has no Spotify dependency.
+For the [private streaming test](INSTALL_SPOTIFY_STREAM.md), run `cargo run --locked --example spotify_stream` from source or `./vibes` in the Spotify TUI ZIP. Sign in with a Premium account, click **Enable audio** in the browser and return to the terminal. Leave the tab open for audio. The [tester reported success](docs/phase-6.md#spotify-terminal-player) with this build.
+
+For an offline simulation or a read-only account check, use the [separate checker](docs/spotify.md#try-it-without-an-account). The standard vibes executable has no Spotify dependency.
 
 ### Try the signed-in player
 
@@ -54,7 +56,7 @@ For [signed-in Music Browse](docs/authentication.md#personalized-music-home), th
 
 Sign-in opens **Playlists** with the lists owned by your channel. Return to this list with **Playlists** in the header, or press `g l` or `g p`. Highlight an uncached playlist for 450 ms and vibes can preload the first 50 entries. Enter reuses that request. You can play and filter the first songs while the rest arrive in the same scrollable list. Esc cancels an opening request.
 
-After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. The cache excludes audio and credentials. Identical song searches reuse results for five minutes in the current session.
+After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. The cache excludes audio and credentials. Identical [music searches](docs/navigation.md#youtube-preview) reuse results for five minutes in the current session.
 
 In-app audio continues through the queue. After playback starts, vibes can prepare the next song link and reuse recent links in memory. It never saves audio to disk. With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
 
@@ -66,7 +68,7 @@ In-app audio continues through the queue. After playback starts, vibes can prepa
 6. Click the right edge arrow to hide or restore the last tab. For in-app playback, select **Queue** in Info or press `z`. **Lyrics** uses the [catalog helper](docs/authentication.md#youtube-music-catalog) for timed or plain lyrics with permission. You can also load a local `.lrc` or `.txt` file. **Related** gets recommendations for the current song with catalog permission. Choose **+ Queue** to add a song. In **Queue**, select another track to move it next or remove it. In **Comments**, press Enter to read a public thread and its replies unless you used `--read-only`.
 7. Use **Esc** to return to the previous selection and Ctrl+C then Enter to end the session. In-app audio stops on exit. External playback can continue.
 
-The signed-in library is read-only. Ctrl+A adds songs to a session copy of a playlist. These edits disappear on exit. Liked songs remain unavailable. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
+The signed-in library is read-only. Use Ctrl+A for the playing song or Alt+A for the main list selection. Enter adds to a session copy of the chosen playlist. These edits disappear on exit. Liked songs remain unavailable. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
 
 ### Play local files on Linux
 
@@ -100,14 +102,14 @@ vibes play --background --mpris examples/first-light.ogg &
 - Move up and down with `w` and `s` or the arrows. Use `a` and `d` to move through Browse, the main list and Info. A collapsed sidebar opens while you’re in it and closes when you leave. Enter selects or plays the highlighted song. Space controls playback. Click the progress bar or drag the dot and release to seek. Press `?` for Help. `⌃` means Ctrl and `⇧` means Shift. Space appears as `␣` or the Nerd Font spacebar icon. Plain mode spells out Space.
 - Filter the focused list with `/` and press Enter. Clear the query to restore the full list. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
 - Press `v` to toggle title sorting and `⇧T` to preview a theme.
-- Press `Ctrl+A` to choose a destination playlist. Enter adds to the session copy and Esc cancels. To select a range, press `⇧V` on the first song and again on the last.
-- Press `z` to focus Queue and press it again to return. From the song list, `⌃Q` adds to the end and `⌃N` adds right after the current song. Review the selection and confirm.
+- Press `Ctrl+A` for the playing song or `Alt+A` for the highlighted or marked songs. Tab switches between them in the [playlist picker](docs/navigation.md#add-to-a-playlist). Enter adds to the session copy and Esc cancels. To select a range, press `⇧V` on the first song and again on the last.
+- Press `z` to focus Queue and press it again to return. From the song list, `⌃N` adds to the end and `⌃Q` adds right after the current song. Both act immediately. Press `u` to undo while safe. When filtering marked songs, `Alt+M` switches between all marks and matches only.
 - Use `⇧L` for Lyrics and `⇧C` to focus Info or return. Click an inward arrow to pin that sidebar open. Click its outward arrow to hide it. Both choices survive a restart.
 - Press `⌃C` and Enter to quit or Esc to keep playing.
 
 Run `vibes --keymap vim` for [right-hand Vim movement](docs/keybindings.md#vim-keymap).
 
-At 80×24 and larger the player leaves one blank cell on each side. Set `padding = false` in `[ui]` to use the full grid or [set the gap in your terminal](docs/themes.md#window-padding).
+Below 74 columns pinned Info moves under the list automatically. It returns to the right at 78 columns if the window has at least 24 rows. Below 24 rows both inline sidebars collapse. Press `d` to focus Info or `a` to open Browse to the left of the tracks. At 30–39 columns, Info uses shorter tabs. At 20–29 columns, the track list and playback controls fill the window. Widen to 30 columns to return to the previous pane. The minimum size is 20×10. Outside Minimal the player leaves one blank cell on each side from 24 rows. Set `padding = false` in `[ui]` to use the full grid or [set the gap in your terminal](docs/themes.md#window-padding).
 
 For ASCII controls add `--plain`. Set `NO_COLOR=1` for monochrome. See [settings](docs/configuration.md) and [diagnostics](docs/troubleshooting.md).
 
@@ -149,6 +151,6 @@ Start `target/release/vibes`. Save further changes while it runs. The shortcut b
 | Engineering | [Diagrams, modules and CLI](docs/architecture.md) · [Refactoring and checks](docs/refactoring.md) · [Configuration](docs/configuration.md) · [Deferred AI design](docs/assistant.md) |
 | Trust | [Security](SECURITY.md) · [Threat model](docs/threat-model.md) · [Authentication](docs/authentication.md) · [Feasibility](docs/feasibility.md) |
 | Delivery | [Platforms and packages](docs/platforms.md) · [Dependencies and licenses](docs/dependencies.md) · [Troubleshooting](docs/troubleshooting.md) |
-| Verification | [Acceptance tests](docs/acceptance.md) · [Benchmarks](docs/performance.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) |
+| Verification | [UI design principles](docs/design-principles.md) · [Acceptance tests](docs/acceptance.md) · [Benchmarks](docs/performance.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) |
 
 Decision records cover [session ownership](docs/decisions/0001-session.md), [audio isolation](docs/decisions/0002-audio.md), [provider boundaries](docs/decisions/0003-providers.md) and [layout](docs/decisions/0004-layout.md).

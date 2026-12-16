@@ -21,6 +21,11 @@ After successful main checks, Actions builds two private Linux x86_64 previews o
 
 ## Invite a Spotify tester
 
-1. Confirm the tester uses Linux x86_64. For the simulation, skip Spotify access entirely. For live checks, follow [app setup](spotify.md#live-check-for-the-tester) and add the tester under **User Management** in the [Spotify dashboard](https://developer.spotify.com/dashboard). The [Personal tier](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) allows a Premium owner and up to five additional users.
-2. In Actions, open a successful main run. Download the `spotify-check-linux-x86_64` artifact for that commit. Verify the archive and read the [tester instructions](spotify-tester.md). Share the approved test bundle privately with the tester and confirm the digest through a trusted channel. They need no GitHub access. For live checks provide the app name and Client ID only. Keep the client secret private.
-3. Ask for the commit and pass or fail outcomes. Remove test access when finished and ask the tester to revoke the app in Spotify. File sanitized bugs on their behalf.
+The owner can share an approved Linux x86_64 build privately without granting repository access. Send its SHA-256 through a separate trusted channel. Choose the package that matches the test.
+
+| Goal | Package and guide |
+| --- | --- |
+| Use the shared terminal player and hear Spotify audio | Manual `vibes-spotify-tui-linux-x86_64.zip` with [INSTALL_SPOTIFY_STREAM.md](../INSTALL_SPOTIFY_STREAM.md). Run `./vibes`, enable browser audio and return to the terminal. |
+| Simulate playback or verify read access | Manual [read-only ZIP](../INSTALL_SPOTIFY.md) or the [GitHub checker artifact](spotify-tester.md). The checker cannot start audio. |
+
+The tester uses their own Premium account and app for live checks and enters only the public Client ID locally. Ask for the build ID and outcomes, then ask them to revoke the app after testing. Keep credentials, sign-in links, account details and logs private.

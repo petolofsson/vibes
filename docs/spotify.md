@@ -1,4 +1,12 @@
-# Spotify experiment · Phase 5.5
+# Spotify experiments
+
+## Phase 6.1 terminal player
+
+For **streaming**, follow the [Spotify TUI guide](../INSTALL_SPOTIFY_STREAM.md). Run `./vibes` in the extracted TUI package or `cargo run --locked --example spotify_stream` from source. Sign in, click **Enable audio** in the browser and return to the terminal. Leave the tab open for playback. The tester [reported success](phase-6.md#spotify-terminal-player) on 2026-12-16.
+
+The terminal uses the shared layout, input and queue. Search loads up to ten results per category. Other lists load up to 200 entries. Edits apply to session copies of playlists. Lyrics, radio, discovery and related tracks are unavailable. The test ends after ten minutes. See the [security boundaries](../SECURITY.md#phase-61--private-spotify-playback-test).
+
+## Phase 5.5 read-only checker
 
 For the Linux preview see the [tester guide](spotify-tester.md). Contributors can [work on the Spotify crate independently](provider-development.md).
 
@@ -56,4 +64,4 @@ cargo build --locked --offline --release --example spotify
 python3 -B tools/check_spotify.py
 ```
 
-A successful offline test verifies local behavior. Real account authorization, live responses and audible playback still need a tester.
+The tester confirmed the earlier read-only checks. Use `cargo test --locked --offline --example spotify_stream` for the separate shared player tests. Automated tests use simulated responses and do not verify audible output.

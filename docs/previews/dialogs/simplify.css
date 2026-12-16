@@ -1,0 +1,39 @@
+.wrap {max-width:970px}
+.filters {margin-bottom:16px}
+.mock {background:var(--stage); border-radius:12px; border:1px solid var(--line); font:16px/1.6 Vibes; padding:16px 22px}
+.trackbar,.query,#hints,.row {display:flex; align-items:center; gap:14px}
+.trackbar {padding:0 6px 21px}
+.trackbar span:last-child,#matches,.row span {margin-left:auto; color:#b9a299}
+.frame {position:relative; border:1px solid #553938; border-radius:8px; padding:17px 14px 10px}
+#heading {position:absolute; top:-14px; left:12px; background:var(--stage); padding:0 9px; color:var(--accent); font:700 16px/1.6 Vibes}
+.query {border-bottom:1px solid var(--line); margin:0 6px 9px; padding-bottom:7px; color:var(--amber)}
+#query,#open,.row {background:none; border:0; border-radius:0; padding:1px; min-width:0; outline-offset:1px; text-align:left; font:inherit}
+#query,#open {flex:1}
+#query {color:var(--ink); caret-color:var(--accent); outline:none}
+.query:focus-within {border-color:var(--accent)}
+#rows {min-height:180px}
+.row {width:100%; padding:2px 6px; color:#d8c9be}
+.row:hover {background:#332222}
+.row[aria-current] {background:#4e3030; color:var(--ink)}
+.row i {color:var(--muted); font-style:normal; flex:none}
+.row strong {overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:400}
+.row span {flex:none}
+#hints {flex-wrap:wrap; margin:13px 6px 0; color:var(--muted); gap:4px 24px; font-size:14px}
+#hints b {color:var(--ink)}
+#feedback {margin:14px 0 6px}
+.comparelink,.plan b {font:14px Vibes; color:var(--accent)}
+.plan {border-block:1px solid var(--line); margin-bottom:16px}
+.plan a {display:grid; grid-template-columns:220px 1fr 90px; gap:18px; padding:16px 8px; align-items:baseline}
+.plan a+a {border-top:1px solid var(--line)}
+.plan a:hover {background:var(--stage)}
+.plan span {font-size:15px; color:var(--muted)}
+.plan b {text-align:right}
+@media(max-width:700px) {
+  .mock {font-size:14px; padding:14px 7px}
+  .frame {padding-inline:5px}
+  .trackbar span:last-child,.row span {display:none}
+  .plan a {grid-template-columns:1fr auto; gap:6px}
+  .plan span {grid-row:2; grid-column:1/-1}
+  #heading {font-size:14px}
+  .row {gap:8px}
+}

@@ -4,6 +4,12 @@ The [Phase 6.1 checkpoint](#phase-61-checkpoint) records the current Linux resul
 
 ## Phase 6.1 checkpoint
 
+### Spotify terminal player
+
+**2026-12-16 · Private Linux x86_64 build** — The owner reported that the tester’s Spotify TUI run worked. The package supplied was `vibes-spotify-tui-linux-x86_64.zip`, build `9393e91-local-c2fd3090727c`. This is one overall result. The browser, distribution, use of other Spotify devices and individual checks for sound, navigation, queue transitions and exit were not reported separately.
+
+The [test procedure](../INSTALL_SPOTIFY_STREAM.md) uses a Premium account and a ten-minute session. After sign-in and **Enable audio**, the shared Ratatui player handles search, playlists, queue and playback controls. The browser tab plays the stream. Local verification covered extracted checksums, terminal consent and cancellation, simulated catalog and playback events, and the browser page with a simulated SDK in light and dark Firefox. Repeat the individual checks on the next build and record only the outcomes.
+
 ### Two-launch check
 
 **2026-12-14 · CachyOS x86_64** — After the [resolver fix](#resolver-selection), the owner confirmed that sign-in and private playback worked on [both launches](../handoff.md#run-the-test) of `./target/release/vibes login --authorized-audio --remember`. This adds partial live evidence for T09 and T10 on one host. The owner did not report prompts, timings, individual controls or a natural track transition separately. Grant expiry and rotation remain unverified.
@@ -269,6 +275,6 @@ On the Docker host with the two artifacts, run `bash tools/check_images.sh targe
 1. On real Linux desktops, check audible playback, device changes, sleep and resume, media keys, portal handoff, background control, terminal recovery and SSH. Test the native package lifecycle on each target. Run separate macOS arm64 and Intel checks when the native audio path is ready.
 2. Verify keyboard usability with assistive technology and inspect contrast with real user palettes. The plain-mode terminal and resize checks cover only part of accessibility.
 3. Finish controlled cold launches, repeated five-minute measurements, large libraries and the soak in the [performance protocol](performance.md#experimental-design). Exercise recovery from storage failures when durable state exists.
-4. Keep [live provider gates](feasibility.md#capability-gates) open. Validate only authorized services, including real disconnect, renewal and resume. The separate Spotify experiment still awaits its tester.
+4. Keep [live provider gates](feasibility.md#capability-gates) open. Validate only authorized services, including real disconnect, renewal and resume. Keep the [Spotify tester result](#spotify-terminal-player) separate from production release checks.
 
 Continue Phase 6 with the owner. Phase 7 and publication require separate decisions.

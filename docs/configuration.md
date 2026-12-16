@@ -17,6 +17,8 @@ Use `vibes --config PATH` to select one file explicitly. For example, try `vibes
 
 Clicking a sidebar arrow saves the two pin choices separately for YouTube Music, local playback and the demo. Linux uses `$XDG_STATE_HOME/vibes/` or `~/.local/state/vibes/`. macOS uses `~/Library/Application Support/vibes/`. The files are `youtube.sidebars`, `local.sidebars` and `demo.sidebars`. Each stores only a version and two flags. Keyboard navigation leaves these files alone. With `--no-config`, pins last for one session.
 
+Drag a visible divider or its arrow to change the width for this session. Browse uses 16–32 columns and Info uses 39–47. Double-click the divider away from its arrow to reset that side. The [resize rules](../vibes-resizing.md#current-player) preserve your pins and preferred widths as space changes.
+
 ### Player log
 
 The demo, local playback and interactive login use these defaults even with an older configuration. Add the section once to change them.
@@ -47,11 +49,15 @@ filter = "e"
 add_to_playlist = "Alt+Y"
 ```
 
-Press Ctrl+E or `?` for Help. The first key in the list appears in the shortcut bar as `⌃E`. The Add to playlist shortcut appears as `Alt+Y`. Use [literal key names](keybindings.md#custom-shortcuts) in the file. A string or a list of one to eight strings replaces that action’s preset bindings. Comment the line out again to restore the preset. Changing `keymap` switches the defaults for all actions without overrides.
+Press Ctrl+E or `?` for Help. The first key in the list appears in the shortcut bar as `⌃E`. The shortcut for adding the playing song appears as `Alt+Y`. Use [literal key names](keybindings.md#custom-shortcuts) in the file. A string or a list of one to eight strings replaces that action’s preset bindings. Comment the line out again to restore the preset. Changing `keymap` switches the defaults for all actions without overrides.
 
-Search defaults to Ctrl+Space in both layouts. Set `music_search = "F3"` under `[keys]` to change it, or `music_search = []` to disable the shortcut. The header and Browse controls remain available.
+The playlist picker has two shortcuts. `add_to_playlist` defaults to Ctrl+A for the playing song. `add_selection` defaults to Alt+A for the main list selection. An existing binding on Alt+A takes priority. Set `add_selection = []` to disable that shortcut. Tab still switches sources when both are available and differ.
 
-The actions `recommendations`, `radio`, `discovery`, `comments`, `write_comment` and `revoke` default to `[]`. Assign a key to show it in Help. Other actions require at least one shortcut.
+Search defaults to Ctrl+Space in both layouts. Set `music_search = "F3"` under `[keys]` to change it, or `music_search = []` to disable the shortcut. The header and Browse controls remain available. In search results, `previous_category` and `next_category` default to Left and Right. Both accept `[]`. An existing shortcut on either arrow disables the corresponding category default.
+
+When a filter excludes some marked songs, `mark_scope` switches between all marks and matching marks. Its default is Alt+M. An existing binding on that chord takes priority. Set `mark_scope = []` to disable the shortcut.
+
+The actions `local_lyrics`, `recommendations`, `radio`, `discovery`, `comments`, `write_comment` and `revoke` default to `[]`. Assign a key to show it in Help. Other actions require at least one shortcut.
 
 ### Apply and recover
 
@@ -66,7 +72,7 @@ Use `⇧R` or the shortcut shown for **Reload settings** in Help if file notific
 - When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
 - Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.
 - Set `album_radio = false` in `[ui]` to disable automatic radio after the last track. It defaults to true. Demo album endings and local queues started with `--album` use the existing catalog once per session. With [authorized in-app audio](authentication.md#private-audio-preview) and repeat off, the optional catalog helper can refill the queue with related songs. If radio was disabled at consent, sign in again to enable automatic lookups.
-- In `[ui]`, `padding = true` leaves one column on each side and one row above and below the player at 80×24 and larger. Set `padding = false` to reclaim the space or use [terminal padding](themes.md#window-padding). This setting reloads while the player is running.
+- In `[ui]`, `padding = true` leaves one column on each side and one row above and below the player outside Minimal when the terminal has at least 24 rows. Set `padding = false` to reclaim the space or use [terminal padding](themes.md#window-padding). This setting reloads while the player is running.
 - The defaults include `keymap = "left"` and `mouse = true`. Set `keymap = "vim"` for right-hand movement. [Older Classic settings](keybindings.md#migrating-from-classic) now select Left. If upgrading, remove old `actions`, `palette`, `mark`, `search`, `back` and `forward` overrides. Use `erase` to remap deletion in text fields. Set `mouse = false` to keep native terminal selection. `--keymap` selects the base preset before applying `[keys]`. It stays in force across reloads, as do `--no-mouse`, `--theme` and `--plain`.
 - Choose a trusted regular UTF-8 file up to 16 KiB. Paths containing symlinks or `..` are rejected. The default file and its immediate directory must belong to you and deny group and other write access. Keep secrets out of settings.
 

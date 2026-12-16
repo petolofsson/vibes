@@ -105,3 +105,13 @@ The owner confirmed the hybrid approach. Keep desktop OAuth and the YouTube Data
 A system update left a different yt-dlp version ahead of an existing compatible installation. Keep the two fixed [resolver paths](../authentication.md#private-audio-preview) and the exact 2026.12.06 pin. Check protected candidates in system-first order with an empty input and the isolated version command. Send a track only to the verified installation. Never switch tools after sending a track or when cancelled.
 
 Use the same selection for the explicit offline audio check and the first fresh lookup. During playback reuse a successful choice only while its protected path, device, inode and change time still match. Doctor and ordinary login checks remain passive. No package changes or additional search paths.
+
+## Phase 6.1 · Provider workspace · 2026-12-16
+
+Keep the Spotify read-only experiment independently testable in `vibes-spotify`. The standalone terminal example consumes it through a development dependency. CI checks that the player builds without Spotify and the Spotify crate builds without the player or terminal UI.
+
+The owner agreed to start with a [private tester check](../../INSTALL_SPOTIFY.md). After reviewing the results, define one [shared search operation](../provider-development.md#shared-contract-proposal) and test cases for both providers. Move YouTube Music catalog reads behind that interface incrementally. Keep playback, credentials and provider-specific permissions separate. The existing decision to defer Spotify integration into the player until after 1.0 still applies.
+
+## Phase 6.1 · Private Spotify streaming test · 2026-12-16
+
+The owner requested an audible test without the Spotify desktop app. The separate [streaming example](../../examples/spotify_stream.rs) uses a dedicated grant and the [Web Playback SDK](https://developer.spotify.com/personal/documentation/web-playback-sdk) in a browser tab. The [Spotify host](../../examples/spotify/player.rs) uses the shared signed-in Ratatui player, input handling, grouped search pages, queue and playback timeline. The [catalog adapter](../../examples/spotify/library.rs) maps Spotify tracks, playlists, albums and artists to local rows. The SDK tab receives playback commands, reports device state and timing over loopback and [starts the chosen track on its own device](https://developer.spotify.com/personal/documentation/web-api/reference/start-a-users-playback) after explicit activation. Keep the original checker read-only and the production player independent of Spotify. The owner reported a [successful tester run](../phase-6.md#spotify-terminal-player). The next step is to agree on a [shared search contract](../provider-development.md#shared-contract-proposal).

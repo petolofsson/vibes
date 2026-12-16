@@ -216,3 +216,56 @@ The owner clarified that the right sidebar takes priority during resizing. With 
 The owner selected [B · Edge tabs](../previews/minimal/index.html#B). Align the rounded frames for the main list, Info and playback. Set the tabs into the top border of Info and keep padding inside both lower frames while space permits. [Brief revision 60](../../BRIEF.md#navigation) retains the even split and the reading position. After reviewing the [three variants](../previews/minimal/index.html#variants), the owner confirmed original B. Keep padding inside the aligned frames and the song title between the controls and volume. The timeline sits directly above the controls. The [resize lab](../previews/resizing/index.html#B) reduces gaps as height falls.
 
 At the owner's request the prototypes use the ASCII pause pair from the plain playbar. The current row shows the playback state and the playbar offers the next action. Check the two-cell width in the terminal before adopting it there.
+
+## Phase 6.1 · Terminal resizing · 2026-12-15
+
+The owner approved implementation after reviewing the [resize lab](../previews/resizing/index.html#B). [Revision 61](../../BRIEF.md#navigation) adopts the four width stages and four-column return buffer. The owner confirmed the 24-row minimum for inline sidebars in both the terminal and preview, with focused Info still accessible. Below it, or in Compact and Minimal, focused Info stacks under the list and Browse opens temporarily over the list. This supersedes the earlier single-pane Info overlay and the separate provider thresholds.
+
+Keep pins independent of resize and drag events. Reserve at least 30 columns for the list. A divider drag changes only the preferred width for this session. A click on the arrow changes the pin on release. Double-clicking the plain divider restores that side’s automatic width. See the [size examples](../../vibes-resizing.md#current-player).
+
+## Phase 6.1 · Automatic vertical layout · 2026-12-15
+
+The owner clarified that width must trigger the vertical layout. [Revision 62](../../BRIEF.md#navigation) supersedes the earlier rule that a saved pin could never open the stack. On shrinking from 74 to 73 columns, move pinned Info under the list in both the terminal and the [lab](../previews/resizing/index.html#B). Keep list focus and selection. A Browse visit temporarily hides the stack. Unpinned Info still requires a visit.
+
+Return Info to the right at 78 columns with at least 24 rows. Reducing height alone still collapses both inline sidebars below 24 rows and keeps focused Info accessible.
+
+## Phase 6.1 · Browse beside the tracks · 2026-12-15
+
+The owner reported that opening Browse took over the window. [Revision 63](../../BRIEF.md#navigation) supersedes the earlier overlay rule in the player and [resize lab](../previews/resizing/index.html#B). Keep the track list and playbar visible while visiting Browse. Hide stacked Info during the visit and restore it on return if pinned. Keep both pin settings unchanged.
+
+At 40–48 columns, allow an exception to the 30-column list minimum. Give Browse 16 columns and the list 21–29. Omit track durations in this range to leave room for titles. Restore the preferred sidebar width as space permits.
+
+## Phase 6.1 · Narrow playback · 2026-12-16
+
+The owner approved lowering the minimum from 40×10 to 20×10 after a tall, narrow terminal showed only the resize prompt. [Revision 64](../../BRIEF.md#navigation) keeps the existing layout from 40 columns and adds two width ranges within Minimal. [Try 39×41 in the resize lab](../previews/resizing/index.html#narrow).
+
+- At 30–39 columns, shorten the Info tabs and keep the elapsed time, timeline, transport and song title. Browse still uses 16 columns on a visit, leaving at least 11 for tracks.
+- At 20–29 columns, hide both panes and use the main list for navigation. Keep track titles, elapsed time, transport and volume visible. Restore the previous pane focus at 30 columns without changing pins. Keep pane filters and comment drafts pending until the pane is available again.
+- Below 20 columns or 10 rows, preserve selection and show the minimum size. The four-column buffer applies only when returning to Compact, Reduced or Full.
+
+## Phase 6.1 · Grouped search · 2026-12-16
+
+The owner selected [A, grouped tabs](../previews/search/index.html#A), with category counts from [B](../previews/search/index.html#B) where they fit. This keeps the list width available for titles and follows the Info tab layout. [Revision 65](../../BRIEF.md#navigation) applies to signed-in YouTube Music search.
+
+All leads with the first supported match and omits that duplicate from the short groups. Each category contains its full set of loaded matches. Counts describe the current filtered response. Keep category selection local and remember each cursor. Left and Right cycle through populated categories and All. A and D retain pane navigation. On short screens place headings beside results to keep the rows selectable. When the tab names no longer fit, show the current category between arrows.
+
+### Phase 6.1 · Queue shortcuts · 2026-12-16
+
+The owner swapped the two [queue shortcuts](../keybindings.md#queue-editing) in Left and Vim. Ctrl+Q now plays the selection after the current song and Ctrl+N adds it to the end. Keep the existing action IDs, confirmation steps and Help order.
+
+### Phase 6.1 · Fewer popups · 2026-12-16
+
+The owner approved the [popup proposal](../previews/dialogs/research.html). [Revision 67](../../BRIEF.md#navigation) supersedes the earlier queue and multi-song confirmation steps. The [UI design principles](../design-principles.md) explain when to act directly, edit in place, offer a choice or ask for confirmation.
+
+- Ctrl+Q and Ctrl+N apply immediately. A result in the footer offers Undo while the edit is reversible. Ctrl+A still needs a destination. Enter or a click accepts that playlist for the whole selection. Reject a stale selection.
+- Keep marks across filters. Show how many marks fall outside the filter and include them by default. The new Alt+M binding switches to matching marks only. Keep excluded marks after that edit.
+- Filter the focused pane inline. Enter applies the main filter or jumps to the matching side pane entry. Esc discards the draft. Keep private notes and public comments in context. Publishing requires a separate Submit action.
+- Put the intended action first for open choices. Esc cancels. Retain explicit decisions for quitting, permission and revocation. Keep local lyric import available through an optional binding and local playback through `--lyrics`.
+
+### Phase 6.1 · Playing song and list selection · 2026-12-16
+
+The owner approved two ways into the same [playlist picker](../navigation.md#add-to-a-playlist). [Revision 68](../../BRIEF.md#navigation) keeps the shortest path available while the listener browses another album.
+
+- Ctrl+A or the playbar **[+]** starts with the playing or paused song. When idle, Ctrl+A uses the main list selection. Alt+A and the list button always use the highlighted or marked songs, including the chosen filter scope.
+- Capture both sources before loading destinations. Show the song and artist or the selection count. If playback advances, keep the original song and change its label to **Was playing**. Saving that song leaves marks intact.
+- Offer Tab and a clickable switch when the sources differ. Keep the destination and filter. Enter or a click adds to the chosen session playlist. Esc cancels and preserves the focused pane. No account writes.

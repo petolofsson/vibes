@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>When should vibes interrupt?</title>
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="research.css">
+  <script defer src="flows.js"></script>
+  <script defer src="research.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>vibes</a>
+      <nav aria-label="Research sections"><a href="#evidence">Research</a><a href="#map">26 flows</a><a href="#build">Implementation</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="title"><h1>When should vibes interrupt?</h1><span class="count">Design research · 16 Dec 2026</span></div>
+    <p class="lead">Play next and Add to queue take effect immediately. Save popups for a missing destination, a permission decision or an action that ends the session.</p>
+    <section class="study" id="try">
+      <h2>Try a queue edit, then a playlist edit</h2>
+      <p>Click <strong>Play next</strong>, then try <kbd>u</kbd> to undo. Click <strong>Add to playlist</strong> and press <kbd>Enter</kbd> to add or <kbd>Esc</kbd> to cancel. Use the buttons for shortcuts your browser reserves.</p>
+      <div class="selection">
+        <span>3 marked · 1 outside “night” (Signal Lights)</span>
+        <button id="scope" title="Switch between all marked songs and matching songs only">All 3 marked ⇄</button>
+      </div>
+      <div class="filters" id="cases" aria-label="Sample commands"></div>
+      <div class="demo">
+        <div><span class="label" id="route"></span><p id="reason"></p></div>
+        <div id="example" role="group" aria-label="Simulated player" aria-live="polite"></div>
+      </div>
+      <a href="index.html#compare/03/05.2">Compare the current player dialogs →</a>
+    </section>
+    <section id="evidence">
+      <h2>What the evidence supports</h2>
+      <p><strong>Use interruption sparingly.</strong> The <a href="https://developer.apple.com/design/human-interface-guidelines/alerts/">Apple HIG</a> discourages alerts for routine actions that can be undone. <a href="https://developer.gnome.org/hig/patterns/feedback/dialogs.html">GNOME</a> favors inline editing where possible and recommends confirmation or an undo option for destructive actions. A <a href="https://developer.gnome.org/hig/patterns/feedback/toasts.html">temporary message</a> fits a single event. A connection problem needs a status that lasts until it clears.</p>
+      <p><strong>Keep the controls predictable.</strong> In a 27-person lab study, participants completed tasks faster with a static split menu than with one that rearranged items based on use. This was a menu study, so the implication for vibes is a design hypothesis. Adapt the contents and available space while keeping the actions in a learned order. <a href="https://www.cs.ubc.ca/labs/edapt/papers/findlater2004.pdf">Findlater &amp; McGrenere, CHI 2004</a>.</p>
+      <p><strong>Give consequential decisions a distinct appearance.</strong> An online experiment found that repeated exposure to ordinary notices reduced attention and adherence to a later security warning. Visual similarity mattered. For vibes, give revocation and public posting a clear consequence and destination in words, even in monochrome. Avoid styling a routine “Queued” message like an account warning. <a href="https://www.usenix.org/conference/soups2019/presentation/vance">Vance et al., SOUPS 2019</a>.</p>
+      <h3>Standards and conventions</h3>
+      <p><a href="https://www.iso.org/standard/75258.html">ISO 9241-110:2020</a> provides general interaction principles across technologies. The public overview gives no terminal-specific button order or sizing rules. <a href="https://www.w3.org/TR/wcag2ict-22/#status-messages">W3C’s non-web guidance</a> explains why status updates should be available to assistive technology without taking focus. A terminal footer alone gives no assurance that a screen reader announces it.</p>
+      <p>The <a href="https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/">WAI-ARIA modal pattern</a> is web guidance. Borrow the keyboard behavior for vibes. Focus moves inside a modal, background controls become inactive, Esc cancels and focus returns to the opener or a logical successor. Start on a safe choice when reversal is difficult. Keep the focused action visible when resizing, drawing on <a href="https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum">WCAG 2.2 focus guidance</a>.</p>
+      <p>Platform defaults differ. Apple advises against making Cancel the default, while <a href="https://www.carbondesignsystem.com/building-blocks/core/components/modal/accessibility">IBM Carbon</a> focuses Cancel for destructive dialogs. In vibes, focus the requested action first and show Esc Cancel in the footer. For an explicit command like Revoke, name the account and the consequence before Enter confirms. In a public comment editor, Enter keeps its text entry role until the listener chooses a submit button.</p>
+      <h3>Patterns worth borrowing</h3>
+      <div class="patterns">
+        <div><h4>Filter the focused view</h4><p><a href="https://github.com/aome510/spotify-player">spotify-player</a> uses / on the current page. A <a href="https://github.com/aome510/spotify-player/issues/1000">user report</a> illustrates the risk of retaining keyboard focus in the search box. <a href="https://rmpc.mierak.dev/configuration/keybinds/">rmpc</a> has commands for stepping through matches. In vibes, let Enter end text entry so shortcuts work again.</p></div>
+        <div><h4>Keep related steps together</h4><p><a href="https://code.visualstudio.com/api/ux-guidelines/quick-picks">VS Code Quick Picks</a> group short sequences in one picker. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/dialogs-and-flyouts/dialogs">Windows ContentDialog</a> permits one dialog per window. In vibes, put the marked songs and the playlist choices together. Enter on a playlist completes the edit in one step.</p></div>
+        <div><h4>Adapt to available space</h4><p><a href="https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1-latest/class.Dialog.html">GNOME’s AdwDialog</a> can switch between a floating window and a bottom sheet. In vibes, measure the content in cells and switch between a centered box and a full-width review while preserving state.</p></div>
+        <div><h4>Return a decision to the caller</h4><p><a href="https://textual.textualize.io/guide/screens/">Textual</a> isolates modal input and supports typed results. <a href="https://ratatui.rs/recipes/render/overwrite-regions/">Ratatui</a> shows how to clear a region before painting. The app still owns keyboard routing, stale requests and cancellation.</p></div>
+      </div>
+    </section>
+    <section id="map">
+      <h2>Which of the 26 flows need a popup?</h2>
+      <p><strong>Keep three kinds.</strong> Pick a destination when adding to a playlist. Ask before granting access to the catalog or signed-in Browse. Confirm ending a session through Quit or Revoke, with the consequences clearly stated. Reuse the same Quit prompt during sign-in.</p>
+      <p><strong>Keep everything else in context.</strong> Show the selected count in the list before a queue edit. Show the outcome and Undo in the footer afterward. Put search, filters, theme previews and writing in the active view. Give Help, details and the full sign-in agreement room on their own screens.</p>
+      <p>These are proposed destinations for the <a href="index.html">current gallery</a>. A single flow can use several controls. The grouping below shows where each starts. Choose a row to inspect the existing behavior.</p>
+      <div id="groups" class="filters" aria-label="Filter by proposed treatment"></div>
+      <div id="flows"></div>
+      <p><a href="simplify.html">Try the six-pane filter prototype →</a></p>
+    </section>
+    <section id="build">
+      <h2>How to build it in vibes</h2>
+      <p>The current player already shares a preview across queue and playlist edits. The two filters share a shortcut and renderer. The separate account prompt loop handles sign-in and service decisions. Reuse those boundaries and extract shared presentation where it helps.</p>
+      <ol>
+        <li><strong>Decide at the action boundary.</strong> Use the focused pane, operation, selected entry IDs, number of marked songs outside the filter, destination, permission state and whether the edit supports undo. Decide whether to act, edit inline, pick a destination, or ask for a decision. A resize can change the layout only. Consent, publishing and revocation always require their own explicit actions.</li>
+        <li><strong>Give one component control of input.</strong> Send keys, mouse clicks and paste to the active editor or dialog first. Generate hints from the active keymap. Capture focus, cursor, scroll, filter and draft. If Quit interrupts a draft, suspend it, then restore it on Esc. Keep background playback and eligible progress updates alive.</li>
+        <li><strong>Keep task state separate from drawing.</strong> Carry a typed result such as Cancel, ChoosePlaylist(id), AddVisible or AddAll. Derive a common title, context, content, choices and key hints for each frame. Share geometry between drawing and mouse targets. Retain the selected action by identity across reflow. Reserve room for the action and cancel hint before optional details.</li>
+        <li><strong>Check again before acting.</strong> Reuse the queue revision, current entry and selection checks in <code>App::confirm</code>. If a target changes, stop and show a reason. Keep duplicate queue entries distinct. Public posts require the verified channel and original target. Send once, block repeat input and never auto-retry an uncertain post.</li>
+        <li><strong>Deliver feedback in place.</strong> Replace progress for the same operation instead of stacking messages. Drop stale results. Keep errors beside the affected item with a recovery action. Derive Undo availability from the same checks as <code>Player::undo</code>. A new edit can replace the checkpoint, and a newly inserted track starting playback can make the old queue unsafe to restore.</li>
+      </ol>
+      <h3>First implementation and checks</h3>
+      <p>Start with the filter. Reuse the local matching logic, keep a draft separate from applied state, and render matching rows in the pane. Recompute on edits or changed data. Preserve selection by stable ID. A hidden pane below 30 columns keeps its draft suspended. Ctrl+Space keeps its separate provider search path.</p>
+      <p>Queue commands use the selection shown in the list, with no confirmation. For commands that open a choice, test one rule for every button and shortcut. Focus the requested action or the first available destination. Enter accepts once, a click on the same row does the same work, and Esc cancels. Put the selection summary in the picker. If no destination matches, keep Enter inactive. Leave the account loop separate until focus, resize and cancellation work consistently.</p>
+      <ul>
+        <li>Compare 120×35, 80×24, 39×16 and 20×10. If the essential consequence and action cannot fit, keep the draft, allow cancellation and block commitment. Preserve the below-minimum quit path.</li>
+        <li>Test both keymaps, custom bindings, mouse, paste, repeated Enter, zero matches, duplicate songs, marks outside the filter and a track change during review. Verify focus restoration after Esc and no click-through.</li>
+        <li>Check monochrome output, screen-reader behavior in a real terminal and long text. Test a slow request, an expired Undo and an uncertain post using fixtures. Measure idle redraws and input latency.</li>
+      </ul>
+      <p class="sub">Research and design proposal only. The examples use sample data. The studies above did not evaluate vibes. The proposed behavior still needs a terminal trial.</p>
+    </section>
+  </main>
+  <footer class="wrap">vibes · Phase 6.1 · Local research note · External references open on demand</footer>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>vibes · Search studies</title>
+<link rel="stylesheet" href="search.css">
+<script defer src="catalog.js"></script>
+<script defer src="search.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>vibes <h1>Search studies</h1></div>
+  <nav aria-label="View"><a href="#compare">Compare</a><a href="#A">A · Tabs</a><a href="#B">B · Rail</a><a href="#C">C · List</a></nav>
+</header>
+<div class="tools">
+  <form role="search">
+    <input type="search" aria-label="Search the sample catalog" value="Oasis" required maxlength="100">
+    <button>Search ↵</button>
+  </form>
+  <div class="examples" aria-label="Sample searches"><button>Oasis</button><button>Wonderwall</button><button>Radiohead</button><button>Daft Punk</button></div>
+  <label hidden>Width <select aria-label="Terminal width"><option value="39">39 cols</option><option value="64" selected>64 cols</option><option value="96">96 cols</option></select></label>
+  <button id="reset">↺ Reset</button>
+</div>
+<main></main>
+<footer><span>Offline sample catalog · Silent playback</span><span>Click a result to open it. Use Esc to return.</span></footer>
+</body>
+</html>

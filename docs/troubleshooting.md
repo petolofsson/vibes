@@ -20,14 +20,39 @@ Look for the UTC time of the exit. A Rust panic has `code=panic`, a source locat
 
 ### Reading signed-in player errors
 
-| Component and code | What it tells you |
-|---|---|
-| `youtube terminal_error` at ERROR level | The command reports exit status 1. Several failures share this code, including terminal setup, input, drawing and joining the playback task. Check for a separate `runtime panic` record. The code alone cannot identify the failing operation. |
-| `stream resolution_failed` | The player could not obtain a usable audio link. Resolver selection, lookup and link validation share this code. It does not establish a version mismatch. |
-| `stream retry` | The player is trying to recover audio. This warning alone gives no final outcome. |
-| `stream refresh_failed` | Audio recovery ran out of attempts for a stream that needed a new connection or link. The saved sign-in has separate error codes. |
+Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. The player never follows the redirect.
 
-Stream errors can interrupt a track while the player stays open. The log has no session identifiers. Timing alone cannot tie a stream error to an exit.
+| Component | Meaning |
+|---|---|
+| `stream_resume` (warning) | The player is requesting the remaining bytes from the same source. |
+| `stream_refresh` (warning) | The player is preparing a fresh link and decoder for this track. |
+| `stream` (error) | This playback attempt stopped. Try the track again or skip it. The player may still be open. |
+| `youtube` or `terminal` (error) | For the terminal codes below, the signed-in or local player is exiting with status 1. |
+
+**Playback codes**
+
+| Code | What to check |
+|---|---|
+| `connect_timeout`, `connect_failed`, `host_unavailable`, `network_changed` | Connection setup, host lookup or a change in the available network addresses. Check connectivity. |
+| `read_timeout`, `connection_lost`, `early_eof` | Data stopped arriving during a transfer. Look for a resume or refresh attempt. |
+| `link_expired` | The server denied the request or reported the link gone, and the link's expiry time had passed according to the local clock. Check the system clock. |
+| `link_denied`, `link_gone`, `link_moved` | A 403, 410 or redirect. These codes alone cannot establish expiry. They concern the audio link, separate from the saved sign-in. |
+| `server_unavailable`, `rate_limited` | The server reported a temporary failure or a rate limit. Try again later. |
+| `range_ignored`, `source_changed`, `invalid_range` | The response could not safely continue the previous audio bytes. |
+| `resolver_unavailable`, `resolver_version`, `resolver_timeout`, `resolver_lookup`, `invalid_link` | Check the audio helper installation, version, lookup and link validation. A lookup failure alone cannot identify the upstream cause. |
+| `decoder_start`, `decoder_init`, `decode_failed`, `decoder_closed`, `decoder_stop`, `decoder_close`, `pipe_setup` | Check the local mpv installation, audio output and decoder connection. |
+
+**Terminal and playback task codes**
+
+| Code | Operation |
+|---|---|
+| `runtime_setup`, `signal_setup`, `terminal_setup` | Starting the runtime, installing signal handlers or opening the terminal. |
+| `input_read`, `mouse_capture` | Reading an event or changing mouse reporting. A clean end of player input uses the separate warning `input_closed`. |
+| `frame_draw`, `mouse_draw`, `graphics_write`, `screen_clear` | Drawing a normal frame, drawing pointer feedback, writing graphics or clearing the screen. Note whether a resize or terminal closure preceded it. |
+| `playback_task`, `playback_command` | Waiting for the playback task or communicating with it. Local playback uses the `audio` component for these failures. |
+| `worker_panic` | A worker panicked. Look for the separate `runtime` panic entry. |
+
+Earlier builds used `terminal_error`, `resolution_failed`, `retry`, `retries_exhausted`, `refresh_failed` and `playback_failed`. Those entries cannot recover the specific cause. Warnings alone give no final outcome. The log has no session identifiers, so timing alone cannot tie a stream error to an exit.
 
 ## Linux startup errors
 
@@ -66,7 +91,7 @@ These [release checks](feasibility.md#phase-3-findings) remain open during the p
 
 ### Missing playlist additions
 
-**[+ Playlist copy]** and `Ctrl+A` change a temporary copy in vibes. To find the song before quitting, press `g p`, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
+Both `Ctrl+A` for the current song and `Alt+A` for the list selection change a temporary copy in vibes. To find the song before quitting, press `g p`, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
 
 The ↻ button refreshes the open Browse section, collection or mix. Account playlists sync separately. Clearing the cache cannot recover an addition after exit. For a permanent change, add the song in YouTube Music.
 
@@ -89,7 +114,7 @@ With **For You** enabled, manual Browse lookups use the Music session. Check the
 
 - If Radio asks for a song, select a playable row and then select **Radio** in Browse. The station opens as a list. A selection starts playback.
 - If the catalog is unavailable, check your connection and [catalog installation](authentication.md#youtube-music-catalog). The service can change, rate-limit requests or omit a shelf in your region. No general YouTube fallback runs.
-- If lyrics are missing, check the [catalog environment](authentication.md#youtube-music-catalog), reopen Lyrics or load a local file. Availability varies by song.
+- If lyrics are missing, check the [catalog environment](authentication.md#youtube-music-catalog), reopen Lyrics or enable [local lyric import](keybindings.md) with the `local_lyrics` binding. Availability varies by song.
 - Private notes mean you used `--read-only`. Sign in again without that flag and review [public comments](authentication.md#public-comments). If a thread is unavailable, try another song. To refresh, switch tabs and return. After an uncertain post, check YouTube before trying again.
 
 ## Desktop controls

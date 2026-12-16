@@ -31,6 +31,8 @@ A preserved file differs from the bundled preset or could not be verified. Move 
 
 For terminal-controlled colors, set `follow_terminal = true` in `[ui]`. This option is off by default. It leaves the background to the terminal and uses ANSI colors for focus, selection, playback and marked rows. Customize those four roles in `[roles]` as in the [example](../examples/config.toml). An explicit `--theme` overrides this option. `NO_COLOR=1` disables color, including theme previews. Use `--plain` for ASCII controls.
 
+The [standalone Spotify streaming test](../INSTALL_SPOTIFY_STREAM.md) starts with terminal palette following enabled. Its playback tab follows the browser’s light or dark preference. The test leaves your saved settings alone.
+
 ## Playback controls
 
 The center button shows the action a click or Space will perform. Each palette uses its green for Play and red for Pause. The symbol changes even with `NO_COLOR`. The header uses the main text color. Press `?` for [Help](previews/rose-help.png) and the [character artwork](../assets/vibes.png).

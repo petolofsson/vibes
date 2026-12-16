@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>Fewer popups · vibes</title>
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="simplify.css">
+  <script defer src="simplify.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>vibes</a>
+      <a class="label" href="index.html">← Current gallery</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="title"><h1>One filter, wherever you are</h1><span class="count">Design proposal</span></div>
+    <p class="sub">Choose a pane and type to narrow its rows. Try “night” in Tracks and Queue, then press Enter in each.</p>
+    <div class="filters" id="contexts" aria-label="Focused pane"></div>
+    <section class="mock" aria-label="Interactive filter example">
+      <div class="trackbar"><strong>vibes</strong><span>‹ Home / Night Lines</span><span>DEMO</span></div>
+      <div class="frame">
+        <h2 id="heading"></h2>
+        <div class="query">
+          <label for="query">/</label>
+          <input type="text" id="query" placeholder="Filter" autocomplete="off" spellcheck="false">
+          <button id="open" hidden></button>
+          <span id="matches"></span>
+        </div>
+        <div id="rows"></div>
+      </div>
+      <div id="hints"></div>
+    </section>
+    <p id="feedback" aria-live="polite"></p>
+    <a class="comparelink" href="index.html#compare/11/12">Compare the two current filters →</a>
+    <div class="group"><h2>Which popups can go?</h2></div>
+    <p class="sub">The gallery counts 26 flows. Several already share a dialog. Here’s where we can remove interruptions.</p>
+    <div class="plan">
+      <a href="index.html#compare/01/02"><strong>Queue one song</strong><span>Play next or append immediately. Show the result and offer Undo while the edit is reversible.</span><b>01–02 ↗</b></a>
+      <a href="index.html#compare/03/05.2"><strong>Multiple songs</strong><span>Show the marked count and any songs outside the filter in the list. Choose all marks or matching songs before queuing. Skip confirmation.</span><b>03 · 05 ↗</b></a>
+      <a href="index.html#compare/04/06"><strong>Choose a playlist</strong><span>Show the song count in the picker. Enter on a playlist adds the selection in one step.</span><b>04 · 06 ↗</b></a>
+      <a href="index.html#compare/13/21.1"><strong>Local lyrics</strong><span>Remove the file prompt from Lyrics and catalog consent. Keep timed lyrics, seeking and the optional <code>vibes play --lyrics</code> flag.</span><b>13 · 21 ↗</b></a>
+      <a href="index.html#compare/14/15.3"><strong>Notes and comments</strong><span>Write inline in Comments. Label the action Save privately, Post publicly or Reply publicly. Require explicit selection to publish.</span><b>14–16 ↗</b></a>
+      <a href="index.html#compare/07/23"><strong>Quit</strong><span>Use the same confirmation in the player and during sign-in. Esc restores the interrupted screen.</span><b>07 · 23 ↗</b></a>
+      <a href="index.html#compare/18/26"><strong>Loading and retry</strong><span>Keep status and retry in the affected view. Only interrupt when a choice is required.</span><b>18 · 26 ↗</b></a>
+      <a href="index.html#compare/21/22"><strong>Permissions and revocation</strong><span>Share the layout. Keep each permission explicit and name the account before Enter confirms revocation.</span><b>21–22 ↗</b></a>
+    </div>
+    <p class="sub">Ctrl+Space stays separate for YouTube Music search. The / filter only reads loaded rows.</p>
+  </main>
+  <footer class="wrap">vibes · Offline design study · Sample data</footer>
+</body>
+</html>

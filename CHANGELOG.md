@@ -2,9 +2,34 @@
 
 ## Unreleased
 
+### 2026-12-16 · Private Spotify terminal player
+
+- The [Spotify streaming test](INSTALL_SPOTIFY_STREAM.md) now opens the shared vibes player after sign-in. Search by category, open albums and playlists, and control playback and the queue from the terminal. The test follows the terminal palette by default.
+- A browser tab runs the Spotify Web Playback SDK. The ten-minute test keeps playlist edits in memory. The read-only checker remains available separately.
+
 ### 2026-12-16 · Provider development
 
 Extracted read-only Spotify checks into a workspace crate. Added owner review guidance, pull request checks and separate private Linux previews for the player and Spotify tester.
+
+### 2026-12-16 · Add the playing song
+
+- Press Ctrl+A to add the playing or paused song to a session playlist. Alt+A adds the highlighted or marked songs. Tab switches sources in the same picker. Enter accepts and Esc cancels. A track change leaves the original song ready to add.
+
+### 2026-12-16 · Player diagnostics
+
+- The [private log](docs/troubleshooting.md#reading-signed-in-player-errors) identifies the failed terminal operation and distinguishes audio resume attempts, link refreshes and final playback failures. Fixed codes keep links, account details and raw error text out of the log.
+
+### 2026-12-16 · Fewer popups
+
+- Queue edits take effect immediately. Press `u` or click Undo while the edit can still be reversed.
+- Choose a playlist with one Enter, including for marked songs. Use `Alt+M` to limit an edit to marks that match the filter.
+- Filter the focused pane and write private notes in place. Esc cancels. Publishing a public comment still requires Submit.
+- Local lyric import is available through an optional `local_lyrics` binding. The `--lyrics` option for local playback is unchanged.
+- See the [UI design principles](docs/design-principles.md) for examples and review checks.
+
+### 2026-12-16 · Queue shortcuts
+
+- In Left and Vim, Ctrl+Q now plays the selection after the current song and Ctrl+N adds it to the end of the queue.
 
 ### 2026-12-14 · Private playback
 
@@ -39,7 +64,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 - Replace Classic with the default Left layout. Vim remains available. Older `classic` settings and flags select Left and retain explicit shortcut overrides.
 - Group **Focus Queue or return**, **Add to end of queue** and **Play after current song** together in Help. Clarify history, selection, playback, playlist copies and comments.
-- Use Ctrl+A for a playlist copy and Ctrl+Q for the end of the queue in every preset. This replaces Shift+A in Vim and retires the classic Ctrl+Q quit alias. Ctrl+C still asks to quit.
+- Use Ctrl+A for a playlist copy in every preset. This replaces Shift+A in Vim and retires the classic Ctrl+Q quit alias. Ctrl+C still asks to quit.
 - Honor remaps in text fields, pending key sequences, sign-in prompts and compact hints. Keep printable text available while editing.
 
 ### 2026-12-13 · Playlist copies

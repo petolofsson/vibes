@@ -5,7 +5,7 @@ Use the [current keybindings](keybindings.md) or press `?` for the active shortc
 ## Return to the same song
 
 1. Run `vibes --no-config --demo --plain`. Press `g l`, type `/night` and press Enter. Open Night Lines with Enter.
-2. Type `5s` to reach Signal Lights. Use Shift+V, `s`, Shift+V to include Twin Rivers. Ctrl+Q previews both tracks in order. Move from Cancel to Confirm with `s` and press Enter.
+2. Type `5s` to reach Signal Lights. Use Shift+V, `s`, Shift+V to include Twin Rivers. Ctrl+N appends both tracks immediately in order. Check that the footer offers Undo.
 3. Press `z` to check the five queue entries, then Esc. Shift+L opens Lyrics. Esc returns focus to the list.
 4. Esc restores the filtered selection. Enter reopens the album at its first row. Press Esc again and check that the queue still has five tracks. Repeat at 80×24 and 120×35. See the [acceptance test](acceptance.md#canonical-keyboard-test), [offline fixtures](../tests/offline.rs) and [input tests](../tests/input.rs).
 
@@ -17,16 +17,20 @@ From the main list, press `a` or use the left edge arrow to reach Browse. Expand
 
 Click the **Search** field above Browse or select it with Enter to type directly in the sidebar. Ctrl+Space and **Search** in the header always open the popup. Enter submits your query. Esc cancels and restores your position. Long queries scroll within the field.
 
+[All](previews/search/index.html#A) shows the first supported match once, followed by up to three more songs and two entries per collection type. Select a section heading or tab to see all loaded results of that type. Left and Right cycle through the available tabs. Short windows put the section label beside the first item. The narrowest view shows the current category between arrows.
+
+Counts include the top match and reflect the current local filter. YouTube Music can return fewer songs in a mixed response than in a song search. Press `/` to filter all loaded results, including those outside the overview. Enter opens an album, artist or playlist without changing playback. Esc returns to your selection, then to All. Search playlists stay separate from your owned playlists.
+
 Enter on a song opens YouTube Music in the browser by default. Esc closes the external player view and leaves the browser running. The opt-in Linux audio preview plays in the main view. Press `d` from the main list to focus Info. Shift+C moves focus between Info and the list. Choose Lyrics, Comments, Related or Queue. Press `z` to reach Queue during in-app playback.
 
 ## State and layout
 
 - Keep up to 64 parent views per session. Esc dismisses the active layer or clears a selection before returning to the parent. At the root, Esc leaves the list unchanged. The header chevron appears only when a parent exists. Focus moves one pane at a time between Browse, the main list and Info. Pressing `a` again in Browse or `d` again in Info keeps focus and selection in place. The opposite key returns to the main list. Opening an overlay records its owner, including the owner's selected row. Closing restores it or the nearest visible primary list.
 - Key a result by provider, account, entity type and stable occurrence ID. A queue occurrence has a separate ID. Preserve an anchor and a bounded visible page for immediate return. If evicted, reacquire the page and align by ID before painting the cursor. If a row disappeared, choose the next surviving neighbor, then previous, and explain the move. Never silently activate a replacement row.
-- Filter the available songs while a signed-in playlist grows. Keep the filter when later batches arrive. In the demo search, a local filter applies to loaded pages. Show loaded count and More when additional pages exist. Sort within loaded results using a stable tie breaker. Restore the unfiltered cursor on clear. Freeze the displayed ordering during a multiselect preview. Changed generation, scope, availability or order invalidates that preview.
-- Marks survive sorting and filtering. Range operates on visible rows. Show visible and hidden counts and offer Include all or Visible only before confirmation. In an unfiltered queue use canonical order for moves. If filtered or sorted, offer Show playback order before moving. Never move an invisible neighbor silently.
+- Filter the available songs while a signed-in playlist grows. Keep the filter when later batches arrive. In the demo search, a local filter applies to loaded pages. Show loaded count and More when additional pages exist. Sort within loaded results using a stable tie breaker. Restore the unfiltered cursor on clear. Check the original selection again before accepting a playlist destination. Reject changed or unavailable tracks.
+- Marks survive sorting and filtering. Range operates on visible rows. Count marks outside the filter. Include all by default. Press `Alt+M` to limit the edit to matching marks. In an unfiltered queue use canonical order for moves. If filtered or sorted, offer Show playback order before moving. Never move an invisible neighbor silently.
 - Moving into a collapsed sidebar opens it until focus leaves. Click the inward arrow on the frame or divider to pin it. Click the reversed arrow to unpin and hide that side. The two pins are independent. Changing tabs, moving focus and resizing leave them intact.
-- In the signed-in player Browse fits beside the list at 80×24 and Info at 100×24. Demo and local playback use 120×35 and 100×28 respectively. Below each threshold, the focused sidebar replaces the list temporarily. A saved pin takes effect again when the pane fits. Measure before the one-cell margin.
+- [Resizing](../vibes-resizing.md#current-player) follows the same rules across providers. At 80×24 Info has priority over Browse. At 73 columns pinned Info moves below the list without taking focus. It returns to the right at 78 columns with at least 24 rows. Below 24 rows both inline sidebars collapse. Browse opens to the left of the tracks and temporarily hides stacked Info. From the list, press D to focus Info below the tracks. At 30–39 columns, Cmts opens Comments. Below 30 columns, navigation moves to the track list. The previous pane regains focus at 30 columns. Widen to 30 columns to submit a comment or apply a pane filter.
 - At 60×15 omit art, secondary columns and nonessential hints. Tiny screens prioritize the current action and keyboard exits. Use Esc to cancel an edit and Ctrl+C to request exit. Never confirm obscured changes. No zero-width indexing. Redraw only on visible changes.
 
 | State | Visible text example | Action |
@@ -43,6 +47,9 @@ A context pane can be open while the list holds focus. Help lists the active sho
 
 ### Add to a playlist
 
-Choose **[+ Playlist copy]** when signed in or **[+ Playlist]** in the demo or local player. The keyboard shortcut is `Ctrl+A`. Pick a destination and press Enter to add a single song or Esc to cancel. Review a marked set before confirming. The queue stays intact.
+- **Ctrl+A** or **[+]** beside the playbar title opens the picker for the playing or paused song. You can keep browsing another album. Your marks stay intact. If playback advances, **Was playing** identifies the original song. With no current song, Ctrl+A uses the main list selection.
+- **Alt+A** or the main list’s **[+ Playlist]** button uses the highlighted song or your marks, including the scope you chose with Alt+M. When signed in, the button reads **[+ Playlist copy]**.
+
+Press **Tab** or click the source label on the right to switch when the two choices differ. The highlighted destination and any `/` filter stay in place. Press **Enter** or click a playlist to add the displayed songs. Esc cancels. The queue stays intact.
 
 Signed-in additions only affect the copy open in vibes. Press `g p`, open the destination and press End to see new songs in the default order. Duplicate songs are skipped. Quitting discards additions. Your YouTube Music playlists stay unchanged.
