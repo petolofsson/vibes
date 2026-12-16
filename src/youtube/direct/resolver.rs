@@ -186,9 +186,10 @@ echo '{version}'
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("helper");
         helper(&path, VERSION);
-        let script = fs::read_to_string(&path)
-            .unwrap()
-            .replace("echo probe", "mv \"$0\" \"$0.old\" && echo probe");
+        let script = fs::read_to_string(&path).unwrap().replace(
+            "echo probe",
+            "/bin/mv \"$0\" \"$0.old\" || exit 1\necho probe",
+        );
         fs::write(&path, script).unwrap();
         let (_hold, mut cancel) = oneshot::channel();
         assert_eq!(

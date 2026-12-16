@@ -560,6 +560,8 @@ mod tests {
         replies: VecDeque<Reply>,
         owner_error: Option<Error>,
         refreshes: std::cell::RefCell<VecDeque<Reply>>,
+        refresh_started: std::rc::Rc<tokio::sync::Notify>,
+        songs_ready: std::rc::Rc<tokio::sync::Notify>,
         stall: bool,
         preload_delay: Duration,
         preloads: usize,
@@ -590,8 +592,16 @@ mod tests {
                 .pop_front()
                 .expect("unexpected refresh");
             assert!(source == expected);
+            let songs_ready = self.songs_ready.clone();
+            if source == Source::Playlists {
+                self.refresh_started.notify_one();
+            }
             async move {
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                // Let the test open the cached list before delivering the refresh.
+                tokio::task::yield_now().await;
+                if matches!(source, Source::Entries(_)) {
+                    songs_ready.notify_one();
+                }
                 Read { source, page: None }.parse(result?).map(Some)
             }
         }
@@ -739,6 +749,10 @@ mod tests {
                     !matches!(event, Ok(Event::Key(key)) if key.code == KeyCode::Null),
                 )
             });
+        prompt_with_events(config, Box::pin(events))
+    }
+
+    fn prompt_with_events<E>(config: &Config, events: E) -> Prompt<'_, TestBackend, E> {
         Prompt {
             cache_path: None,
             cache_failed: false,
@@ -749,7 +763,7 @@ mod tests {
             settings: None,
             guard: None,
             screen: Terminal::new(TestBackend::new(80, 24)).unwrap(),
-            events: Box::pin(events),
+            events,
             mono: false,
             authorized_audio: false,
             music_home: None,
@@ -1948,10 +1962,24 @@ mod tests {
             data[field] = (cache::now() - 600).into();
         }
         std::fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
-        let mut ui = timed_prompt(&config, [(1, Enter), (200, KeyCode::Null)]);
+        let mut account = Fake::default();
+        // Synchronize with the fake requests. Startup may still consume keys
+        // while the cache is opening on a worker thread.
+        let started = account.refresh_started.clone();
+        let ready = account.songs_ready.clone();
+        let (started, ready) = (&started, &ready);
+        let events = stream::unfold(true, |first| async move {
+            if first {
+                started.notified().await;
+                Some((Ok(Event::Key(KeyEvent::from(Enter))), false))
+            } else {
+                ready.notified().await;
+                None
+            }
+        });
+        let mut ui = prompt_with_events(&config, Box::pin(events));
         ui.cache_path = Some(path.clone());
         ui.cache_client = Some("test-client".into());
-        let mut account = Fake::default();
         let source = Source::Entries(
             Read::default().parse(LISTS).unwrap().rows[0]
                 .playlist
@@ -1962,7 +1990,8 @@ mod tests {
             Reply(Source::Playlists, None, Ok(br#"{"items":[{"id":"PRIVATE-ID","snippet":{"title":"First Light"},"contentDetails":{"itemCount":2}}]}"#)),
             Reply(source, None, Ok(br#"{"items":[{"id":"E","snippet":{"title":"Saved song"}},{"id":"F","snippet":{"title":"New song"}}]}"#)),
         ]);
-        assert_eq!(ui.browse(&mut account).await, Ok(Exit::Close));
+        let exit = tokio::time::timeout(Duration::from_secs(3), ui.browse(&mut account)).await;
+        assert_eq!(exit.unwrap(), Ok(Exit::Close));
         assert!(account.refreshes.get_mut().is_empty());
         assert_eq!(account.preloads, 0);
         let screen = rendered(ui.screen.backend());
