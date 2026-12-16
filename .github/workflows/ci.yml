@@ -58,7 +58,7 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
       - run: cargo test --locked -p vibes-spotify
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --locked --workspace -- --test-threads=1
+      - run: cargo test --locked --workspace --no-fail-fast -- --test-threads=1
       - name: Minimal and full Linux configurations
         if: runner.os == 'Linux'
         run: |
