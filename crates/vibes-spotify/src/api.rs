@@ -1,5 +1,5 @@
 //! One short grant and a closed set of reads. No pagination or metadata links.
-use super::{Result, Stop, oauth::Grant};
+use super::{Error, Result, oauth::Grant};
 use reqwest::{Client, RequestBuilder, StatusCode, header::CONTENT_TYPE};
 use serde::Deserialize;
 use std::{
@@ -11,11 +11,11 @@ use url::form_urlencoded::Serializer;
 use zeroize::Zeroizing;
 
 pub const SCOPE: &str = "playlist-read-private user-read-playback-state";
-const NETWORK: Stop = Stop::Failure("Could not reach Spotify securely. Check the connection.");
-const BAD: Stop = Stop::Failure("Unexpected Spotify response. Session closed.");
-const AUTH: Stop = Stop::Failure("Authorization failed. Check the Client ID and sign in again.");
-const LIMITED: Stop = Stop::Failure("Spotify rate limit reached. Try again later.");
-pub const EXPIRED: Stop = Stop::Failure("Session expired. Run the check again to reconnect.");
+const NETWORK: Error = Error("Could not reach Spotify securely. Check the connection.");
+const BAD: Error = Error("Unexpected Spotify response. Session closed.");
+const AUTH: Error = Error("Authorization failed. Check the Client ID and sign in again.");
+const LIMITED: Error = Error("Spotify rate limit reached. Try again later.");
+pub const EXPIRED: Error = Error("Session expired. Run the check again to reconnect.");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Check {
@@ -25,7 +25,7 @@ pub enum Check {
 }
 pub struct Session {
     token: Zeroizing<String>,
-    pub expires: Instant,
+    expires: Instant,
     api: Option<Endpoint>,
 }
 
@@ -279,6 +279,10 @@ fn append(data: &mut Vec<u8>, bytes: &[u8], limit: usize) -> Result<()> {
 }
 
 impl Session {
+    pub fn expires(&self) -> Instant {
+        self.expires
+    }
+
     pub async fn exchange(id: &str, grant: Grant) -> Result<Self> {
         let start = Instant::now();
         let Reply::Data(data) = Request::Exchange(id, &grant).send(&mut None).await? else {
@@ -300,7 +304,7 @@ impl Session {
         let mut scopes: Vec<_> = grant.scope.split_ascii_whitespace().collect();
         scopes.sort_unstable();
         if !scopes.into_iter().eq(SCOPE.split_ascii_whitespace()) {
-            return Err(Stop::Failure(
+            return Err(Error(
                 "Unexpected access granted. Remove the app in Spotify settings.",
             ));
         }

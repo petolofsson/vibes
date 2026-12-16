@@ -10,6 +10,8 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 ## Developing and verifying changes
 
+- [Provider development](provider-development.md) · [GitHub checks, reviews and private testers](github.md)
+
 - [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
 - [Architecture](architecture.md) · [Session](decisions/0001-session.md) · [Audio](decisions/0002-audio.md) · [Providers](decisions/0003-providers.md) · [Layout](decisions/0004-layout.md)
 - [Dependencies](dependencies.md) · [Licenses](licenses/) · [Platforms](platforms.md) · [Threat model](threat-model.md) · [Risks](risks.md)

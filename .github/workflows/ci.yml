@@ -1,0 +1,152 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  RUSTUP_TOOLCHAIN: '1.96.0'
+  INSTA_UPDATE: 'no'
+
+jobs:
+  policy:
+    name: Dependencies and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt
+      - run: cargo fmt --all -- --check
+      - name: Check provider isolation
+        run: |
+          cargo tree --locked -p vibes -e normal,build --prefix none --color never > "$RUNNER_TEMP/player"
+          cargo tree --locked -p vibes-spotify -e normal,build --prefix none --color never > "$RUNNER_TEMP/spotify"
+          if grep -E '^vibes-spotify ' "$RUNNER_TEMP/player" || grep -E '^(vibes|ratatui|crossterm) ' "$RUNNER_TEMP/spotify"; then
+            echo "Unexpected dependency across the Spotify experiment boundary"
+            exit 1
+          fi
+      - name: Check workflow and dependencies
+        run: bash tools/check_ci.sh
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+      - run: cargo test --locked -p vibes-spotify
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace --no-fail-fast -- --test-threads=1
+      - name: Minimal and full Linux configurations
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+          cargo test --locked --workspace --no-default-features -- --test-threads=1
+          cargo test --locked --workspace --all-features -- --test-threads=1
+      - name: Exercise the offline Spotify terminal and synthetic callback
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --example spotify
+          python3 -B tools/check_spotify.py --binary target/debug/examples/spotify
+
+  distributions:
+    name: Debian, Arch, CachyOS and Ubuntu CLI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build both Linux configurations on the oldest Ubuntu target
+        run: |
+          cargo build --locked --bin vibes --no-default-features
+          cp target/debug/vibes target/vibes-minimal
+          cargo build --locked --bin vibes --example spotify
+      - name: Check both players and the standalone tester in pinned images
+        run: |
+          for image in \
+            debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 \
+            archlinux:base@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c \
+            cachyos/cachyos:latest@sha256:ddf8bc3d69a59bafff3092e74e4ab73e760753618536a3af31e657f1d450cff4 \
+            ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f \
+            ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+          do
+            echo "::group::$image"
+            docker pull "$image"
+            bash tools/check_images.sh target/vibes-minimal target/debug/vibes "$image"
+            docker run --rm --pull=never --network=none --user=65534:65534 --cap-drop=ALL \
+              --security-opt=no-new-privileges -v "$PWD/target/debug/examples/spotify:/spotify:ro" \
+              "$image" /spotify --help
+            echo "::endgroup::"
+          done
+
+  review:
+    name: Ready for review
+    needs: [policy, test, distributions]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          test "${{ needs.policy.result }}" = success
+          test "${{ needs.test.result }}" = success
+          test "${{ needs.distributions.result }}" = success
+
+  preview:
+    name: Private Linux previews
+    needs: review
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: |
+          cargo build --locked --release --no-default-features
+          cargo build --locked --release --all-features
+          cargo build --locked --release --bin vibes --example spotify
+          bash tools/package_previews.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vibes-linux-x86_64-${{ github.sha }}
+          path: |
+            target/previews/player/vibes.tar.gz
+            target/previews/player/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spotify-check-linux-x86_64-${{ github.sha }}
+          path: |
+            target/previews/spotify/spotify.tar.gz
+            target/previews/spotify/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

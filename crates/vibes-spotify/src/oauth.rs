@@ -1,8 +1,8 @@
 //! Only a random one-time link goes to the terminal. Never invoke a shell or a browser.
-use super::{Stop, api::SCOPE};
-const CALLBACK: Stop = Stop::Failure("Could not start or complete local sign-in.");
-const TIMED_OUT: Stop = Stop::Failure("Sign-in timed out.");
-const DENIED: Stop = Stop::Failure("Sign-in declined or unavailable.");
+use super::{Error, api::SCOPE};
+const CALLBACK: Error = Error("Could not start or complete local sign-in.");
+const TIMED_OUT: Error = Error("Sign-in timed out.");
+const DENIED: Error = Error("Sign-in declined or unavailable.");
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
     digest::{SHA256, digest},
@@ -17,13 +17,13 @@ use tokio::{
 use url::{Url, form_urlencoded};
 use zeroize::Zeroizing;
 
-pub(super) struct Grant {
-    pub code: Zeroizing<String>,
-    pub verifier: Zeroizing<String>,
-    pub redirect: String,
+pub struct Grant {
+    pub(crate) code: Zeroizing<String>,
+    pub(crate) verifier: Zeroizing<String>,
+    pub(crate) redirect: String,
 }
 
-fn random() -> Result<String, Stop> {
+fn random() -> Result<String, Error> {
     let mut bytes = Zeroizing::new([0u8; 32]);
     SystemRandom::new()
         .fill(&mut *bytes)
@@ -35,7 +35,7 @@ fn challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest(&SHA256, verifier.as_bytes()))
 }
 
-pub(super) struct Attempt {
+pub struct Attempt {
     listener: TcpListener,
     deadline: Instant,
     host: String,
@@ -45,7 +45,7 @@ pub(super) struct Attempt {
 }
 
 impl Attempt {
-    pub async fn start() -> Result<Self, Stop> {
+    pub async fn start() -> Result<Self, Error> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|_| CALLBACK)?;
@@ -63,7 +63,7 @@ impl Attempt {
         format!("http://{}{}", self.host, self.path)
     }
 
-    fn authorization(&self, client: &str, redirect: &str) -> Result<Url, Stop> {
+    fn authorization(&self, client: &str, redirect: &str) -> Result<Url, Error> {
         let mut url = Url::parse("https://accounts.spotify.com/authorize").map_err(|_| CALLBACK)?;
         url.query_pairs_mut().extend_pairs([
             ("response_type", "code"),
@@ -78,13 +78,13 @@ impl Attempt {
         Ok(url)
     }
 
-    pub async fn receive(self, client: &str) -> Result<Grant, Stop> {
+    pub async fn receive(self, client: &str) -> Result<Grant, Error> {
         timeout_at(self.deadline, self.listen(client))
             .await
             .map_err(|_| TIMED_OUT)?
     }
 
-    async fn listen(self, client: &str) -> Result<Grant, Stop> {
+    async fn listen(self, client: &str) -> Result<Grant, Error> {
         let redirect = format!("http://{}/callback", self.host);
         let mut launched = false;
         loop {
@@ -178,7 +178,7 @@ fn parse_request(bytes: &[u8], host: &str) -> Option<Zeroizing<String>> {
     matched.then_some(Zeroizing::new(req.path?.to_owned()))
 }
 
-fn callback(path: &str, expected: &str) -> Option<Result<Zeroizing<String>, Stop>> {
+fn callback(path: &str, expected: &str) -> Option<Result<Zeroizing<String>, Error>> {
     let query = path.strip_prefix("/callback?")?;
     if query.contains('#') {
         return None;

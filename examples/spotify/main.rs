@@ -1,9 +1,7 @@
 //! Standalone capability experiment. The player has no dependency on this example.
 #![forbid(unsafe_code)]
-mod api;
 mod demo;
 mod live;
-mod oauth;
 mod terminal;
 
 use clap::Parser;
@@ -37,6 +35,11 @@ enum Stop {
     Failure(&'static str),
 }
 type Result<T> = std::result::Result<T, Stop>;
+impl From<vibes_spotify::Error> for Stop {
+    fn from(error: vibes_spotify::Error) -> Self {
+        Self::Failure(error.message())
+    }
+}
 impl From<io::Error> for Stop {
     fn from(_: io::Error) -> Self {
         Self::Terminal

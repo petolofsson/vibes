@@ -165,12 +165,12 @@ impl Ui {
     pub async fn wait<T>(
         &mut self,
         page: Page,
-        work: impl Future<Output = Result<T>>,
+        work: impl Future<Output = std::result::Result<T, vibes_spotify::Error>>,
     ) -> Result<T> {
         tokio::pin!(work);
         loop {
             tokio::select! {
-                result=&mut work=>return result,
+                result=&mut work=>return result.map_err(Stop::from),
                 key=self.action(&page)=>if key?==Cancel {return Err(Stop::Close)},
             }
         }

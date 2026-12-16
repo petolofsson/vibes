@@ -2016,6 +2016,23 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "url",
+ "vibes-spotify",
+ "zeroize",
+]
+
+[[package]]
+name = "vibes-spotify"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "httparse",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
  "zeroize",
 ]
 

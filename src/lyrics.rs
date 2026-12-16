@@ -124,8 +124,9 @@ mod tests {
     #[test]
     fn explicit_lyrics_boundaries_and_alternate() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("song.lrc");
-        let alt = dir.path().join("alt.lrc");
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("song.lrc");
+        let alt = root.join("alt.lrc");
         fs::write(&file, "[00:02.30]one\n[00:09]two").unwrap();
         fs::write(&alt, "[00:02]uno\n[00:09]dos").unwrap();
         let sheet = Sheet::read(&file, Some(&alt)).unwrap();
@@ -142,7 +143,7 @@ mod tests {
             fs::write(&file, text).unwrap();
             assert!(Sheet::read(&file, None).is_err());
         }
-        let plain = dir.path().join("song.txt");
+        let plain = root.join("song.txt");
         fs::write(&plain, "first\x1b]0;hidden\nmore\x07\nsecond").unwrap();
         let sheet = Sheet::read(&plain, None).unwrap();
         assert!(!sheet.timed());
@@ -150,7 +151,7 @@ mod tests {
             sheet.lines,
             vec![(None, "first".to_string()), (None, "second".to_string())]
         );
-        let link = dir.path().join("link.txt");
+        let link = root.join("link.txt");
         symlink(&plain, &link).unwrap();
         assert!(Sheet::read(&link, None).is_err());
         fs::write(&plain, "line\n".repeat(513)).unwrap();

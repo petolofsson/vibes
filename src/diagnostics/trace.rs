@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn trace_wraps_and_serializes_only_the_allowed_fields() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("trace");
+        let path = dir.path().canonicalize().unwrap().join("trace");
         let mut trace = Trace::new(path.clone());
         let mut app = App::music(Default::default(), true);
         app.notice = "PRIVATE title /path token https://example.invalid".into();

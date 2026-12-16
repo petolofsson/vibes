@@ -56,7 +56,8 @@ mod tests {
     #[test]
     fn only_valid_pin_state_is_replaced() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store(dir.path().join("vibes/demo.sidebars"));
+        let root = dir.path().canonicalize().unwrap();
+        let store = Store(root.join("vibes/demo.sidebars"));
         assert_eq!(store.load().unwrap(), None);
         for browse in [false, true] {
             for info in [true, false] {
@@ -71,7 +72,7 @@ mod tests {
         let pins = App::default().pins;
         fs::write(&store.0, "unknown").unwrap();
         assert!(store.save(pins).is_err());
-        let link = Store(dir.path().join("vibes/link"));
+        let link = Store(root.join("vibes/link"));
         symlink(&store.0, &link.0).unwrap();
         assert!(link.load().is_err() && link.save(pins).is_err());
         assert_eq!(fs::read_to_string(&store.0).unwrap(), "unknown");

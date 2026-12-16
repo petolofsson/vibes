@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-16 · Provider development
+
+Extracted read-only Spotify checks into a workspace crate. Added owner review guidance, pull request checks and separate private Linux previews for the player and Spotify tester.
+
 ### 2026-12-14 · Private playback
 
 - Fixed [yt-dlp selection](docs/authentication.md#private-audio-preview) when a system update hides a compatible second installation. `vibes login --authorized-audio --check` now verifies the same pinned version as playback offline.

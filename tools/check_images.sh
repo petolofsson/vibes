@@ -3,8 +3,8 @@
 # containers need network access, to install the runtime library from apt.
 set -euo pipefail
 
-if [[ $# != 2 || ! -x $1 || ! -x $2 ]]; then
-    echo "Usage: bash tools/check_images.sh PATH_TO_MINIMAL PATH_TO_STANDARD" >&2
+if [[ $# -lt 2 || ! -x $1 || ! -x $2 ]]; then
+    echo "Usage: bash tools/check_images.sh PATH_TO_MINIMAL PATH_TO_STANDARD [IMAGE ...]" >&2
     exit 2
 fi
 
@@ -22,7 +22,11 @@ smoke='
     printf "%s\n" "$report" | grep -q "\"source\":\"demo\""
 '
 
-for image in debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 archlinux:base; do
+images=(debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 archlinux:base)
+if (( $# > 2 )); then
+    images=("${@:3}")
+fi
+for image in "${images[@]}"; do
     for build in minimal standard; do
         printf '\n%s %s\n' "$image" "$build"
         binary=$1
@@ -31,7 +35,7 @@ for image in debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 archlinux:bas
         fi
         opts=(--rm --pull=never --security-opt=no-new-privileges
               -v "$(realpath "$binary"):/usr/local/bin/vibes:ro")
-        if [[ $build == minimal || $image == archlinux:base ]]; then
+        if [[ $build == minimal || $image == archlinux:* || $image == cachyos/cachyos:* ]]; then
             docker run "${opts[@]}" --network=none --user=65534:65534 --cap-drop=ALL \
                 "$image" sh -ec "$smoke"
         else
