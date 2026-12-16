@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vibes · Playback test</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}body{margin:0;background:#211717;color:#f0dfd5;font:16px/1.5 system-ui,sans-serif}
+main{width:min(100% - 32px,690px);margin:0 auto;padding:30px 0}
+header,#player{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;margin-bottom:28px}header strong{font:700 22px monospace}
+header img{display:block;width:112px}h1{font-size:clamp(23px,5vw,32px);line-height:1.15;letter-spacing:-.03em;margin:0}
+p,small{color:#cdb4a9}small{font-size:14px}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+button{font:inherit;border:1px solid #654444;border-radius:8px;padding:10px 15px}
+button{color:#211717;background:#f6998a;font-weight:650;cursor:pointer}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid #ffc277;outline-offset:3px}
+#player{background:#302020;border:1px solid #573737;border-radius:14px;padding:16px;margin:18px 0}
+#player img{width:clamp(85px,24vw,145px);border-radius:8px;height:auto}#player a{font-weight:bold;font-size:19px}
+#song{overflow-wrap:anywhere;min-width:0}
+#status{color:#ffcb86;min-height:1.5em}
+[hidden]{display:none!important}
+@media (prefers-color-scheme:light){
+  body{background:#fffaf7;color:#301c1c}
+  header a{background:#211717;padding:12px 16px;border-radius:8px}
+  p,small{color:#684f4a}
+  #player{background:white;border-color:#946d69}
+  button{background:#92332d;color:white;border-color:#92332d}
+  #status{color:#864400}
+  :focus-visible{outline-color:#91332d}
+}
+</style>
+<main>
+<header><strong>vibes</strong><a href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer"><img src="data:image/svg+xml;base64,@LOGO@" alt="Spotify"></a></header>
+<h1>Play Spotify from the terminal</h1>
+<p id="intro">Audio plays in this tab. Lower your volume before starting. Playing a song here can interrupt Spotify on your other devices.</p>
+<button id="enable" disabled>Enable audio</button>
+<section id="player" hidden><img id="cover" alt=""><div id="song"><small id="state"></small><br><a id="title" target="_blank" rel="noopener noreferrer"></a><br><small id="by"></small></div></section>
+<p id="status" role="status">Connecting to the terminal…</p>
+<p><small>Private playback test · Session ends after ten minutes. Close this tab to disconnect.</small></p>
+</main>
+<script nonce="@NONCE@">
+'use strict';
+(() => {
+history.replaceState(null,'','/');
+document.currentScript.remove();
+const el = id => document.getElementById(id);
+const status = text => { if (!ended) el('status').textContent = text; };
+let token = atob('@ACCESS@'), ended = false, sdk, device, enabled = false;
+const feedback = '@FEEDBACK@';
+let applied, last, timer, busy = false, pending, revision = 0;
+async function report(seq, state, seconds=0, duration=0) {
+  if (!valid()) return;
+  try {
+    const reply = await fetch(feedback + [seq,state,seconds,duration].join('/'), {
+      cache:'no-store', credentials:'omit', redirect:'error',
+      signal:AbortSignal.any([lifetime.signal,AbortSignal.timeout(6000)])
+    });
+    if (!reply.ok) throw Error();
+  } catch { stop('Terminal disconnected. Restart the test.'); }
+}
+const deadline = Date.now() + @TTL@;
+const lifetime = new AbortController();
+const valid = () => !ended && Date.now() < deadline;
+function stop(reason) {
+  if (ended) return;
+  ended = true; token = ''; device = null;
+  lifetime.abort();
+  if (sdk) sdk.disconnect();
+  el('status').textContent = reason;
+  for (const id of ['enable','intro','player']) el(id).hidden = true;
+  clearInterval(timer);
+}
+window.addEventListener('pagehide', () => stop('Session closed.'));
+setTimeout(() => stop('Session expired. Start a new test in the terminal.'), @TTL@);
+const link = t => 'https://open.spotify.com/track/' + t.id;
+function normalize(t) {
+  const img = t?.album?.images?.[0]?.url;
+  if (!/^[A-Za-z0-9]{22}$/.test(t?.id || '') || t.uri !== 'spotify:track:' + t.id ||
+      !/^https:\/\/i\.scdn\.co\/image\/[a-f0-9]{20,100}$/i.test(img || '') ||
+      t.is_playable === false || !Array.isArray(t.artists) || typeof t.name !== 'string') return null;
+  return {id:t.id, uri:t.uri, name:t.name, img, artist:t.artists.map(a=>a.name).join(', ')};
+}
+async function request(path, options = {}) {
+  if (!valid()) throw Error();
+  const response = await fetch('https://api.spotify.com/v1/' + path, {
+    ...options, headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    credentials:'omit',cache:'no-store',redirect:'error',
+    signal:AbortSignal.any([lifetime.signal,AbortSignal.timeout(12000)])
+  });
+  if (response.status === 401) stop('Authorization expired. Restart from the terminal.');
+  if (response.status === 429) stop('Spotify rate limit reached. Try later.');
+  if (response.status === 403) stop('Playback or catalog access denied. Check Premium and app permissions.');
+  if (response.status === 404) stop('Browser device unavailable. Restart this test.');
+  if (!response.ok) throw Error();
+  return response;
+}
+function failure() {
+  if (!applied || !valid()) return;
+  const seq = applied.seq;
+  applied = last = null;
+  clearInterval(timer);
+  el('player').hidden = true;
+  sdk.pause().catch(()=>{});
+  status('Playback failed. Select a track again in vibes.');
+  report(seq,'failed');
+}
+async function observe() {
+  if (busy || !applied || !valid()) return;
+  const seq = applied.seq, ticket = ++revision;
+  let state;
+  try { state = await sdk.getCurrentState(); } catch { state = null; }
+  if (busy || ticket !== revision || seq !== applied?.seq || !valid()) return;
+  const track = normalize(state?.track_window?.current_track);
+  const position = Math.floor(state?.position / 1000);
+  const duration = Math.ceil(state?.duration / 1000);
+  const finished = last && !last.paused && !applied.paused && last.duration-last.position <= 3 &&
+    (!state || (state.paused && (position === 0 || position >= duration-1)) || track?.id !== applied.track);
+  if (finished) {
+    applied = last = null;
+    clearInterval(timer);
+    el('player').hidden = true;
+    if (state && !state.paused) await sdk.pause().catch(()=>{});
+    return report(seq,'ended');
+  }
+  if (!track || track.id !== applied.track || state.paused !== applied.paused) {
+    if (Date.now() > applied.until) failure();
+    return;
+  }
+  if (!(duration>0 && position>=0 && position<=duration)) return;
+  last = {position, duration, paused:state.paused};
+  el('cover').src = track.img;
+  el('title').textContent = track.name; el('title').href = link(track);
+  el('by').textContent = track.artist;
+  el('state').textContent = state.paused ? 'Paused' : 'Playing in this tab';
+  el('player').hidden = false;
+  status('Use the terminal to browse and control playback. Keep this tab open.');
+  if (state.paused) clearInterval(timer);
+  await report(seq, state.paused ? 'paused' : 'playing',position,duration);
+}
+async function apply(cmd) {
+  if (!enabled || !device || !valid()) return;
+  if (busy) { pending = cmd; return; }
+  busy = true;
+  clearInterval(timer);
+  const previous = applied;
+  applied = cmd;
+  try {
+    if (!cmd.track) {
+      if (previous) await sdk.pause();
+      applied = last = null;
+      el('player').hidden = true;
+    } else {
+      const start = previous?.generation !== cmd.generation || previous.track !== cmd.track;
+      if (start || previous.volume !== cmd.volume) await sdk.setVolume(cmd.volume/100);
+      if (!valid() || !device) return;
+      if (start) {
+        last = null;
+        if (cmd.paused) {
+          if (previous) await sdk.pause();
+          applied = null;
+        } else {
+          status('Starting playback…');
+          await request('me/player/play?device_id='+encodeURIComponent(device), {
+            method:'PUT',body:JSON.stringify({uris:['spotify:track:'+cmd.track],position_ms:cmd.seconds*1000})
+          });
+        }
+      } else {
+        if (previous.seek !== cmd.seek) await sdk.seek(cmd.seconds*1000);
+        if (previous.paused !== cmd.paused) await (cmd.paused ? sdk.pause() : sdk.resume());
+      }
+      cmd.until = Date.now()+12000;
+    }
+  } catch { failure(); }
+  finally {
+    busy = false;
+    if (pending) { const next = pending; pending = null; apply(next); }
+    else if (applied && valid()) { timer = setInterval(observe,1000); observe(); }
+  }
+}
+function enable() {
+  if (!valid() || !device) return;
+  el('enable').disabled = true;
+  sdk.activateElement().then(() => {
+    if (!valid()) return;
+    enabled = true; el('intro').hidden = el('enable').hidden = true;
+    status('Return to the vibes terminal. Keep this tab open for audio.'); report(0,'ready');
+  }).catch(() => stop('Audio blocked. Allow protected playback and restart.'));
+}
+el('enable').onclick = enable;
+window.onSpotifyWebPlaybackSDKReady = async () => {
+  if (!valid()) return;
+  try {
+    sdk = new Spotify.Player({name:'vibes browser test',volume:0.25,getOAuthToken:cb=>{if(valid())cb(token);}});
+    sdk.addListener('ready',({device_id:id})=>{
+      if (!valid() || !/^[a-zA-Z0-9_-]{1,128}$/.test(id || '')) return stop('Invalid browser device.');
+      device=id; el('enable').disabled=false; status('Ready. Enable audio, then return to the terminal.');
+    });
+    sdk.addListener('not_ready',()=>stop('Browser device offline. Restart the test.'));
+    sdk.addListener('player_state_changed',observe);
+    sdk.addListener('initialization_error',()=>stop('Enable protected content in a supported desktop browser.'));
+    sdk.addListener('authentication_error',()=>stop('Authorization failed. Check app settings and sign in again.'));
+    sdk.addListener('account_error',()=>stop('A Spotify Premium account is required.'));
+    sdk.addListener('playback_error',failure);
+    sdk.addListener('autoplay_failed',()=>{el('enable').hidden=false; el('enable').disabled=false; status('Allow audio and enable it again.');});
+    if (!await sdk.connect()) stop('Spotify could not connect. Check protected playback and app access.');
+  } catch { stop('Could not initialize the Web Playback SDK.'); }
+};
+function command(key) {
+  if (key === 'ready') {
+    status('Loading Spotify player…');
+    const script = document.createElement('script');
+    script.src = 'https://sdk.scdn.co/spotify-player.js';
+    script.onerror = () => stop('Spotify SDK blocked. Check the browser and network.');
+    document.head.append(script);
+    setTimeout(()=>{if(!device)stop('Connection timed out. Check protected content and network access.');},30000);
+    return;
+  }
+  if (!enabled || !valid()) return;
+  apply(JSON.parse(key));
+}
+async function controls() {
+  try {
+    const response = await fetch('@CHANNEL@',{signal:lifetime.signal,cache:'no-store',redirect:'error',credentials:'omit'});
+    if (!response.ok) throw Error();
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    while (valid()) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      const lines = (buffer+value).split('\n'); buffer = lines.pop();
+      for (const key of lines) command(key);
+    }
+  } catch {}
+  stop('Terminal session closed. You can close this tab.');
+}
+controls();
+})();
+</script></html>

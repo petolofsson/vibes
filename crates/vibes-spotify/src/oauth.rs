@@ -23,7 +23,7 @@ pub struct Grant {
     pub(crate) redirect: String,
 }
 
-fn random() -> Result<String, Error> {
+pub(crate) fn random() -> Result<String, Error> {
     let mut bytes = Zeroizing::new([0u8; 32]);
     SystemRandom::new()
         .fill(&mut *bytes)
@@ -63,13 +63,13 @@ impl Attempt {
         format!("http://{}{}", self.host, self.path)
     }
 
-    fn authorization(&self, client: &str, redirect: &str) -> Result<Url, Error> {
+    fn authorization(&self, client: &str, redirect: &str, scope: &str) -> Result<Url, Error> {
         let mut url = Url::parse("https://accounts.spotify.com/authorize").map_err(|_| CALLBACK)?;
         url.query_pairs_mut().extend_pairs([
             ("response_type", "code"),
             ("client_id", client),
             ("redirect_uri", redirect),
-            ("scope", SCOPE),
+            ("scope", scope),
             ("state", &self.state),
             ("code_challenge", &challenge(&self.verifier)),
             ("code_challenge_method", "S256"),
@@ -79,12 +79,55 @@ impl Attempt {
     }
 
     pub async fn receive(self, client: &str) -> Result<Grant, Error> {
-        timeout_at(self.deadline, self.listen(client))
+        let (grant, mut socket) = self.callback_connection(client, SCOPE).await?;
+        reply(&mut socket, "200 OK", "<!doctype html><meta charset=utf-8><title>vibes</title><script>history.replaceState(null,'','/')</script>Return to the Spotify check in your terminal to check sign-in. You can close this tab.").await;
+        Ok(grant)
+    }
+
+    pub(crate) async fn callback_connection(
+        &self,
+        client: &str,
+        scope: &str,
+    ) -> Result<(Grant, TcpStream), Error> {
+        timeout_at(self.deadline, self.listen(client, scope))
             .await
             .map_err(|_| TIMED_OUT)?
     }
 
-    async fn listen(self, client: &str) -> Result<Grant, Error> {
+    pub(crate) async fn channel(&self, path: &str) -> Result<TcpStream, Error> {
+        loop {
+            let (mut socket, peer) = self.listener.accept().await.map_err(|_| CALLBACK)?;
+            if peer.ip().is_loopback()
+                && let Ok(Some(value)) =
+                    timeout(Duration::from_secs(2), request(&mut socket, &self.host)).await
+                && value.as_str() == path
+            {
+                return Ok(socket);
+            }
+            reply(&mut socket, "400 Bad Request", "Invalid request.").await;
+        }
+    }
+
+    pub(crate) async fn feedback<T>(
+        &self,
+        prefix: &str,
+        parse: fn(&str) -> Option<T>,
+    ) -> Result<T, Error> {
+        loop {
+            let (mut socket, peer) = self.listener.accept().await.map_err(|_| CALLBACK)?;
+            if peer.ip().is_loopback()
+                && let Ok(Some(value)) =
+                    timeout(Duration::from_secs(2), request(&mut socket, &self.host)).await
+                && let Some(data) = value.strip_prefix(prefix).and_then(parse)
+            {
+                reply(&mut socket, "200 OK", "OK").await;
+                return Ok(data);
+            }
+            reply(&mut socket, "400 Bad Request", "Invalid request.").await;
+        }
+    }
+
+    async fn listen(&self, client: &str, scope: &str) -> Result<(Grant, TcpStream), Error> {
         let redirect = format!("http://{}/callback", self.host);
         let mut launched = false;
         loop {
@@ -98,7 +141,7 @@ impl Attempt {
                 continue;
             };
             if !launched && *path == self.path {
-                let url = self.authorization(client, &redirect)?;
+                let url = self.authorization(client, &redirect, scope)?;
                 launched = reply(
                     &mut stream,
                     &format!("303 See Other\r\nLocation: {url}"),
@@ -106,13 +149,18 @@ impl Attempt {
                 )
                 .await;
             } else if launched && let Some(result) = callback(&path, &self.state) {
-                // Remove the authorization query from the active history entry where supported.
-                reply(&mut stream, "200 OK", "<!doctype html><meta charset=utf-8><title>vibes</title><script>history.replaceState(null,'','/')</script>Return to the Spotify check in your terminal to check sign-in. You can close this tab.").await;
-                return Ok(Grant {
-                    code: result?,
-                    verifier: self.verifier,
-                    redirect,
-                });
+                let Ok(code) = result else {
+                    reply(&mut stream, "200 OK", "<!doctype html><script>history.replaceState(null,'','/')</script>Sign-in declined. You can close this tab.").await;
+                    return Err(DENIED);
+                };
+                return Ok((
+                    Grant {
+                        code,
+                        verifier: self.verifier.clone(),
+                        redirect,
+                    },
+                    stream,
+                ));
             } else {
                 reply(
                     &mut stream,
@@ -125,7 +173,7 @@ impl Attempt {
     }
 }
 
-async fn reply(stream: &mut TcpStream, status: &str, body: &str) -> bool {
+pub(crate) async fn reply(stream: &mut TcpStream, status: &str, body: &str) -> bool {
     let response = format!(
         "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n{body}",
         body.len()

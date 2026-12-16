@@ -1,4 +1,6 @@
-//! One short grant and a closed set of reads. No pagination or metadata links.
+//! Short-lived grants. The read-only session never exposes playback capabilities.
+pub mod catalog;
+pub mod stream;
 use super::{Error, Result, oauth::Grant};
 use reqwest::{Client, RequestBuilder, StatusCode, header::CONTENT_TYPE};
 use serde::Deserialize;
@@ -127,6 +129,7 @@ enum Request<'a> {
     Exchange(&'a str, &'a Grant),
     Read(Check, &'a str),
     Entry(&'a str, &'a str),
+    Catalog(&'a str, &'a str),
 }
 
 enum Reply {
@@ -172,6 +175,7 @@ impl Request<'_> {
                 (format!("playlists/{id}/items?limit=1"), token)
             }
             Self::Entry(..) => return Err(BAD),
+            Self::Catalog(path, token) => (path.to_string(), token),
         };
         Ok(client
             .get(format!("https://{host}/v1/{path}"))
@@ -292,6 +296,9 @@ impl Session {
     }
 
     fn accept(data: &[u8], start: Instant) -> Result<Self> {
+        Self::accept_scopes(data, start, SCOPE)
+    }
+    fn accept_scopes(data: &[u8], start: Instant, expected: &str) -> Result<Self> {
         #[derive(Deserialize)]
         struct Accepted {
             token_type: String,
@@ -303,7 +310,7 @@ impl Session {
         let token = Zeroizing::new(grant.access_token);
         let mut scopes: Vec<_> = grant.scope.split_ascii_whitespace().collect();
         scopes.sort_unstable();
-        if !scopes.into_iter().eq(SCOPE.split_ascii_whitespace()) {
+        if !scopes.into_iter().eq(expected.split_ascii_whitespace()) {
             return Err(Error(
                 "Unexpected access granted. Remove the app in Spotify settings.",
             ));

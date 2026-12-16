@@ -1,10 +1,12 @@
-//! Read-only Spotify checks. The caller owns consent and terminal interaction.
+//! Separate Spotify read checks and opt-in playback test. The caller owns consent and terminal interaction.
 //! Dropping the attempt or session ends the local operation.
 #![forbid(unsafe_code)]
 
 mod api;
 mod oauth;
 
+pub use api::catalog::{Catalog, Kind, Query, Record};
+pub use api::stream::{Command, Report, STREAM_SCOPE, State, StreamTest};
 pub use api::{Check, EXPIRED, SCOPE, Session};
 pub use oauth::{Attempt, Grant};
 
