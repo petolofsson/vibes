@@ -37,3 +37,29 @@ The initial implementation inverted the cubic mapping for each step. [mpv’s ou
 The [adapter](../../src/audio/ipc.rs) sends the selected amplitude over private IPC to a fixed FFmpeg filter graph. A 35 Hz single-pole low-pass filter smooths the gain signal, reaching 99% of a change in about 21 ms. [amultiply](https://ffmpeg.org/ffmpeg-filters.html#amultiply) scales each music sample by that signal. Only the numeric gain comes from the player. Seed the graph with the current gain before loading or seeking because mpv resets the graph and buffers samples before playback restarts. Confirm the filter accepts commands before resuming.
 
 Recheck the [gain mapping](../../tests/playback.rs) and [decoded transitions](../../src/audio/volume_test.rs) with changes to the backend. The PCM test uses a generated signal and sends no audio to speakers. It cannot establish the cause of noise on a particular device.
+
+## Phase 6.1 · Whole-song buffering · 2026-12-17
+
+The listener wants media outages to affect the wait between songs. For authorized in-app YouTube Music, finish the transfer before sending audio to mpv. Only the current track may occupy this buffer. A rewind beyond mpv’s window now replays the same bytes through a new pipe, superseding the earlier network reopen. The decoder retains its own 4 MiB forward and 2 MiB backward limits.
+
+Keep the existing 128 MiB ceiling on encoded audio. At 160 kbit/s a four-minute track uses about 4.6 MiB plus container overhead. Large recordings can exceed the proposed 40 MiB active core target and take longer to start. Show progress and honor cancellation. Keep next-song preparation limited to its link. Account expiry and decoder errors can still stop playback.
+
+## Phase 6.1 · Progressive buffering · 2026-12-17
+
+The listener wants playback to start while the song is still arriving. This supersedes the requirement above to finish the transfer before starting mpv. Keep the same memory and decoder limits. A single growing buffer supplies the pipe as bytes arrive. Pause and rewind leave the producer running. A skip, stop or session exit cancels both.
+
+A connection drop before the song is complete can still cause a stall. Keep feeding verified bytes during retries. If the transfer fails, allow the decoder to finish the available audio. Treat the end of a partial response as a transfer failure and preserve the position for recovery. Only a complete transfer and a decoder end can advance the queue. Next-song preparation remains limited to one link.
+
+## Phase 6.1 · Next-song preload · 2026-12-17
+
+The listener approved preloading about ten seconds of one upcoming song. This supersedes the earlier link-only limit in private YouTube Music playback. Disclose the additional media request at sign-in and renew private playback agreements. Keep the existing browser playback agreement.
+
+Let the current transfer finish first. During playback, use a fresh signed link for one range starting at zero. Estimate the bytes from encoded length and duration, with a fallback of 200,000 bytes at 160 kbit/s and a ceiling of 512 KiB. Variable bitrate and container headers affect the actual time covered. A short song may fit entirely. Apply the same media validation as foreground playback. Abandon failed preloads without spending playback retries.
+
+On advance, reuse a completed preload only for the matching track and URL. Continue at the first missing byte with the same validated source and any strong ETag. Cancel unfinished work on early skip, queue edits, stop, quality changes or session exit. Keep one decoder and make no gapless guarantee.
+
+## Phase 6.1 · Decoder reuse · 2026-12-17
+
+The [transition measurements](../performance.md#private-audio-transitions) showed that restarting mpv cost about 37 ms even when the next song was ready. Hand the existing process to the next playing generation only after the transfer succeeds, the decoder reaches EOF and the player accepts the end. Use a fresh pipe and a new mpv playlist entry. Check the old process with a bounded stop command and replace it on failure. Open the foreground request concurrently so a cache miss can overlap output drain or initial decoder startup.
+
+A skip, a superseded seek, a failed transfer, a stop or a session exit still retires the decoder. Keep existing limits on connections, retries and buffered audio. Measure output timing separately before promising gapless playback.

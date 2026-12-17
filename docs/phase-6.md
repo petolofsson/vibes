@@ -1,6 +1,6 @@
-# Phase 6 review · 2026-12-13
+# Phase 6 review
 
-The [Phase 6.1 checkpoint](#phase-61-checkpoint) records the current Linux results and the owner’s live playback result. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
+See the [roadmap](../ROADMAP.md) for the latest verification and the [handoff](../handoff.md) for pending checks. The [Phase 6.1 checkpoint](#phase-61-checkpoint) records earlier Linux results and the owner’s live playback result. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
 
 ## Phase 6.1 checkpoint
 
@@ -96,7 +96,7 @@ The 2026-12-13 Linux checks passed formatting, strict Clippy for both feature se
 
 The [library tests](../src/youtube/library.rs) advance the clock 30 minutes and vary the selected song. All three sections reuse their latest manual pages. A queue continuation cannot replace Radio. The [session test](../src/youtube/session.rs) checks that reopening Radio starts no helper work, a duplicate refresh shares work, and empty or failed responses preserve the old page and playback. The [input checks](../tests/input.rs) cover the default and remapped shortcut, source song selection, Back and the button from 40×10 through 120×35.
 
-For a live check, run `./target/release/vibes login --authorized-audio` with permission. Select a song, open each section and switch between them during playback. Revisit Radio from Playlists and confirm that it opens immediately. Select another song in a playlist, open Radio and press `Alt+R`. Confirm that the new song appears in the station title and playback continues. Check that Esc cancels an in-flight refresh and sign-out discards the lists.
+For a live check, run `./target/release/vibes login --authorized-audio` with permission. Select a song, open each section and switch between them during playback. Revisit Radio from Playlists and confirm that it opens immediately. Select another song in a playlist, open Radio and click **↻**. Confirm that the new song appears in the station title and playback continues. Check that Esc cancels an in-flight refresh and sign-out discards the lists.
 
 ## Responsive playlists and playback
 

@@ -114,8 +114,8 @@ impl Access {
         ];
         let music = if self.private_audio {
             [
-                "Playback, lyrics & catalog",
-                "Unofficial tools get current/next links, searches and song IDs.",
+                "Playback, lyrics & catalog · ~10s of the next song preloaded",
+                "Unofficial tools get song links, searches and song IDs.",
                 if radio {
                     "Radio uses up to 5 recent song IDs when the queue ends."
                 } else {
@@ -304,7 +304,7 @@ pub fn draw(
         if matches!(stage, Stage::Consent { expired: true }) {
             "Access expired or revoked. Please sign in again."
         } else if access.remember {
-            "Remember sign-in & agreement for up to 7 days"
+            "Remember & renew sign-in for up to 7 days"
         } else {
             "Sign in"
         },
@@ -524,11 +524,16 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 } else {
                     "Playlist metadata stays in memory this session."
                 },
+                if access.private_audio && access.cache {
+                    "Optional queue and history use the same 7-day cache."
+                } else {
+                    "List filters stay local."
+                },
                 "vibes cache clear removes it. login --no-cache skips it.",
                 if access.remember {
-                    "OS keyring saves sign-in and agreement. vibes logout clears it."
+                    "Keyring sign-in renews during use. vibes logout clears it."
                 } else {
-                    "List filters stay local. Tokens stay in session memory."
+                    "Tokens stay in session memory."
                 },
                 "Google and your browser may keep records.",
                 "",
@@ -548,7 +553,7 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 "yt-dlp and YouTube get the current and next queue links.",
                 "Stream links stay briefly in memory. mpv stops on sign-out.",
                 "Playback advances through the queue. Failed songs stop it.",
-                "",
+                "Once buffered, we load ~10s of the next song in memory.",
                 "Unofficial ytmusicapi sends searches and song IDs to YouTube",
                 "Music for search, Top Picks, radio, lyrics and Related.",
                 "Discovery reads releases and trends.",
@@ -771,6 +776,7 @@ mod tests {
                     assert!(row.bottom() < controls.terms.y);
                 }
                 let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
+                assert!(text(&buf).contains("~10s of the next song preloaded"));
                 assert!(text(&buf).contains("Agree & sign in"));
                 assert!(text(&buf).contains("Decline & exit"));
                 assert!(

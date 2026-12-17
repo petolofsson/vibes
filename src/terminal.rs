@@ -146,9 +146,9 @@ pub(crate) enum Failure {
     Input,
     Draw,
     Graphics,
-    Clear,
     MouseDraw,
     Worker,
+    Library,
     PlaybackTask,
     PlaybackCommand,
     Desktop,
@@ -158,6 +158,7 @@ pub(crate) enum Failure {
 impl Failure {
     pub(crate) fn code(self) -> &'static str {
         match self {
+            Self::Library => "library_save",
             Self::Runtime => "runtime_setup",
             Self::Signals => "signal_setup",
             Self::Setup => "terminal_setup",
@@ -165,7 +166,6 @@ impl Failure {
             Self::Input => "input_read",
             Self::Draw => "frame_draw",
             Self::Graphics => "graphics_write",
-            Self::Clear => "screen_clear",
             Self::MouseDraw => "mouse_draw",
             Self::Worker => "worker_panic",
             Self::PlaybackTask => "playback_task",
@@ -241,6 +241,13 @@ pub async fn run(
     let mut hits = HitMap::default();
     let mut screen = Terminal::new(CrosstermBackend::new(stdout())).map_err(|_| Failure::Setup)?;
     let mut events = EventStream::new();
+    let store = files
+        .as_ref()
+        .and_then(|f| f.library.as_ref())
+        .map(|(s, _)| s.clone());
+    let mut tags = files.as_ref().and_then(crate::local::index);
+    let mut saved = None;
+    let mut checkpoint = Instant::now() + Duration::from_secs(10);
     let (mut app, mut audio) = match files {
         None => (App::default(), None),
         Some(files) => {
@@ -257,7 +264,7 @@ pub async fn run(
     if mpris && !desktop.connected() {
         app.notice = "Desktop controls unavailable. Use the keyboard".into();
     } else if unavailable {
-        app.notice = "Auto-reload unavailable. Use Reload config in Help".into();
+        app.notice = "Auto-reload unavailable. Restart to apply settings".into();
     }
     let result = async {
         loop {
@@ -280,6 +287,33 @@ pub async fn run(
             let before=app.player.intent();
             tokio::select! {
                 _ = PANICKED.notified() => return Err(Failure::Worker),
+                _ = sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)), if app.sleep.is_some()=>{
+                    app.expire_sleep(std::time::Instant::now());
+                    if let Some(session)=&audio && before!=app.player.intent(){session.submit(app.player.intent()).map_err(|_|Failure::PlaybackCommand)?;}
+                    dirty=true;
+                }
+                result=async{tags.as_mut().expect("local index active").await},if tags.is_some()=>{
+                    tags=None;
+                    if let Ok(entries)=result{
+                        for view in app.nav.parents.iter_mut().chain([&mut app.nav.view]){
+                            view.set_tags(entries.clone());
+                        }
+                        dirty=true;
+                    }
+                }
+                _ = sleep_until(checkpoint), if store.is_some()=>{
+                    checkpoint=Instant::now()+Duration::from_secs(10);
+                    if let Some((store,lib))=store.as_ref().zip(app.library.as_ref()){
+                        let state=lib.snapshot(&app.player);
+                        if saved.as_ref()!=Some(&state){
+                            let store=store.clone();
+                            match tokio::task::spawn_blocking(move ||store.save(&state).map(|_|state)).await{
+                                Ok(Ok(state))=>saved=Some(state),
+                                _=>{app.notice="Library save failed. Check free space and permissions".into();dirty=true;}
+                            }
+                        }
+                    }
+                }
                 _ = interrupt.recv() => return Ok(130),
                 _ = term.recv() => return Ok(143),
                 _ = hup.recv() => return Ok(129),
@@ -380,6 +414,9 @@ pub async fn run(
     }.await;
     drop(screen);
     drop(guard);
+    let save = store
+        .zip(app.library.as_ref())
+        .map(|(s, lib)| s.save(&lib.snapshot(&app.player)));
     if let Some(session) = audio {
         session
             .shutdown()
@@ -395,6 +432,7 @@ pub async fn run(
         let _ = writeln!(io::stderr().lock(), "vibes: cannot save demo trace");
     }
     timings.finish();
+    save.transpose().map_err(|_| Failure::Library)?;
     result
 }
 

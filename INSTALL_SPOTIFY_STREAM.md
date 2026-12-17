@@ -50,18 +50,19 @@ chmod u+x ./vibes
 | Keys | Action |
 | --- | --- |
 | **?** / **Esc** | Show shortcuts / go back or cancel |
-| **b** / **g** then **p** | Browse / return to Playlists |
+| **a** | Open Browse from the main list and choose Playlists |
+| **↻** | Fetch the open playlist again |
 | **Tab** / **Shift+Tab** | Move focus between panels |
 | **/** | Filter the current list |
 | **Ctrl+Q** / **Ctrl+N** | Play next / append to the queue |
 | **Shift+Q** / **Shift+E** | Previous / next track |
 | **Shift+A** / **Shift+D** | Seek back / forward |
 | **−** / **+** / **m** | Lower volume / raise volume / mute |
-| **Ctrl+A** / **Alt+A** | Add the playing song / selection to a session copy of a playlist |
+| **Ctrl+A** then **Tab** to switch sources | Add the playing song or selection to a session copy of a playlist |
 
 Playlist edits disappear on exit. Search shows up to ten results per category. Other lists load up to 200 entries. Some playlists may be inaccessible. Lyrics, radio, discovery and related tracks are unavailable in this build. The test uses Spotify only.
 
-If a shortcut is intercepted by the terminal, click **Search** or press **b** and choose Search. If the tab cannot connect, check protected playback, Premium status and app permissions. If sign-in times out or the tab reloads, exit and start a fresh test. If Spotify reports a rate limit, try later.
+If a shortcut is intercepted by the terminal, click **Search** or press **a** from the main list and choose Search. If the tab cannot connect, check protected playback, Premium status and app permissions. If sign-in times out or the tab reloads, exit and start a fresh test. If Spotify reports a rate limit, try later.
 
 ## 5. Report privately
 

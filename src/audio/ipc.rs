@@ -209,10 +209,15 @@ pub struct Backend {
     outbound: Vec<u8>,
     sequence: u64,
     observed: Observed,
-    initial_gain: Option<f64>,
+    initial_gain: Option<(f64, bool)>,
 }
 
 impl Backend {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id().expect("running test decoder")
+    }
+
     pub async fn spawn(silent: bool) -> io::Result<Self> {
         super::startup(move || Self::start(silent)).await
     }
@@ -335,15 +340,20 @@ impl Backend {
     // even the first buffered samples ramp to the current level.
     async fn prepare_gain(&mut self, intent: Intent) -> io::Result<()> {
         let gain = target_gain(intent);
-        if self.initial_gain != Some(gain) {
+        if self.initial_gain != Some((gain, intent.normalize)) {
+            let normalize = if intent.normalize {
+                "dynaudnorm=f=100:g=5:m=5:p=0.9,"
+            } else {
+                ""
+            };
             // Smooth the control signal only, then scale each music sample.
             let filter = format!(
-                "@vibes:lavfi=[asplit=2[music][control];\
+                "@vibes:lavfi=[{normalize}asplit=2[music][control];\
                  [control]aeval=1:c=same,volume={gain}:precision=double,\
                  lowpass=f=35:p=1:r=f64[gain];[music][gain]amultiply]"
             );
             self.rpc(json!(["af", "add", filter])).await?;
-            self.initial_gain = Some(gain);
+            self.initial_gain = Some((gain, intent.normalize));
         }
         Ok(())
     }
@@ -425,16 +435,30 @@ impl Backend {
 
     pub async fn control(&mut self, desired: Intent, previous: Option<Intent>) -> io::Result<()> {
         let seek = previous.is_some_and(|p| p.seek != desired.seek);
-        if seek {
+        let options = self
+            .initial_gain
+            .is_some_and(|(_, on)| on != desired.normalize);
+        if previous.is_none_or(|p| p.speed != desired.speed) {
+            self.rpc(json!([
+                "set_property",
+                "speed",
+                f64::from(desired.speed.clamp(50, 200)) / 100.0
+            ]))
+            .await?;
+        }
+        if seek || options {
             self.rpc(json!(["set_property", "pause", true])).await?;
             self.prepare_gain(desired).await?;
-            self.seek_exact(desired.seconds).await?;
+            if seek {
+                self.seek_exact(desired.seconds).await?;
+            }
         }
         // Confirm the filter accepts commands before releasing playback.
         // Leave mpv's block-based mixer at unity except for a hard mute.
         let volume = if desired.muted { 0.0 } else { 100.0 };
         if !self.observed.ended
             && (seek
+                || options
                 || previous.is_none_or(|p| p.volume != desired.volume || p.muted != desired.muted))
         {
             let gain = target_gain(desired);
@@ -452,7 +476,7 @@ impl Backend {
             self.rpc(json!(["set_property", "mute", desired.muted]))
                 .await?;
         }
-        if seek || previous.is_none_or(|p| p.paused != desired.paused) {
+        if seek || options || previous.is_none_or(|p| p.paused != desired.paused) {
             self.rpc(json!(["set_property", "pause", desired.paused]))
                 .await?;
         }

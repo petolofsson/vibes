@@ -4,13 +4,13 @@
 
 A keyboard-first terminal music player with left-hand controls and an optional right-hand Vim layout. Play local audio on Linux with `vibes play`. Running `vibes` alone opens the offline demo, which uses original fixtures and a simulated clock. The demo needs no account, audio device, mpv or API keys. Use [the signed-in player](#try-the-signed-in-player) for the private YouTube Music preview. [Provider access](docs/feasibility.md#reference-playback) remains a release gate. Spotify is planned as an alternative to YouTube Music [after 1.0](ROADMAP.md#music-services-in-scope).
 
-**Shift+T** previews the [six themes](docs/previews/collection.png). Vibes Rosé is the default. Run `vibes setup` to [install matching themes](docs/themes.md#install-terminal-themes) for Rune, Ghostty and Alacritty. Choose the matching preset in your terminal when you want to use it.
+Vibes Rosé is the default of [six themes](docs/previews/collection.png). Run `vibes setup` to [install matching themes](docs/themes.md#install-terminal-themes) for Rune, Ghostty and Alacritty. Choose the matching preset in your terminal when you want to use it.
 
 ![Rose theme with tracks 6 and 7 marked while Window Seat plays](docs/previews/rose-app.png)
 
 [Resize guide](vibes-resizing.md#current-player) · [Interactive preview](docs/previews/resizing/index.html#B) · [Controls](docs/keybindings.md) · [Earlier layout comparison](docs/previews/index.html) · [Architecture](docs/architecture.md)
 
-Press `?` in the player to see your shortcuts alongside the terminal logo. [Wide Help](docs/previews/rose-help.png)
+Press `?` to see your [shortcuts grouped by task](docs/keybindings.md). Press `/` in Help to find an action or key.
 
 ## Try it
 
@@ -23,10 +23,10 @@ Both commands build `target/release/vibes`. Build on your target distribution or
 
 ### Music and playlists
 
-- Open **Playlists** in the main view with `g p` or the **Playlists** button. Use `/` to filter, move with arrows or the wheel and press Enter to open the selection.
+- Open **Playlists** in the main view from Browse or the header. Use `/` to filter, move with arrows or the wheel and press Enter to open the selection.
 - In the demo and local player, select **Top Picks**, **Radio** or **Discovery** in Browse. Results use the current catalog. Press Enter to play a song. Radio starts with the selected track and marks the mix for a queue action.
-- Click **Comments** and then **+ Comment** to write a private note. Use `g e` for Related. Notes and local playlist additions last until exit. Public comments are available in the signed-in player.
-- Try `cargo run --release -- play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Use `L` for Lyrics, arrows to scroll, Enter to seek and `g t` to toggle a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
+- Click **Comments** and then **+ Comment** to write a private note. Click **Related** for recommendations. Notes last until exit. To keep local playlists, use [library mode](#keep-a-local-library). Public comments are available in the signed-in player.
+- Try `cargo run --release -- play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Click Lyrics, scroll with Up and Down and press Enter to seek. Assign the [optional transliteration shortcut](docs/keybindings.md#custom-shortcuts) to switch to a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
 - With `vibes play --album` followed by several local files, finishing the queue starts one short radio mix drawn from those files. Disable it in [configuration](docs/configuration.md). No catalog requests, downloads or indefinite repeat.
 
 ### Check what works
@@ -50,25 +50,27 @@ Login requests [public comment access](docs/authentication.md#public-comments) b
 - `vibes login` opens selected songs in YouTube Music in your browser. The browser uses its own account and queue.
 - `vibes login --authorized-audio` plays audio inside vibes on Linux. Use this [private preview](docs/authentication.md#private-audio-preview) only with permission for this access method and media.
 
-To [stay signed in](docs/authentication.md#remember-a-sign-in) for up to seven days, add `--remember` on each launch, for example `vibes login --authorized-audio --remember`. Agree once. On later launches, vibes validates the saved grant before showing sign-in. If it is valid and your permissions and settings match, you go straight to Playlists. Linux uses Secret Service through `/usr/bin/secret-tool`. The macOS Keychain path awaits native testing. Foreground sessions last up to one hour. Run `vibes logout` to forget the saved grant locally.
+To [stay signed in](docs/authentication.md#remember-a-sign-in) for up to seven days, add `--remember` on each launch, for example `vibes login --authorized-audio --remember`. Agree once. On later launches, vibes validates the saved grant before showing sign-in. If it is valid and your permissions and settings match, you go straight to Playlists. Linux uses Secret Service through `/usr/bin/secret-tool`. The macOS Keychain path awaits native testing. Remembered sessions renew during use after a channel check. If you approved private audio before next-song preloading, sign in again once. Browser playback keeps its previous agreement. Ordinary sessions last up to one hour. Run `vibes logout` to forget the saved grant locally.
 
 For [signed-in Music Browse](docs/authentication.md#personalized-music-home), the private preview accepts `--music-home <FILE>` with your own existing ytmusicapi browser session. This requires provider permission and carries an unknown risk of account suspension. Each login asks whether to use that session for manual Browse requests. **For You** replaces Home after the file check. The status line confirms successful channel verification. The remembered Google sign-in alone keeps Browse public.
 
-Sign-in opens **Playlists** with the lists owned by your channel. Return to this list with **Playlists** in the header, or press `g l` or `g p`. Highlight an uncached playlist for 450 ms and vibes can preload the first 50 entries. Enter reuses that request. You can play and filter the first songs while the rest arrive in the same scrollable list. Esc cancels an opening request.
+Sign-in opens **Playlists** with the lists owned by your channel. Return to this list with **Playlists** in the header or Browse. Click **↻** on **Your playlists** to reload the collection. Click **↻** inside a playlist to refetch its songs without changing playback or losing session additions. Highlight an uncached playlist for 450 ms and vibes can preload the first 50 entries. Enter reuses that request. You can play and filter the first songs while the rest arrive in the same scrollable list. Esc cancels an opening request.
 
 After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. The cache excludes audio and credentials. Identical [music searches](docs/navigation.md#youtube-preview) reuse results for five minutes in the current session.
 
-In-app audio continues through the queue. After playback starts, vibes can prepare the next song link and reuse recent links in memory. It never saves audio to disk. With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
+Open **F10 → Settings** in the authorized player to save the queue or record up to 200 plays on this device. Both options start off and expire with the playlist cache. Restored playback starts paused. **F10 → Liked Songs** requires signed-in Music Browse. See [streaming library](docs/authentication.md#streaming-library) for details.
+
+In-app playback starts as soon as the decoder is ready. The rest of the song loads into memory in the background, even while paused. If the connection drops, playback can continue as far as the buffer allows. Once the current song is fully buffered, vibes can preload about ten seconds of the next song. Changing the queue discards that preload. Audio never goes to disk. With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
 
 1. Select a playlist and press **Enter** to see its songs in the main view. Scroll with the wheel or arrow keys, or click the scrollbar. Use `/` to filter the focused list locally.
-2. Select a song and press **Enter** to play. Press `i` for the uploader and description. Mixed playlists may include non-music entries.
+2. Select a song and press **Enter** to play. The optional `artist` shortcut shows the uploader and description. Mixed playlists may include non-music entries.
 3. For in-app playback, **Space** pauses or resumes, `⇧Q` and `⇧E` move through the queue, and each wheel notch over volume moves one of 30 steps (about 2 dB). At 0% the player is silent. Click the progress line or drag the dot and release to jump. Long jumps can take a moment while audio loads. With external playback, Linux desktop controls require a matching browser player. Open the link manually if prompted.
 4. Open Browse with the left arrow on the frame or press `a` from the main list. Expand **Home**, **Explore** or **Charts**. By default the sections come from the public YouTube Music catalog and can vary by region and date. Choose a section to see its results, then open a collection or select a song. Click **↻** at the right of the main view header to refresh the open section or collection.
-5. Press **Ctrl+Space** or click **Search** in the header to open the popup. To type directly in Browse, select its **Search** field. Press Enter to search YouTube Music, including live recordings. Esc cancels. **Top Picks** uses a song or the current Home feed. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **↻** or press `Alt+R` for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
+5. Press **Ctrl+Space** or click **Search** in the header to open the popup. To type directly in Browse, select its **Search** field. Press Enter to search YouTube Music, including live recordings. Esc cancels. **Top Picks** uses a song or the current Home feed. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **↻** for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
 6. Click the right edge arrow to hide or restore the last tab. For in-app playback, select **Queue** in Info or press `z`. **Lyrics** uses the [catalog helper](docs/authentication.md#youtube-music-catalog) for timed or plain lyrics with permission. You can also load a local `.lrc` or `.txt` file. **Related** gets recommendations for the current song with catalog permission. Choose **+ Queue** to add a song. In **Queue**, select another track to move it next or remove it. In **Comments**, press Enter to read a public thread and its replies unless you used `--read-only`.
 7. Use **Esc** to return to the previous selection and Ctrl+C then Enter to end the session. In-app audio stops on exit. External playback can continue.
 
-The signed-in library is read-only. Use Ctrl+A for the playing song or Alt+A for the main list selection. Enter adds to a session copy of the chosen playlist. These edits disappear on exit. Liked songs remain unavailable. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
+The signed-in library is read-only. Press Ctrl+A for the playing song. Press Tab in the picker to switch to the main list selection. Enter adds to a session copy of the chosen playlist. These edits disappear on exit. Without `--remember`, each launch requires sign-in. For remapped controls and more options see [keybindings](docs/keybindings.md#youtube-sign-in-and-playlist-browsing).
 
 ### Play local files on Linux
 
@@ -82,7 +84,18 @@ Playback starts immediately. For your own music, replace `examples/first-light.o
 
 - Supply up to 400 regular WAV, FLAC, MP3 or Ogg audio files. Use direct paths without symlinks or `..`. Names are visible on screen, in your command line and potentially in shell history. Keep URLs, tokens and credentials out of these arguments.
 - Each session starts its own mpv with private controls. Existing mpv sessions stay independent. The normal output uses PipeWire or PulseAudio. Add `play --silent` before the paths to decode without opening an audio device.
-- This is a [Linux development build](docs/platforms.md) using procfs. No recursive scan, persistent library or saved position. The search and playlist examples below use the demo catalog. See [playback diagnostics](docs/troubleshooting.md#local-playback) for recovery.
+- This is a [Linux development build](docs/platforms.md) using procfs. vibes reads only the files you supply. Ordinary playback leaves the collection and queue unsaved. The search and playlist examples below use the demo catalog. See [playback diagnostics](docs/troubleshooting.md#local-playback) for recovery.
+
+### Keep a local library
+
+Import files once and reopen the saved queue later with no filenames.
+
+```sh
+vibes play --library examples/first-light.ogg
+vibes play --library
+```
+
+Both commands open **paused**. Press Space to play. Right-click a song or press **F10** for sorting, likes, favourites, ratings and playlists. Choose **Settings** for playback controls and optional listening history. History starts off. The [local library guide](docs/local-library.md) covers storage, recovery and playback options for each source.
 
 ### Linux desktop and background playback
 
@@ -100,11 +113,12 @@ vibes play --background --mpris examples/first-light.ogg &
 ### Left-hand controls
 
 - Move up and down with `w` and `s` or the arrows. Use `a` and `d` to move through Browse, the main list and Info. A collapsed sidebar opens while you’re in it and closes when you leave. Enter selects or plays the highlighted song. Space controls playback. Click the progress bar or drag the dot and release to seek. Press `?` for Help. `⌃` means Ctrl and `⇧` means Shift. Space appears as `␣` or the Nerd Font spacebar icon. Plain mode spells out Space.
-- Filter the focused list with `/` and press Enter. Clear the query to restore the full list. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
-- Press `v` to toggle title sorting and `⇧T` to preview a theme.
-- Press `Ctrl+A` for the playing song or `Alt+A` for the highlighted or marked songs. Tab switches between them in the [playlist picker](docs/navigation.md#add-to-a-playlist). Enter adds to the session copy and Esc cancels. To select a range, press `⇧V` on the first song and again on the last.
-- Press `z` to focus Queue and press it again to return. From the song list, `⌃N` adds to the end and `⌃Q` adds right after the current song. Both act immediately. Press `u` to undo while safe. When filtering marked songs, `Alt+M` switches between all marks and matches only.
-- Use `⇧L` for Lyrics and `⇧C` to focus Info or return. Click an inward arrow to pin that sidebar open. Click its outward arrow to hide it. Both choices survive a restart.
+- Filter the focused list with `/` and press Enter. Playing, queueing or adding the selection to a playlist clears the main filter and keeps the match selected. Clear the query manually to return to the original row. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
+- Press `v` to toggle title sorting.
+- Click **Shuffle** or **Repeat** in the in-app player when space allows. Ctrl+X toggles shuffle and Ctrl+U cycles repeat off, all and one.
+- Press `Ctrl+A` to open the [playlist picker](docs/navigation.md#add-to-a-playlist). It starts with the playing song or, when idle, the main list selection. Press Tab to switch to the highlighted or marked songs when they differ. Enter adds to the session copy and Esc cancels. Ctrl-click songs to toggle marks. Shift-click to select a range or [assign a range shortcut](docs/keybindings.md#custom-shortcuts).
+- Press `z` to focus Queue and press it again to return. From the song list, `⌃N` adds to the end and `⌃Q` adds right after the current song. Both act immediately. Drag a queue row onto another to reorder. Press `u` to undo while safe. When filtering marked songs, click the footer button to switch between all marks and matches only.
+- From the list, press Tab to focus Info or Shift+Tab for Browse. Left and Right switch Info tabs. Esc returns to the list. Click an inward arrow to pin that sidebar open. Click its outward arrow to hide it. Both choices survive a restart.
 - Press `⌃C` and Enter to quit or Esc to keep playing.
 
 Run `vibes --keymap vim` for [right-hand Vim movement](docs/keybindings.md#vim-keymap).

@@ -7,7 +7,9 @@ use crate::youtube::{
 };
 use futures_util::future::LocalBoxFuture;
 use std::collections::{HashSet, VecDeque};
-use tokio::time::Instant;
+use tokio::time::{Duration, Instant};
+
+const INTERVAL: Duration = Duration::from_secs(30 * 60);
 use vibes::app::App;
 
 type Work = LocalBoxFuture<'static, Result<Option<Page>, Error>>;
@@ -23,21 +25,67 @@ pub(super) struct Refresh {
 }
 
 impl Refresh {
-    pub fn schedule(&mut self, app: &App, library: &Library, account: &impl Account) {
-        let Some(cache) = &library.cache else {
-            *self = Self::default();
+    // A previous background read must never overwrite a manual refresh.
+    pub fn supersede(&mut self, source: &Source) {
+        if source == &Source::Playlists {
+            self.active = None;
+            self.pending.clear();
+            return;
+        }
+        if let Source::Entries(id) = source {
+            self.pending.retain(|pending| pending != id);
+        }
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(active, _)| active == source)
+        {
+            self.active = None;
+        }
+    }
+
+    pub fn collection_updated(&mut self, library: &Library) {
+        let Some(cache) = &library.cache else { return };
+        let Some(rows) = cache.get(&Source::Playlists) else {
             return;
         };
         if self.stopped {
             return;
         }
-        if !self.collection && self.active.is_none() {
-            let at = *self
-                .wake
-                .get_or_insert_with(|| Instant::now() + cache.delay());
+        self.wake = Some(Instant::now() + INTERVAL);
+        self.checked.clear();
+        self.pending.clear();
+        for row in rows.iter() {
+            if let Some(id) = &row.playlist
+                && let Some(saved) = cache.saved(id)
+                && (row.count.is_some_and(|n| n as usize != saved.rows.len())
+                    || row.etag != saved.etag)
+            {
+                self.pending.push_back(id.clone());
+            }
+        }
+    }
+
+    pub fn schedule(&mut self, app: &App, library: &Library, account: &impl Account) {
+        let Some(cache) = &library.cache else {
+            *self = Self::default();
+            return;
+        };
+        if self.stopped || cache.get(&Source::Playlists).is_none() {
+            return;
+        }
+        if self.active.is_none() {
+            let at = *self.wake.get_or_insert_with(|| {
+                Instant::now()
+                    + if self.collection {
+                        INTERVAL
+                    } else {
+                        cache.delay()
+                    }
+            });
             if Instant::now() >= at {
                 self.collection = true;
-                self.wake = None;
+                self.wake = Some(at + INTERVAL);
                 self.active = Some((
                     Source::Playlists,
                     Box::pin(account.refresh(Job::Collection)),
@@ -95,8 +143,9 @@ impl Refresh {
             Err(Error::Expired) => return Err(Error::Expired),
             Err(error) => {
                 error.warn();
-                self.stopped = true;
-                self.wake = None;
+                self.stopped = error != Error::Network;
+                self.pending.clear();
+                self.wake = (!self.stopped).then(|| Instant::now() + INTERVAL);
                 if matches!(error, Error::Busy | Error::Forbidden) {
                     preload.stop()
                 }
@@ -110,23 +159,15 @@ impl Refresh {
                 if source != page.source || page.next.is_some() {
                     return Err(Error::Response);
                 }
-                if source == Source::Playlists {
-                    if cache.get(&source).is_none_or(|old| *old != page.rows) {
-                        preload.invalidate();
-                    }
-                    for row in &page.rows {
-                        if let Some(id) = &row.playlist
-                            && let Some(saved) = cache.saved(id)
-                            && (row.count.is_some_and(|n| n as usize != saved.rows.len())
-                                || row.etag != saved.etag)
-                            && !self.pending.contains(id)
-                        {
-                            self.pending.push_back(id.clone());
-                        }
-                    }
+                if source == Source::Playlists
+                    && cache.get(&source).is_none_or(|old| *old != page.rows)
+                {
+                    preload.invalidate();
                 }
                 if library.reconcile(app, page).is_none() {
                     app.notice = "Playlist sync reached the session limit".into();
+                } else if source == Source::Playlists {
+                    self.collection_updated(library);
                 }
             }
         }

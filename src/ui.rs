@@ -5,6 +5,7 @@ pub mod startup;
 mod context;
 mod controls;
 mod dialog;
+mod help;
 mod inline;
 mod left_sidebar;
 mod list;
@@ -334,6 +335,12 @@ impl Screen<'_> {
         let thumb = (height * visible / count).clamp(1, height - 1);
         let range = count - visible;
         let start = (top.min(range) * (height - thumb) + range / 2) / range;
+        // Help scrolls the viewport directly. Other lists select a row.
+        let last = if matches!(self.app.layer, Some(Layer::Help(_))) {
+            range
+        } else {
+            count - 1
+        };
         for i in 0..height {
             let at = y + i as u16;
             let (glyph, style) = if (start..start + thumb).contains(&i) {
@@ -342,7 +349,7 @@ impl Screen<'_> {
                 (self.glyph("|", "│"), self.p.rule)
             };
             self.put(x, at, 1, glyph, style);
-            let index = i * (count - 1) / (height - 1);
+            let index = i * last / (height - 1);
             self.hit(x, at, 1, Target::Scrollbar(pane, index));
         }
     }
@@ -358,8 +365,12 @@ impl Screen<'_> {
         .intersection(self.area)
     }
     fn hit(&mut self, x: u16, y: u16, w: u16, target: Target) {
-        if self.app.config.ui.mouse && w > 0 {
-            self.hits.add(self.rect(x, y, w, 1), target);
+        self.hit_area(Rect::new(x, y, w, 1), target);
+    }
+    fn hit_area(&mut self, b: Rect, target: Target) {
+        if self.app.config.ui.mouse && !b.is_empty() {
+            self.hits
+                .add(self.rect(b.x, b.y, b.width, b.height), target);
         }
     }
     fn button(&mut self, x: u16, y: u16, label: &str, action: Action, style: Style) {
@@ -533,7 +544,7 @@ impl Screen<'_> {
         }
     }
     fn tiny(&mut self) {
-        let editing = matches!(self.app.layer, Some(Layer::Edit(..)));
+        let editing = self.app.editing();
         let mode = if matches!(self.app.layer, Some(Layer::ConfirmQuit(_))) {
             format!(
                 "Quit? {} yes  {} no",

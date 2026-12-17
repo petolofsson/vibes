@@ -1,6 +1,6 @@
 # Themes and display
 
-Press **Shift+T** in the player to preview the six themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).
+To enable theme preview, set `theme = "Shift+T"` under `[keys]` in your [configuration](configuration.md). Press **Shift+T** in the player to preview the six themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).
 
 ![Six themes on the same player screen](previews/collection.png)
 
@@ -35,7 +35,7 @@ The [standalone Spotify streaming test](../INSTALL_SPOTIFY_STREAM.md) starts wit
 
 ## Playback controls
 
-The center button shows the action a click or Space will perform. Each palette uses its green for Play and red for Pause. The symbol changes even with `NO_COLOR`. The header uses the main text color. Press `?` for [Help](previews/rose-help.png) and the [character artwork](../assets/vibes.png).
+The center button shows the action a click or Space will perform. Each palette uses its green for Play and red for Pause. The symbol changes even with `NO_COLOR`. The header uses the main text color. In [Help](keybindings.md), each theme highlights task headings and shortcuts. An arrow marks the focused pane's group even with `NO_COLOR`.
 
 Set `nerd_font = true` under `[ui]` for [Nerd Font controls](previews/rose-controls.png) if your terminal has a compatible font such as [VibesMono Nerd Font](../assets/fonts/README.md). The entire tinted area is clickable. Glyph size depends on the terminal font.
 

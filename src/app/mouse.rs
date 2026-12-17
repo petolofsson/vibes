@@ -3,8 +3,9 @@ use super::{App, Layer, Prefix};
 use crate::{
     actions::Action::{self, *},
     navigation::Pane,
+    provider::Item,
 };
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
 /// Pointer feedback is visual only, independent of keyboard focus and selection.
@@ -64,6 +65,7 @@ pub(crate) enum Target {
     Thread,
     Parent(usize),
     Scroll,
+    HelpFind,
     Scrollbar(Option<Pane>, usize),
     Volume,
     Progress,
@@ -113,9 +115,17 @@ pub(super) struct Pointer {
     feedback: Feedback<(Rect, Target)>,
     click: Option<(Pane, usize, u64)>,
     scrub: Option<Scrub>,
+    queue_drag: Option<QueueDrag>,
     divider: Option<DividerDrag>,
     divider_click: Option<(bool, u16, u64)>,
     volume_wheel: Option<(u64, bool)>,
+}
+
+#[derive(Debug)]
+struct QueueDrag {
+    from: usize,
+    revision: u64,
+    dragged: bool,
 }
 
 #[derive(Debug)]
@@ -261,6 +271,33 @@ impl App {
 
     fn dispatch_mouse(&mut self, hit: Option<(Rect, Target)>, event: MouseEvent, ms: u64) -> bool {
         use MouseEventKind::{ScrollDown, ScrollUp};
+        // Commit once on release so a drag is a single undoable edit.
+        if let Some(mut drag) = self.pointer.queue_drag.take()
+            && matches!(
+                event.kind,
+                MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
+            )
+            && (drag.dragged || matches!(event.kind, MouseEventKind::Drag(_)))
+        {
+            self.pointer.click = None;
+            if self.layer.is_some()
+                || self.focus != Pane::Queue
+                || drag.revision != self.player.revision()
+            {
+                return false;
+            }
+            let row = hit.filter(|(_, t)| matches!(t, Target::Row(Pane::Queue, _)));
+            if matches!(event.kind, MouseEventKind::Drag(_)) {
+                drag.dragged = true;
+                self.pointer.queue_drag = Some(drag);
+                self.pointer.feedback = row.map_or(Feedback::Idle, Feedback::Hover);
+            } else if let Some((_, Target::Row(_, to))) = row {
+                self.queue_cursor = self
+                    .player
+                    .move_entry(drag.from, to as isize - drag.from as isize);
+            }
+            return true;
+        }
         if let Some(drag) = self.pointer.divider.take()
             && matches!(
                 event.kind,
@@ -342,13 +379,28 @@ impl App {
                         }
                         self.action(if up { Up } else { Down });
                     }
-                    Target::Choice(_) | Target::Scroll | Target::Scrollbar(None, _) => {
+                    Target::Choice(_)
+                    | Target::HelpFind
+                    | Target::Scroll
+                    | Target::Scrollbar(None, _) => {
                         self.modal(Some(if up { Up } else { Down }), None);
                     }
                     _ => return false,
                 }
                 self.pointer.click = None;
                 return true;
+            }
+            MouseEventKind::Down(MouseButton::Right) if self.layer.is_none() && !self.small() => {
+                if let Target::Row(Pane::List, i) = target
+                    && i < self.view().rows.len()
+                {
+                    self.point_at(Pane::List);
+                    self.nav.view.cursor = i;
+                    self.prefix = Prefix::default();
+                    self.open_menu();
+                    return true;
+                }
+                return false;
             }
             MouseEventKind::Down(MouseButton::Left)
                 if !matches!(target, Target::Scroll | Target::Thread | Target::Volume) => {}
@@ -447,6 +499,8 @@ impl App {
                 self.action(Open);
             }
             Target::SwitchSource => self.modal(Some(Focus), None),
+            Target::HelpFind => self.modal(Some(Filter), None),
+            Target::Close if matches!(self.layer, Some(Layer::Help(_))) => self.layer = None,
             Target::Close => self.modal(Some(Cancel), None),
             Target::Scroll | Target::Volume => return false,
             Target::Scrollbar(None, i) => {
@@ -455,6 +509,8 @@ impl App {
                 ) = self.layer.as_mut()
                 {
                     *cursor = i;
+                } else if let Some(Layer::Help(state)) = &mut self.layer {
+                    state.offset = i;
                 }
             }
             Target::Scrollbar(Some(pane), i) => {
@@ -480,7 +536,28 @@ impl App {
             Target::Row(pane, i) => {
                 self.point_at(pane);
                 match pane {
-                    Pane::List => self.nav.view.cursor = i,
+                    Pane::List => {
+                        let previous = self.view().cursor;
+                        self.nav.view.cursor = i;
+                        if self.allowed(Range)
+                            && let Some(Item::Track(id)) = self.view().selected()
+                        {
+                            let view = &mut self.nav.view;
+                            if event.modifiers == KeyModifiers::CONTROL {
+                                view.range = None;
+                                view.matching_only = false;
+                                if !view.marks.remove(&id) {
+                                    view.marks.insert(id);
+                                }
+                                return true;
+                            }
+                            if event.modifiers == KeyModifiers::SHIFT {
+                                view.range = Some(previous);
+                                view.range();
+                                return true;
+                            }
+                        }
+                    }
                     Pane::Browse => self.browse = i,
                     Pane::Queue => self.queue_cursor = i,
                     Pane::Lyrics => {
@@ -499,13 +576,25 @@ impl App {
                 {
                     self.action(Open);
                 } else {
+                    if pane == Pane::Queue && self.allowed(MoveDown) {
+                        self.pointer.queue_drag = Some(QueueDrag {
+                            from: i,
+                            revision: self.player.revision(),
+                            dragged: false,
+                        });
+                    }
                     self.pointer.click = Some((pane, i, ms));
                 }
             }
             Target::Choice(i) => {
                 match self.layer.as_mut() {
                     Some(Layer::ConfirmQuit(_)) => {}
-                    Some(Layer::Edit(_, _, n) | Layer::Themes(n) | Layer::Playlists(n)) => *n = i,
+                    Some(
+                        Layer::Panel(_, n)
+                        | Layer::Edit(_, _, n)
+                        | Layer::Themes(n)
+                        | Layer::Playlists(n),
+                    ) => *n = i,
                     _ => return false,
                 }
                 self.modal(Some(Open), None);

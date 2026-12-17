@@ -5,6 +5,28 @@ use unicode_width::UnicodeWidthStr;
 
 pub(crate) const INFO_WIDTH: u16 = "Lyrics | Comments | Related | Queue".len() as u16 + 4;
 
+impl App {
+    // Share tab order and availability between the mouse and keyboard.
+    pub(crate) fn info_tabs(&self) -> impl Iterator<Item = (Action, Pane)> + Clone {
+        [
+            (Lyrics, Pane::Lyrics),
+            (Comments, Pane::Comments),
+            (Related, Pane::Related),
+            (Queue, Pane::Queue),
+        ]
+        .into_iter()
+        .filter(|&(action, _)| self.supported(action))
+    }
+
+    pub(super) fn adjacent_info_tab(&self, next: bool) -> Option<Action> {
+        let mut tabs = self.info_tabs();
+        let index = tabs.clone().position(|(_, pane)| pane == self.context)?;
+        let count = tabs.clone().count();
+        let step = if next { 1 } else { count - 1 };
+        tabs.nth((index + step) % count).map(|(action, _)| action)
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Comment {
     pub author: String,

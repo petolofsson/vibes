@@ -3,7 +3,7 @@ source: tests/offline.rs
 expression: "screen(&a, true)"
 ---
 
-  vibes  < Night Lines / Library                             Playlists  Browse  Info  OFFLINE DEMO
+  vibes  < Night Lines / Library                       Menu  Playlists  Browse  Info  OFFLINE DEMO
 
  +- > LIBRARY - 01 / 37 ----------------------------------+---------------------------------------+
  |  Saved music and artists                               |                                       |
@@ -27,7 +27,7 @@ expression: "screen(&a, true)"
  +------------------------------------------------------------------------------------------------+
  |   01:18  =======================|---------------------------------------------------- -03:00   |
  |                                                                                                |
- |   <    II     >                  Window Seat  /  North Ferry  [+]            ########--  80%   |
+ |   <    II     >  Shuffle        Window Seat  /  North Ferry  [+] Repeat      ########--  80%   |
  +------------------------------------------------------------------------------------------------+
 
-  WASD nav   Space play/pause   Enter select   / filter   ^A add   B browse       ? help   ^C quit
+  WASD nav   Space play/pause   Enter select   / filter   ^A add   V sort         ? help   ^C quit

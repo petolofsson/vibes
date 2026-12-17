@@ -118,8 +118,26 @@ impl Route {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortBy {
+    #[default]
+    Title,
+    Artist,
+    Album,
+    Duration,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Tags {
+    pub artist: String,
+    pub album: String,
+    pub duration: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
+    pub tags: Arc<[Tags]>,
+    pub sort_by: SortBy,
+    titles: Option<Arc<std::collections::BTreeMap<u16, String>>>,
     pub(crate) route: Route,
     // Catalog results are immutable for this route, including while paged or suspended.
     catalog: Arc<[Item]>,
@@ -151,6 +169,9 @@ impl View {
         };
         let mut v = Self {
             catalog: items.into(),
+            titles: None,
+            tags: Arc::default(),
+            sort_by: SortBy::Title,
             route,
             search_tab: SearchTab::All,
             search_counts: [0; 5],
@@ -177,7 +198,50 @@ impl View {
         &self.route
     }
 
+    pub(crate) fn sync_library(&mut self, lib: &crate::library::Library) {
+        let anchor = self.anchor();
+        if let Route::Shelf(_, list) = self.route {
+            let titles = lib.titles();
+            let items: Vec<_> = match list {
+                None => titles.keys().copied().map(Item::Playlist).collect(),
+                Some(id) => lib.songs(id).into_iter().map(Item::Track).collect(),
+            };
+            if self.catalog.as_ref() == items && self.titles.as_deref() == Some(&titles) {
+                return;
+            }
+            self.catalog = items.into();
+            self.titles = Some(Arc::new(titles));
+            self.marks
+                .retain(|id| self.catalog.contains(&Item::Track(*id)));
+        } else if !matches!(self.route, Route::Local(_)) || self.loaded == self.catalog.len() {
+            return;
+        }
+        self.loaded = self.catalog.len();
+        self.rebuild(anchor);
+    }
+    pub fn heading(&self) -> String {
+        match (&self.route, &self.titles) {
+            (Route::Shelf(_, None), Some(_)) => "Local library".into(),
+            (Route::Shelf(_, Some(id)), Some(names)) => names.get(id).cloned().unwrap_or_default(),
+            _ => self.route.title(),
+        }
+    }
+    pub fn set_tags(&mut self, entries: Arc<[Tags]>) {
+        self.tags = entries;
+        if self.sorted || !self.filter.is_empty() {
+            self.rebuild(self.anchor());
+        }
+    }
+    pub fn tag(&self, item: Item) -> Option<&Tags> {
+        let Item::Track(id) = item else { return None };
+        self.tags.get(usize::from(id.checked_sub(LOCAL_START)?))
+    }
     pub fn title_of(&self, item: Item) -> Cow<'_, str> {
+        if let Item::Playlist(id) = item
+            && let Some(name) = self.titles.as_ref().and_then(|titles| titles.get(&id))
+        {
+            return name.as_str().into();
+        }
         if let Route::Music(page) = &self.route {
             return page
                 .row(item)
@@ -334,6 +398,10 @@ impl View {
             if self.route.names().is_some() || matches!(self.route, Route::Music(_)) {
                 rows.retain(|i| {
                     self.title_of(*i).to_lowercase().contains(&filter)
+                        || self.tag(*i).is_some_and(|t| {
+                            t.artist.to_lowercase().contains(&filter)
+                                || t.album.to_lowercase().contains(&filter)
+                        })
                         || matches!(&self.route, Route::Music(page) if page.row(*i)
                         .and_then(|row| row.channel.as_ref())
                         .is_some_and(|channel| channel.to_lowercase().contains(&filter)))
@@ -344,7 +412,7 @@ impl View {
         }
         let top = rows.first().copied();
         if self.sorted {
-            rows.sort_by_cached_key(|i| (self.title_of(*i), *i))
+            rows.sort_by_cached_key(|&item| self.sort_key(item))
         }
         if self.is_music_search() {
             self.group_search(&mut rows, top);
@@ -393,8 +461,74 @@ impl View {
         self.rebuild(anchor);
     }
 
+    // Finishing a song action keeps the match in view. Manually clearing the
+    // filter instead returns to the row from before the search.
+    pub(crate) fn finish_filter(&mut self) {
+        if self.filter.is_empty() {
+            return;
+        }
+        let anchor = self.anchor();
+        self.before_filter = None;
+        self.filter.clear();
+        self.rebuild(anchor);
+        // All shows only a few songs. A deeper match needs the full Songs tab.
+        if self.is_music_search()
+            && let Some((Item::Track(id), _)) = anchor
+            && self.selected() != Some(Item::Track(id))
+        {
+            self.search_tab = SearchTab::Songs;
+            self.rebuild(anchor);
+        }
+    }
+
+    fn sort_key(&self, item: Item) -> (bool, u32, String, String) {
+        let row = if let Route::Music(page) = &self.route {
+            page.row(item)
+        } else {
+            None
+        };
+        let tag = self.tag(item);
+        let demo = self.route.names().is_none() && !matches!(self.route, Route::Music(_));
+        let title = self.title_of(item).to_lowercase();
+        let text = match self.sort_by {
+            SortBy::Title => return (false, 0, String::new(), title),
+            SortBy::Artist => row
+                .and_then(|r| r.channel.clone())
+                .or_else(|| tag.map(|t| t.artist.clone()))
+                .or_else(|| demo.then(|| item.subtitle().into_owned())),
+            SortBy::Album => tag.map(|t| t.album.clone()).or_else(|| match item {
+                Item::Track(id @ 108..) if demo => {
+                    Some(Item::Album(1 + (id - 101) / 6).title().into_owned())
+                }
+                Item::Track(1..=24) if demo => Some(Item::Album(NIGHT).title().into_owned()),
+                _ => None,
+            }),
+            SortBy::Duration => {
+                let duration = row
+                    .and_then(|r| r.duration)
+                    .or_else(|| tag.and_then(|t| t.duration))
+                    .or_else(|| match item {
+                        Item::Track(id) if demo => Some(provider::track(id).1),
+                        _ => None,
+                    });
+                return (
+                    duration.is_none(),
+                    duration.unwrap_or_default(),
+                    String::new(),
+                    title,
+                );
+            }
+        }
+        .unwrap_or_default()
+        .to_lowercase();
+        (text.is_empty(), 0, text, title)
+    }
     pub fn sort(&mut self) {
-        self.sorted = !self.sorted;
+        self.set_sort((!self.sorted || self.sort_by != SortBy::Title).then_some(SortBy::Title));
+    }
+    pub fn set_sort(&mut self, by: Option<SortBy>) {
+        self.sorted = by.is_some();
+        self.sort_by = by.unwrap_or_default();
         self.rebuild(self.anchor());
     }
 
@@ -495,8 +629,11 @@ impl Default for Navigation {
 impl Navigation {
     // Only the active view and newly opened views need the session's latest additions.
     fn sync_playlist(&mut self) {
-        if let Route::Collection(Item::Playlist(id)) | Route::Shelf(_, Some(id)) = self.view.route {
-            self.view.sync_playlist(&self.additions[id as usize]);
+        if let Route::Collection(Item::Playlist(id)) | Route::Shelf(_, Some(id)) = self.view.route
+            && self.view.titles.is_none()
+            && let Some(additions) = self.additions.get(id as usize)
+        {
+            self.view.sync_playlist(additions);
         }
     }
     pub(crate) fn add_to_playlist(&mut self, id: usize, tracks: &[u16]) -> usize {

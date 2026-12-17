@@ -2,7 +2,7 @@
 source: tests/offline.rs
 expression: "screen(&a, true)"
 ---
- vibes  < Library             Playlists  Browse  Info  DEMO
+ vibes  < Library       Menu  Playlists  Browse  Info  DEMO
 + > LIBRARY - 01 / 37 -------------------------------------+
 | Saved music and artists                                  |
 >>   01  Night Lines                                 Album |

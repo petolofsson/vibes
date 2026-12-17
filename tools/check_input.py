@@ -91,7 +91,6 @@ def check(width, height, no_mouse, root, late_init=False):
             subprocess.run([BINARY, "config", "init"],
                            env=env, check=True, stdout=subprocess.PIPE)
             assert config.is_file()
-            send(b"R", b"Config reloaded")
             config.write_text('schema_version=1\n[keys]\nfilter="e"\n')
             send(expected=b"E filter")
             config.write_text('schema_version=1\n')
@@ -123,6 +122,10 @@ def check(width, height, no_mouse, root, late_init=False):
             send(mouse(0, *position(b"Info")), b"TRACKS")
             assert b"3 tracks" in b"".join(screen)
             send(mouse(0, *position(b"Info")), b"3 tracks")
+            send(mouse(0, *position(b"02 Snow in May")), b"Up next")
+            dest = position(b"03 Semaphore")
+            send(mouse(32, *dest) + mouse(0, *dest, release=True), b"03 Snow in May")
+            send(b"u", b"02 Snow in May")
             send(mouse(0, *position(b"Lyrics")), b"Count every window")
             send(b"\x1b", b"TRACKS")
         # Clicking shortcut text or volume has no effect.
@@ -163,8 +166,6 @@ def check(width, height, no_mouse, root, late_init=False):
             send(b"\x1b", b"WASD")
             send(b"\x01", b"Now playing")
             send(b"\t", b"Tab Playing")
-            send(b"\x1b", b"WASD")
-            send(b"\x1ba", b"Tab Playing")
             send(b"\t", b"Now playing")
             send(b"\x1b", b"WASD")
             send(mouse(0, *position(b"[+]")), b"Now playing")
@@ -173,14 +174,27 @@ def check(width, height, no_mouse, root, late_init=False):
             send(b"u", b"Queue edit undone")
             send(b"\x0e", b"Added 1")
             send(b"u", b"Queue edit undone")
-        send(b"?", b"HELP")
+            # SGR modifier bits for Ctrl and Shift, then a filtered queue edit.
+            for modifier, song, expected in [(16, b"East Platform", b"1 marked"),
+                                              (4, b"Railway Glass", b"4 marked")]:
+                pos = position(song)
+                send(mouse(modifier, *pos) + mouse(modifier, *pos, release=True), expected)
+            send(b"\x1b", b"05 / 24")
+            send(b"/east\r", b"01 / 01")
+            send(b"\x0e", b"02 / 24")
+            send(b"u", b"Queue edit undone")
+            repeat = position(b"Repeat" if width == 120 else b"RP")
+            for mode in [b"Repeat All", b"Repeat One", b"Repeat Off"]:
+                send(click(*repeat), mode)
+        send(b"?", b"Keybindings")
         send(b"\x1b", b"WASD")
-        send(b"/", b"FILTER")
+        send(b"/", b"Filter | Type to filter")
         send(b"qws", b"qws")
         send(b"\x1b", b"WASD")
         for value, suffix in (("false", b"l"), ("true", b"h")):
-            config.write_text(f"schema_version=1\n[ui]\nplain=true\nmouse={value}\npadding={value}\n")
-            capture(send(b"R", b"Config reloaded"), suffix)
+            marker = "F6" if value == "true" else "F7"
+            config.write_text(f'schema_version=1\n[ui]\nplain=true\nmouse={value}\npadding={value}\n[keys]\nhelp="{marker}"\n')
+            capture(send(expected=marker.encode() + b" help"), suffix)
             assert position(b"vibes") == ((3, 2) if value == "true" else (2, 1))
             send(b"w", b"WASD")
         # Automatic updates must redraw hints immediately, even when paused.
@@ -193,7 +207,7 @@ def check(width, height, no_mouse, root, late_init=False):
         send(expected=b"^E help")
         assert b"E filter" in screen[-2]
         send(b"?", b"^E help")
-        send(b"\x05", b"HELP")
+        send(b"\x05", b"Keybindings")
         # Save via rename while a menu is open. The next edit must still be watched.
         replacement = config.with_suffix(".tmp")
         replacement.write_text(shortcuts + 'append="Alt+Y"\n')
@@ -202,13 +216,13 @@ def check(width, height, no_mouse, root, late_init=False):
         send(b"\x1b", b"^E help")
         config.write_text('schema_version=1\n[keys]\nfilter="w"\n')
         send(expected=b"Key conflict")
-        send(b"e", b"FILTER")
-        send(b"e", b"FILTER / e_")
+        send(b"e", b"Filter | Type to filter")
+        send(b"e", b"Filter e_")
         config.write_text('schema_version=1\n[keys]\nfilter="x"\n')
         # An in-progress edit survives a valid reload.
-        send(b"e", b"FILTER / ee_")
+        send(b"e", b"Filter ee_")
         send(b"\x1b", b"X filter")
-        send(b"x", b"FILTER")
+        send(b"x", b"Filter | Type to filter")
         send(b"\x1b", b"X filter")
         assert not drain(master, 0.25), "Unexpected redraw while paused"
         # Ratatui still resets colors and hides the cursor on an unchanged frame.
@@ -222,7 +236,7 @@ def check(width, height, no_mouse, root, late_init=False):
         # A Unix terminal sends NUL for Ctrl+Space. Exercise it without a live account.
         config.write_text('schema_version=1\n[keys]\nmusic_search=[]\nfilter="Ctrl+Space"\n')
         send(expected=b"^Space filter")
-        send(b"\x00", b"FILTER")
+        send(b"\x00", b"Filter | Type to filter")
         send(b"\x1b", b"^Space filter")
         relaunch = width == 120 and not no_mouse
         if relaunch:

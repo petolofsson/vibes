@@ -51,6 +51,7 @@ enum Origin {
 }
 
 struct Stored {
+    local_rows: usize,
     folders: HashMap<u16, Target>,
     origin: Origin,
     rows: Arc<Vec<Row>>,
@@ -139,8 +140,9 @@ impl Library {
             return None;
         }
         drop(target);
-        let display = &mut self.lists.get_mut(key)?.1;
+        let (data, display) = self.lists.get_mut(key)?;
         if count > 0 {
+            data.local_rows += count;
             let page = Arc::make_mut(display);
             for (source, offset, mut row) in additions {
                 self.tracks.push((source, offset));
@@ -153,6 +155,30 @@ impl Library {
             self.text = bytes;
         }
         Some((display.clone(), count))
+    }
+
+    // Queue snapshots, history and likes have playable rows but no playlist
+    // ownership or remote refresh capability.
+    pub fn listening_page(&mut self, title: &str, rows: Vec<Row>) -> Option<Arc<MusicPage>> {
+        if let Some((_, page)) = self.lists.iter().rev().find(|(stored, page)| {
+            matches!(stored.origin, Origin::Continuation)
+                && page.mix == Some(Action::Queue)
+                && page.title == title
+                && *stored.rows == rows
+        }) {
+            return Some(page.clone());
+        }
+        self.insert(
+            Stored {
+                local_rows: 0,
+                folders: HashMap::new(),
+                origin: Origin::Continuation,
+                rows: Arc::new(rows),
+            },
+            None,
+            Some(Action::Queue),
+            title.to_owned(),
+        )
     }
 
     pub fn store(&mut self, page: Page, collection: Option<usize>) -> Option<Arc<MusicPage>> {
@@ -242,6 +268,7 @@ impl Library {
         };
         self.insert(
             Stored {
+                local_rows: 0,
                 folders: HashMap::new(),
                 origin: Origin::Account(source),
                 rows,
@@ -255,17 +282,18 @@ impl Library {
     // Keep old track numbers addressable even when YouTube removes an entry
     // that is still in the queue. Only a genuinely new occurrence needs an ID.
     pub fn reconcile(&mut self, app: &mut vibes::app::App, page: Page) -> Option<()> {
+        if page.next.is_some() || page.rows.len() > vibes::playback::MAX_QUEUE {
+            return None;
+        }
         let source = page.source;
-        let old = self.cache.as_ref()?.get(&source)?;
         let rows = Arc::new(page.rows);
-        if rows != old
-            && let Some(view) = self.cached(&source)
-        {
+        if let Some(view) = self.cached(&source) {
             let key = view.key?;
             let mut display = (*view).clone();
             let mut remap = Vec::new();
             if source == Source::Playlists {
-                let text = self.text - text_bytes(&old) + text_bytes(&rows);
+                let old = &self.lists[key].0.rows;
+                let text = self.text - text_bytes(old) + text_bytes(&rows);
                 if text > MAX_TEXT {
                     return None;
                 }
@@ -298,16 +326,29 @@ impl Library {
                     }
                 }
             } else {
-                let previous: HashMap<_, _> = old
-                    .iter()
-                    .zip(&view.rows)
-                    .map(|(row, item)| (row.entry.as_deref(), item.item))
-                    .collect();
+                // The disk cache is optional. Only the displayed provider rows
+                // identify current occurrences, since old tracks stay playable.
+                let split = view.rows.len().checked_sub(self.lists[key].0.local_rows)?;
+                let (remote, local) = view.rows.split_at(split);
+                let mut previous = HashMap::new();
+                for item in remote.iter().rev() {
+                    let Item::Track(id) = item.item else {
+                        return None;
+                    };
+                    let row = self.track(id)?;
+                    previous
+                        .entry((&row.entry, &row.track))
+                        .or_insert_with(Vec::new)
+                        .push(item.item);
+                }
                 let mut additions = vec![];
                 let mut items = Vec::with_capacity(rows.len());
                 for row in rows.iter() {
-                    let item = if let Some(item) = previous.get(&row.entry.as_deref()) {
-                        *item
+                    let item = if let Some(item) = previous
+                        .get_mut(&(&row.entry, &row.track))
+                        .and_then(Vec::pop)
+                    {
+                        item
                     } else {
                         additions.push(row.clone());
                         Item::Track(u16::try_from(self.tracks.len() + additions.len()).ok()?)
@@ -315,7 +356,16 @@ impl Library {
                     items.push(display_row(&self.song_keys, row, item));
                 }
                 // Session-only additions never reach the provider snapshot.
-                items.extend_from_slice(view.rows.get(old.len()..)?);
+                if !local.is_empty() {
+                    let present: std::collections::HashSet<_> =
+                        items.iter().filter_map(|row| row.song_key).collect();
+                    items.extend(
+                        local
+                            .iter()
+                            .filter(|row| !row.song_key.is_some_and(|id| present.contains(&id)))
+                            .cloned(),
+                    );
+                }
                 let text = self.text + text_bytes(&additions);
                 if items.len() > vibes::playback::MAX_QUEUE
                     || self.tracks.len() + additions.len() > MAX_TRACKS
@@ -330,6 +380,7 @@ impl Library {
                     raw.extend(additions);
                 }
                 self.text = text;
+                self.lists[key].0.local_rows = items.len() - rows.len();
                 display.positions = items
                     .iter()
                     .enumerate()
@@ -341,7 +392,9 @@ impl Library {
             self.lists[key].1 = display.clone();
             app.refresh_music(&display, &remap);
         }
-        self.cache.as_mut()?.record(&source, rows);
+        if let Some(cache) = &mut self.cache {
+            cache.record(&source, rows);
+        }
         Some(())
     }
 
@@ -378,6 +431,7 @@ impl Library {
     pub fn radio(&mut self, rows: Vec<Row>) -> Option<Arc<MusicPage>> {
         self.insert(
             Stored {
+                local_rows: 0,
                 folders: HashMap::new(),
                 origin: Origin::Continuation,
                 rows: Arc::new(rows),
@@ -473,6 +527,7 @@ impl Library {
         }
         self.insert(
             Stored {
+                local_rows: 0,
                 origin,
                 folders,
                 rows: Arc::new(rows),

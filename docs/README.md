@@ -4,6 +4,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 ## Using the player
 
+- [Local library, playlists and playback settings](local-library.md) · [Streaming library and history](authentication.md#streaming-library)
 - [Sign-in, permissions, cache and private playback](authentication.md) · [Troubleshooting](troubleshooting.md)
 - [Navigation](navigation.md) · [Resizing](../vibes-resizing.md) · [Keyboard and mouse](keybindings.md) · [Configuration](configuration.md) · [Themes](themes.md)
 - [Spotify terminal player](../INSTALL_SPOTIFY_STREAM.md) · [Spotify experiments and read-only checks](spotify.md) · [Deferred assistant design](assistant.md)
@@ -21,6 +22,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 The following records include proposals, earlier controls and dated findings. Use the current usage guides above for today's commands.
 
+- [Help prototypes](previews/keybindings/index.html#A) · [Controls review](previews/keybindings/review.html) · [Grouped search](previews/search/index.html#A)
 - [Popup research and proposal](previews/dialogs/research.html) · [Earlier popup gallery](previews/dialogs/index.html) · [Inline filter study](previews/dialogs/simplify.html)
 - [Resize lab · selected Minimal layout](previews/resizing/index.html#B) · [Stacked layouts](previews/stacked/index.html) · [Info and playbar frames](previews/minimal/index.html) · [Edge tab variants](previews/minimal/index.html#variants)
 - [Product goals](product.md) · [Feasibility](feasibility.md) · [Personalized YouTube Music Home](personalized-home.md) · [Reference gaps](reference-gaps.md)

@@ -19,7 +19,13 @@ impl App {
     }
 
     pub fn paste(&mut self, text: &str) {
-        if let Some(Layer::Edit(kind, input, n)) = &mut self.layer {
+        if let Some(Layer::Help(state)) = &mut self.layer
+            && let Some(query) = &mut state.query
+        {
+            query.push_str(&clean(text));
+            *query = clean(query);
+            state.offset = 0;
+        } else if let Some(Layer::Edit(kind, input, n)) = &mut self.layer {
             let sanitize = if matches!(kind, Editor::Comment(_)) {
                 crate::clean_draft
             } else {
@@ -32,12 +38,19 @@ impl App {
         }
     }
 
+    pub(crate) fn editing(&self) -> bool {
+        matches!(
+            self.layer,
+            Some(Layer::Edit(..) | Layer::Help(HelpState { query: Some(_), .. }))
+        )
+    }
+
     pub fn input(&mut self, event: KeyEvent, ms: u64) {
         self.pointer = mouse::Pointer::default();
         let _ = self.on_time(ms);
         self.queue_notice = None;
         self.notice.clear();
-        let editing = matches!(self.layer, Some(Layer::Edit(..)));
+        let editing = self.editing();
         if editing
             && let KeyCode::Char(c) = event.code
             && (event.modifiers - KeyModifiers::SHIFT).is_empty()
@@ -52,6 +65,9 @@ impl App {
         let keys = &self.config.keys;
         let single = if editing {
             keys.find_editor(&key).or_else(|| {
+                if matches!(self.layer, Some(Layer::Help(_))) {
+                    return keys.find(&key).filter(|a| matches!(a, PageUp | PageDown));
+                }
                 // In the playlist filter, printable aliases still belong to the query.
                 if matches!(self.layer, Some(Layer::Edit(Editor::Destination, ..))) {
                     keys.find(&key).filter(|a| matches!(a, Focus | PrevFocus))

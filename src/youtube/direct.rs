@@ -6,7 +6,7 @@ use super::{api, external::TrackId};
 use crate::audio::{Backend, Media, PipeSeek, startup};
 use std::{io, os::unix::fs::MetadataExt, path::Path, process::Stdio, time::Duration};
 pub(super) use streams::Streams;
-use streams::{Lookup, Shared};
+use streams::{Lookup, Preparation, Shared};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::unix::pipe::Sender,
@@ -15,7 +15,7 @@ use tokio::{
     task::JoinHandle,
     time::timeout,
 };
-use transfer::{Error as StreamError, Stream};
+use transfer::{Buffered, Error as StreamError, Stream};
 use url::Url;
 #[cfg(test)]
 use vibes::playback::Player;
@@ -29,7 +29,7 @@ const CANCELLED: &str = "Playback cancelled";
 const CANCELLED_LOOKUP: PlayError = ("cancelled", CANCELLED);
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const LIMIT: Duration = Duration::from_secs(12);
-// Allow one stalled read, a replacement request and its first read.
+// Leave room for a stalled read and a replacement range request.
 const PIPE_LIMIT: Duration = Duration::from_secs(36);
 const SEEK_LIMIT: Duration = Duration::from_secs(30);
 
@@ -170,7 +170,11 @@ async fn resolve(
     links.lock().await.verified = Some(installation);
     cmd.args([
         "--format",
-        "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]",
+        if links.lock().await.saver {
+            "worstaudio[protocol=https][ext=webm]/worstaudio[protocol=https][ext=m4a]"
+        } else {
+            "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]"
+        },
         "--get-url",
         "--batch-file",
         "-",
@@ -223,16 +227,16 @@ async fn lookup_url(
 
 #[derive(Debug, PartialEq)]
 enum Playback {
+    Ended(Update),
     Finished,
     Reopen(u64),
 }
 
-// These limits span the entire track, including any user-initiated reopens.
+// Transfer retries are shared across both link resolutions.
 #[derive(Default)]
 struct Recovery {
-    resumed: bool,
+    retries: transfer::Retries,
     refreshed: bool,
-    reopened: Option<u64>,
 }
 
 impl Recovery {
@@ -250,7 +254,10 @@ impl Recovery {
 fn resume_position(intent: Intent, last: Update) -> u32 {
     if last.generation == intent.generation
         && last.seek == intent.seek
-        && matches!(last.status, Status::Playing | Status::Paused)
+        && matches!(
+            last.status,
+            Status::Playing | Status::Paused | Status::Recovering
+        )
     {
         last.seconds
     } else {
@@ -309,6 +316,11 @@ async fn decode(
         }
         let mut status = backend.update(intent);
         status.duration = status.duration.max(duration);
+        // An incomplete HTTP response can also make the decoder report EOF.
+        // Only the owner of the transfer can authorize queue advance.
+        if status.status == Status::Ended {
+            return Ok(Playback::Ended(status));
+        }
         events.send_if_modified(|o| {
             if *o == status {
                 false
@@ -317,9 +329,6 @@ async fn decode(
                 true
             }
         });
-        if status.status == Status::Ended {
-            return Ok(Playback::Finished);
-        }
         tokio::select! {
             cmd=commands.changed()=>if cmd.is_err(){return Ok(Playback::Finished)},
             result=backend.event()=>result?,
@@ -353,8 +362,7 @@ async fn play_pipe(
             result = &mut audio => result,
         }
     };
-    // Reuse the decoder only for a clean, requested rewind. An interrupted
-    // transfer can leave a control request in flight on the IPC socket.
+    // Close the old pipe before replaying the same track on a fresh one.
     if matches!(result, Ok(Playback::Reopen(_)))
         && !matches!(timeout(LIMIT, backend.stop()).await, Ok(Ok(())))
     {
@@ -363,75 +371,175 @@ async fn play_pipe(
     result
 }
 
-async fn play(
-    id: TrackId,
-    commands: watch::Receiver<Intent>,
-    events: watch::Sender<Update>,
-    mut cancel: oneshot::Receiver<()>,
-    lookup: (Shared, Option<Lookup>),
-) -> Result<(), PlayError> {
-    // Pair each failure stage with the fixed user message at its source.
-    // Only the stage code is eligible for diagnostics.
-    let (links, mut prepared) = lookup;
-    let mut commands = commands;
-    let mut recovery = Recovery::default();
+async fn play_buffered(
+    backend: &mut Backend,
+    track: &Buffered,
+    commands: &mut watch::Receiver<Intent>,
+    events: &watch::Sender<Update>,
+) -> Result<Playback, StreamError> {
+    let mut reopened = None;
     loop {
-        // Only a committed play starts mpv.
-        let mut backend = tokio::select! {
-            biased;
-            _ = &mut cancel => return Ok(()),
-            result = Backend::spawn(false) => result.map_err(|_| ("decoder_start", "Check mpv installation"))?,
+        let result = play_pipe(
+            backend,
+            track.format,
+            track.duration,
+            commands,
+            events,
+            async |writer| track.feed(writer).await,
+        )
+        .await?;
+        let Playback::Reopen(seek) = result else {
+            return Ok(result);
         };
-        let result = async {
-            tokio::select! {
-                _ = &mut cancel => return Ok(None),
-                result = timeout(LIMIT, backend.init()) => {
-                    if !matches!(result, Ok(Ok(()))) {
-                        return Err(("decoder_init", "Check mpv installation"));
-                    }
-                }
-            }
-            loop {
-                let url = match lookup_url(&id, &mut cancel, &links, prepared.take()).await {
-                    Ok(url) => url,
-                    Err(CANCELLED_LOOKUP) => return Ok(None),
-                    Err(failure) => return Err(failure),
-                };
-                let result = tokio::select! {
-                    biased;
-                    _ = &mut cancel => return Ok(None),
-                    result = async {
-                        let stream = timeout(LIMIT, Stream::connect(url)).await
-                            .map_err(|_| StreamError::Refresh("connect_timeout", "Audio connection timed out"))??;
-                        play_pipe(
-                            &mut backend, stream.format(), stream.duration(), &mut commands, &events,
-                            async |writer| stream.feed(writer, &mut recovery.resumed).await,
-                        ).await
-                    } => result,
-                };
-                match result {
-                    Ok(Playback::Finished) => return Ok(None),
-                    Ok(Playback::Reopen(seek)) => {
-                        // Earlier packets were discarded. Reopen once per user seek.
-                        if recovery.reopened.replace(seek) == Some(seek) {
-                            return Err(("seek_failed", "Audio position unavailable"));
-                        }
-                    }
-                    Err(error) => return Ok(Some(error)),
-                }
-            }
+        if reopened.replace(seek) == Some(seek) {
+            return Err(StreamError::Stop(
+                "seek_failed",
+                "Audio position unavailable",
+            ));
         }
-        .await;
-        // Drop the pipe and reap the old player before resolving again. This
-        // also discards any outstanding IPC reply from a cancelled seek.
+    }
+}
+
+async fn play_stream(
+    backend: &mut Backend,
+    stream: Stream,
+    retries: &mut transfer::Retries,
+    commands: &mut watch::Receiver<Intent>,
+    events: &watch::Sender<Update>,
+    complete: &watch::Sender<bool>,
+) -> Result<(), StreamError> {
+    let (track, writer) = stream.buffer()?;
+    let transfer = stream.fill(writer, retries, |percent| {
+        // Once decoding starts, progress must never overwrite playback state.
+        events.send_if_modified(|o| {
+            if matches!(o.status, Status::Loading | Status::Buffering(_)) {
+                o.status = Status::Buffering(percent);
+                true
+            } else {
+                false
+            }
+        });
+    });
+    let audio = play_buffered(backend, &track, commands, events);
+    tokio::pin!(audio);
+    let result = tokio::select! {
+        biased;
+        sent = transfer => {
+            if sent.is_ok() {
+                complete.send_replace(true);
+            }
+            // Closing the producer lets mpv drain even a truncated prefix.
+            // Report the transfer failure before publishing a natural end.
+            let decoded = audio.await;
+            sent?;
+            decoded?
+        }
+        decoded = &mut audio => match decoded? {
+            Playback::Ended(_) => return Err(StreamError::Retry("early_eof", "Audio transfer ended early")),
+            other => other,
+        }
+    };
+    if let Playback::Ended(update) = result {
+        events.send_replace(update);
+    }
+    Ok(())
+}
+
+async fn close_decoder(slot: &mut Option<Backend>) -> Result<(), StreamError> {
+    if let Some(backend) = slot.take() {
         backend
             .close()
             .await
-            .map_err(|_| ("decoder_close", "Player stopped"))?;
-        let Some(error) = result? else { return Ok(()) };
-        links.lock().await.invalidate(&id);
+            .map_err(|_| StreamError::Stop("decoder_close", "Player stopped"))?;
+    }
+    Ok(())
+}
+
+async fn ready_decoder(slot: &mut Option<Backend>) -> Result<&mut Backend, StreamError> {
+    // At EOF the output can still be draining. Fence the old file's events
+    // and check the child is responsive before giving it the new pipe.
+    if let Some(backend) = slot
+        && !matches!(timeout(LIMIT, backend.stop()).await, Ok(Ok(())))
+    {
+        close_decoder(slot).await?;
+    }
+    if let Some(backend) = slot {
+        return Ok(backend);
+    }
+    let backend = Backend::spawn(cfg!(test))
+        .await
+        .map_err(|_| StreamError::Stop("decoder_start", "Check mpv installation"))?;
+    let backend = slot.insert(backend);
+    if !matches!(timeout(LIMIT, backend.init()).await, Ok(Ok(()))) {
+        return Err(StreamError::Stop("decoder_init", "Check mpv installation"));
+    }
+    Ok(backend)
+}
+
+async fn ready_stream(
+    slot: &mut Option<Backend>,
+    open: impl Future<Output = Result<Stream, StreamError>>,
+) -> Result<(&mut Backend, Stream), StreamError> {
+    // A cold request can run while mpv drains or starts.
+    tokio::try_join!(ready_decoder(slot), open)
+}
+
+async fn play_attempt(
+    url: Url,
+    prepared: &mut Preparation,
+    slot: &mut Option<Backend>,
+    retries: &mut transfer::Retries,
+    commands: &mut watch::Receiver<Intent>,
+    events: &watch::Sender<Update>,
+) -> Result<(), StreamError> {
+    let open = async {
+        match prepared.stream.take().filter(|s| s.url() == &url) {
+            Some(stream) => Ok(stream),
+            None => transfer::open(url, retries).await,
+        }
+    };
+    let (backend, stream) = ready_stream(slot, open).await?;
+    play_stream(
+        backend,
+        stream,
+        retries,
+        commands,
+        events,
+        &prepared.complete,
+    )
+    .await
+}
+
+async fn play(
+    id: TrackId,
+    mut commands: watch::Receiver<Intent>,
+    events: &watch::Sender<Update>,
+    mut cancel: oneshot::Receiver<()>,
+    mut prepared: Preparation,
+    slot: &mut Option<Backend>,
+) -> Result<(), PlayError> {
+    let mut recovery = Recovery::default();
+    loop {
+        let error = match lookup_url(&id, &mut cancel, &prepared.links, prepared.lookup.take())
+            .await
+        {
+            Ok(url) => tokio::select! {
+                biased;
+                _ = &mut cancel => return Ok(()),
+                result = play_attempt(url, &mut prepared, slot, &mut recovery.retries, &mut commands, events) => match result {
+                    Ok(()) => return Ok(()),
+                    Err(error) => error,
+                }
+            },
+            Err(CANCELLED_LOOKUP) => return Ok(()),
+            Err(("resolver_timeout", message)) => StreamError::Refresh("resolver_timeout", message),
+            Err(failure) => return Err(failure),
+        };
+        close_decoder(slot).await.map_err(|e| e.details())?;
+        prepared.links.lock().await.invalidate(&id);
         recovery.refresh(error)?;
         crate::diagnostics::log::warn("stream_refresh", error.details().0);
+        events.send_modify(|o| o.status = Status::Recovering);
         tokio::select! {
             _ = &mut cancel => return Ok(()),
             _ = tokio::time::sleep(transfer::backoff(500)) => (),
@@ -444,12 +552,26 @@ pub(super) struct Active {
     events: watch::Receiver<Update>,
     held: Option<Update>,
     stop: oneshot::Sender<()>,
-    task: JoinHandle<()>,
+    task: JoinHandle<Option<Backend>>,
 }
 
 impl Active {
-    pub fn start(streams: &mut Streams, id: TrackId, intent: Intent) -> Self {
+    pub fn start(
+        streams: &mut Streams,
+        id: TrackId,
+        intent: Intent,
+        decoder: Option<Backend>,
+    ) -> Self {
         let lookup = streams.take(&id);
+        Self::start_prepared(id, intent, decoder, lookup)
+    }
+
+    fn start_prepared(
+        id: TrackId,
+        intent: Intent,
+        mut decoder: Option<Backend>,
+        lookup: Preparation,
+    ) -> Self {
         let (commands, rx) = watch::channel(intent);
         let (tx, events) = watch::channel(Update {
             generation: intent.generation,
@@ -461,10 +583,16 @@ impl Active {
         let (stop, cancel) = oneshot::channel();
 
         let task = tokio::spawn(async move {
-            if let Err((code, message)) = play(id, rx, tx.clone(), cancel, lookup).await {
+            let result = play(id, rx, &tx, cancel, lookup, &mut decoder).await;
+            if result.is_ok() && tx.borrow().status == Status::Ended {
+                return decoder;
+            }
+            let closed = close_decoder(&mut decoder).await.map_err(|e| e.details());
+            if let Err((code, message)) = result.and(closed) {
                 crate::diagnostics::log::error("stream", code);
                 tx.send_modify(|o| o.status = Status::Failed(message));
             }
+            None
         });
         Self {
             commands,
@@ -504,6 +632,7 @@ impl Active {
         let task = tokio::spawn(async move {
             let _ = cancel.await;
             drop(tx);
+            None
         });
         (
             Self {
@@ -558,9 +687,16 @@ impl Active {
         }
     }
 
-    pub async fn close(self) -> io::Result<()> {
+    pub async fn finish(self) -> io::Result<Option<Backend>> {
         let _ = self.stop.send(());
         self.task.await.map_err(io::Error::other)
+    }
+
+    pub async fn close(self) -> io::Result<()> {
+        if let Some(backend) = self.finish().await? {
+            backend.close().await?;
+        }
+        Ok(())
     }
 }
 
@@ -601,6 +737,8 @@ mod tests {
         };
         assert_eq!(resume_position(intent, last), 45);
         last.status = Status::Paused;
+        assert_eq!(resume_position(intent, last), 45);
+        last.status = Status::Recovering;
         assert_eq!(resume_position(intent, last), 45);
         last.generation += 1;
         assert_eq!(resume_position(intent, last), 5);
@@ -667,7 +805,7 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    fn tone(container: &str, codec: &str, seconds: &str) -> Vec<u8> {
+    pub(super) fn tone(container: &str, codec: &str, seconds: &str) -> Vec<u8> {
         let mut gen_cmd = std::process::Command::new("/usr/bin/ffmpeg");
         gen_cmd.args([
             "-nostdin",
@@ -771,6 +909,54 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     #[ignore = "requires host ffmpeg and mpv, generates tones, no network or sound"]
+    async fn buffered_rewind_replays_from_memory_and_keeps_pause() {
+        for (format, container, codec) in [("matroska", "webm", "libopus"), ("mov", "mp4", "aac")] {
+            let track = Buffered {
+                format,
+                duration: 240,
+                bytes: watch::channel(tone(container, codec, "240")).1,
+            };
+            let mut backend = Backend::spawn(true).await.unwrap();
+            backend.init().await.unwrap();
+            let intent = Player::local(&[1], true).intent();
+            let (tx, mut commands) = watch::channel(intent);
+            let (events, mut rx) = watch::channel(Update {
+                status: Status::Buffering(100),
+                ..backend.update(intent)
+            });
+            // Simulate pause and a resume position arriving before buffering completes.
+            tx.send(Intent {
+                seconds: 212,
+                paused: true,
+                ..intent
+            })
+            .unwrap();
+            let run = play_buffered(&mut backend, &track, &mut commands, &events);
+            let rewind = async {
+                let initial = *rx.wait_for(|u| u.status == Status::Paused).await.unwrap();
+                assert_eq!(initial.seconds, 212);
+                let seek = intent.seek + 1;
+                tx.send(Intent {
+                    seek,
+                    seconds: 12,
+                    paused: true,
+                    ..intent
+                })
+                .unwrap();
+                let ack = *rx.wait_for(|u| u.seek == seek).await.unwrap();
+                assert_eq!((ack.status, ack.seconds), (Status::Paused, 12));
+                drop(tx);
+            };
+            let result =
+                timeout(Duration::from_secs(12), async { tokio::join!(run, rewind) }).await;
+            backend.close().await.unwrap();
+            result.unwrap().0.unwrap();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires host ffmpeg and mpv, generates tones, no network or sound"]
     async fn anonymous_pipe_seeks_past_the_buffer_and_reopens_for_discarded_audio() {
         for (format, container, codec) in [("matroska", "webm", "libopus"), ("mov", "mp4", "aac")] {
             let bytes = tone(container, codec, "240");
@@ -809,7 +995,8 @@ mod tests {
                     )
                     .await;
                     match result.unwrap() {
-                        Playback::Finished => break,
+                        Playback::Ended(update) => break update,
+                        Playback::Finished => panic!("commands closed before EOF"),
                         Playback::Reopen(_) => {
                             assert_eq!(commands.borrow().seconds, 12, "{format}");
                             reopens += 1;
@@ -861,9 +1048,9 @@ mod tests {
             };
             let result = timeout(Duration::from_secs(12), async { tokio::join!(run, seek) }).await;
             backend.close().await.unwrap();
-            result.unwrap();
+            let (end, ()) = result.unwrap();
             assert_eq!(reopens, 1, "{format}");
-            assert_eq!(rx.borrow().status, Status::Ended);
+            assert_eq!(end.status, Status::Ended);
         }
     }
 
@@ -929,9 +1116,8 @@ mod tests {
             };
             let result = timeout(Duration::from_secs(8), playback).await;
             backend.close().await.unwrap();
-            result.unwrap().unwrap();
+            assert!(matches!(result.unwrap().unwrap(), Playback::Ended(_)));
             write.await.unwrap().unwrap();
-            assert_eq!(rx.borrow().status, Status::Ended);
         }
     }
 }

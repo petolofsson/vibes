@@ -25,7 +25,7 @@ Read the component and the code together. For example, `WARN component=stream_re
 | Component | Meaning |
 |---|---|
 | `stream_resume` (warning) | The player is requesting the remaining bytes from the same source. |
-| `stream_refresh` (warning) | The player is preparing a fresh link and decoder for this track. |
+| `stream_refresh` (warning) | The player is preparing a fresh link and restarting the song buffer. |
 | `stream` (error) | This playback attempt stopped. Try the track again or skip it. The player may still be open. |
 | `youtube` or `terminal` (error) | For the terminal codes below, the signed-in or local player is exiting with status 1. |
 
@@ -40,6 +40,7 @@ Read the component and the code together. For example, `WARN component=stream_re
 | `server_unavailable`, `rate_limited` | The server reported a temporary failure or a rate limit. Try again later. |
 | `range_ignored`, `source_changed`, `invalid_range` | The response could not safely continue the previous audio bytes. |
 | `resolver_unavailable`, `resolver_version`, `resolver_timeout`, `resolver_lookup`, `invalid_link` | Check the audio helper installation, version, lookup and link validation. A lookup failure alone cannot identify the upstream cause. |
+| `buffer_alloc` | There was too little memory for the complete track. Free memory or skip the track. |
 | `decoder_start`, `decoder_init`, `decode_failed`, `decoder_closed`, `decoder_stop`, `decoder_close`, `pipe_setup` | Check the local mpv installation, audio output and decoder connection. |
 
 **Terminal and playback task codes**
@@ -48,11 +49,11 @@ Read the component and the code together. For example, `WARN component=stream_re
 |---|---|
 | `runtime_setup`, `signal_setup`, `terminal_setup` | Starting the runtime, installing signal handlers or opening the terminal. |
 | `input_read`, `mouse_capture` | Reading an event or changing mouse reporting. A clean end of player input uses the separate warning `input_closed`. |
-| `frame_draw`, `mouse_draw`, `graphics_write`, `screen_clear` | Drawing a normal frame, drawing pointer feedback, writing graphics or clearing the screen. Note whether a resize or terminal closure preceded it. |
+| `frame_draw`, `mouse_draw`, `graphics_write` | Drawing a normal frame, drawing pointer feedback or writing graphics. Note whether a resize or terminal closure preceded it. |
 | `playback_task`, `playback_command` | Waiting for the playback task or communicating with it. Local playback uses the `audio` component for these failures. |
 | `worker_panic` | A worker panicked. Look for the separate `runtime` panic entry. |
 
-Earlier builds used `terminal_error`, `resolution_failed`, `retry`, `retries_exhausted`, `refresh_failed` and `playback_failed`. Those entries cannot recover the specific cause. Warnings alone give no final outcome. The log has no session identifiers, so timing alone cannot tie a stream error to an exit.
+Earlier builds used `screen_clear` during expiry and also reported `terminal_error`, `resolution_failed`, `retry`, `retries_exhausted`, `refresh_failed` and `playback_failed`. Those entries cannot recover the specific cause. Warnings alone give no final outcome. The log has no session identifiers, so timing alone cannot tie a stream error to an exit.
 
 ## Linux startup errors
 
@@ -65,7 +66,7 @@ Run `target/release/vibes doctor` or add `--json`. This reports version, TTY sta
 
 If selection or scrolling behaves differently in your terminal, try `vibes --no-mouse`. The mouse controls use terminal button reports. Local pseudo-terminal tests inject those reports directly. Actual emulator, multiplexer and SSH behavior still needs verification.
 
-If shortcuts stay unchanged, verify the [selected file](configuration.md) with `vibes config check`, check for a leading `#` on the action and use **Reload settings** (Shift+R by default). Check both actions named by any conflict. Use `vibes --config PATH config check` for a custom path and pass the same `--keymap` as the running app.
+If shortcuts stay unchanged, verify the [selected file](configuration.md) with `vibes config check`, check for a leading `#` on the action and restart if automatic reload is unavailable. Check both actions named by any conflict. Use `vibes --config PATH config check` for a custom path and pass the same `--keymap` as the running app.
 
 ## Service availability
 
@@ -77,9 +78,9 @@ If shortcuts stay unchanged, verify the [selected file](configuration.md) with `
 |---|---|
 | `registration_unchecked` | Setup never looks for credentials. Follow [the sign-in guide](authentication.md), then run `vibes login --check`. |
 | `catalog_unverified` | `vibes search night` uses the demo. In `vibes login`, `/` filters the focused list. Choose **Search** in Browse for [YouTube Music search](authentication.md#youtube-music-catalog). Check the optional environment, version and provider permission. The offline check cannot verify service availability. |
-| `library_unverified` | Sign-in opens owned playlists. Liked songs remain unavailable. Check the selected channel, enabled API and [quota](https://developers.google.com/youtube/v3/getting-started). If a connection fails or a response is unreadable, press Enter to retry or Esc to return. Wait before trying again if YouTube is busy. |
-| `stream_authorization_missing` | Press `i` for details. Enter opens the [external player](#external-player) during ordinary `vibes login`. The playlist API supplies no playable stream for mpv. [Direct audio requires a separate source](feasibility.md#capability-gates). Local files work independently. |
-| `renewal_unverified` | Readiness still flags end-to-end renewal as unverified. A foreground session lasts up to one hour. Reopen with the same `--remember` flags to try the saved grant. |
+| `library_unverified` | Sign-in opens owned playlists. Liked Songs requires [signed-in Music Browse](authentication.md#streaming-library). Check the selected channel, enabled API and [quota](https://developers.google.com/youtube/v3/getting-started). If a connection fails or a response is unreadable, press Enter to retry or Esc to return. Wait before trying again if YouTube is busy. |
+| `stream_authorization_missing` | Use the optional [artist shortcut](keybindings.md#custom-shortcuts) for details. Enter opens the [external player](#external-player) during ordinary `vibes login`. The playlist API supplies no playable stream for mpv. [Direct audio requires a separate source](feasibility.md#capability-gates). Local files work independently. |
+| `renewal_unverified` | Readiness still flags end-to-end renewal as unverified. Ordinary sessions last up to one hour. Remembered sessions attempt renewal during playback. If you see `renewal_unavailable`, check connectivity and the keyring. Reopen with the same `--remember` flags if the session expires. |
 
 These [release checks](feasibility.md#phase-3-findings) remain open during the private preview.
 
@@ -91,9 +92,9 @@ These [release checks](feasibility.md#phase-3-findings) remain open during the p
 
 ### Missing playlist additions
 
-Both `Ctrl+A` for the current song and `Alt+A` for the list selection change a temporary copy in vibes. To find the song before quitting, press `g p`, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
+The `Ctrl+A` picker edits a temporary copy in vibes. Tab switches between the current song and the list selection when they differ. To find the song before quitting, choose **Playlists** in Browse or the header, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
 
-The ↻ button refreshes the open Browse section, collection or mix. Account playlists sync separately. Clearing the cache cannot recover an addition after exit. For a permanent change, add the song in YouTube Music.
+The ↻ button refreshes the open Browse section, collection or mix. On Your playlists it reloads the collection. Inside a playlist it reloads the songs. Both reads preserve temporary additions. Clearing the cache cannot recover an addition after exit. For a permanent change, add the song in YouTube Music.
 
 ### Sign-in browser
 

@@ -32,10 +32,10 @@ def journey(binary, env, socket, width, height):
         initial = see("OFFLINE DEMO")
         assert "Night Lines" in initial and initial.isascii()
         # Pause the demo clock so lyric and timeline comparisons stay deterministic.
-        original = see("night   |", "Space", "gl", "/night", "Enter")
+        original = see("night   |", "Space", "a", "Down", "Enter", "/night", "Enter")
         assert "Night Lines" in original
         see("01 / 24", "Enter")
-        see("Added 2", "5sVsV", "C-n")
+        see("07 / 24", "5s", "C-n", "s", "C-n")
         queue = see("5 tracks", "z")
         assert "Lyrics | Comments | Related | Queue" in queue
         # The wide view still shows the album on the left. Inspect only the queue.
@@ -43,7 +43,7 @@ def journey(binary, env, socket, width, height):
         entries = "\n".join(row[column:] for row in queue.splitlines())
         assert entries.index("Signal Lights") < entries.index("Twin Rivers")
         see("07 / 24", "Escape")
-        see("Count every window", "L")
+        see("Count every window", "Tab", "Right")
         tabs = "Lyrics | Comments | Related | Queue"
         for w, h in [(160, 23), (64, 24), (41, 30), (40, 10), (width, height)]:
             tmux("resize-window", "-x", str(w), "-y", str(h))
@@ -79,7 +79,7 @@ def journey(binary, env, socket, width, height):
             if visit == 0:
                 see("01 / 24", "Enter")
 
-        see("FILTER", "/draft")
+        see("Filter", "/draft")
         for w, h in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1), (width, height)]:
             tmux("resize-window", "-x", str(w), "-y", str(h))
             see("E" if h == 1 else "draft", size=h)

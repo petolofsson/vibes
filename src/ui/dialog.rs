@@ -1,4 +1,10 @@
 use super::*;
+use search::SearchField;
+
+enum Header<'a> {
+    Text(String),
+    Search(SearchField, &'a str),
+}
 
 impl Screen<'_> {
     fn playlist_source(&self) -> (String, String, Option<String>) {
@@ -70,42 +76,21 @@ impl Screen<'_> {
         self.hits.clear();
         let a = self.app;
         let p = self.p;
-        let keys = &a.config.keys;
         let mut lines = vec![];
-        let mut bindings = vec![];
         let mut header = vec![];
         let mut selected = 0;
         let mut picker = None;
         let mut source_switch = None;
         let title;
         let name = match layer {
-            Layer::Help(n) => {
-                for group in a.help() {
-                    let aliases = group
-                        .iter()
-                        .flat_map(|&action| keys.aliases(action))
-                        .map(|k| a.config.format_key(k))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    bindings.push(aliases);
-                    lines.push(a.help_label(group[0]).to_string());
-                }
-                selected = *n;
-                let down = self.keycap(Down);
-                title = if self.area.width < 52 {
-                    format!("HELP   /   5{down} moves 5 rows")
-                } else {
-                    format!("HELP   /   In lists, 5{down} moves five rows")
-                };
-                &title[..]
-            }
+            Layer::Help(state) => return self.help(state),
             Layer::ConfirmQuit(_) => {
                 let (yes, no) = (self.keycap(Open), self.keycap(Cancel));
-                header.push(if a.width < 40 {
+                header.push(Header::Text(if a.width < 40 {
                     format!("{yes} Yes  {no} No")
                 } else {
                     format!("{yes} Quit     {no} Keep listening")
-                });
+                }));
                 if a.titles_only() {
                     "QUIT?"
                 } else {
@@ -113,37 +98,40 @@ impl Screen<'_> {
                 }
             }
             Layer::Playlists(n) | Layer::Edit(Editor::Destination, _, n) => {
-                let query = if let Layer::Edit(_, text, _) = layer {
-                    let tail = input_tail(text, a.width.min(64).saturating_sub(10));
-                    header.push(format!("> {tail}_"));
-                    text.as_str()
-                } else {
-                    ""
-                };
                 let (source, detail, switch) = self.playlist_source();
-                header.insert(0, source);
-                header.insert(1, detail);
+                header.extend([Header::Text(source), Header::Text(detail)]);
                 source_switch = switch;
-                let ids = a.playlist_matches(query);
+                let ids = if let Layer::Edit(_, text, _) = layer {
+                    let ids = a.playlist_matches(text);
+                    header.push(Header::Search(SearchField::Playlist(ids.len()), text));
+                    ids
+                } else {
+                    a.playlist_matches("")
+                };
                 if ids.is_empty() {
-                    header.push("No matching playlists".into());
+                    header.push(Header::Text("No matching playlists".into()));
                 }
                 if let Some(page) = a.destination_page() {
                     picker = Some((page, ids));
                     if a.width >= 39 {
-                        header.push(
+                        header.push(Header::Text(
                             if a.is_spotify() {
                                 "Clears on exit. No Spotify changes."
                             } else {
                                 "Clears on exit. No YouTube changes."
                             }
                             .into(),
-                        );
+                        ));
                     }
                 } else {
                     lines = ids
                         .into_iter()
-                        .map(|id| PLAYLISTS[id as usize].into())
+                        .map(|id| {
+                            a.library
+                                .as_ref()
+                                .and_then(|lib| lib.lists.get(&id))
+                                .map_or_else(|| PLAYLISTS[id as usize].into(), |p| p.name.clone())
+                        })
                         .collect();
                 }
                 selected = *n;
@@ -152,6 +140,8 @@ impl Screen<'_> {
                     format!("ADD TO PLAYLIST   /   {scope}")
                 } else if a.width >= 29 {
                     format!("ADD   /   {scope}")
+                } else if a.library.is_some() {
+                    "ADD / LOCAL".into()
                 } else if a.music_page().is_some() || a.is_local() {
                     "ADD / COPY".into()
                 } else {
@@ -160,14 +150,22 @@ impl Screen<'_> {
                 &title[..]
             }
             Layer::Edit(kind, text, _) => {
-                let tail = input_tail(text, self.area.width.min(64).saturating_sub(10));
-                header.push(format!("> {tail}_"));
+                header.push(match kind {
+                    Editor::MusicSearch(_) => Header::Search(SearchField::Catalog, text),
+                    Editor::PaneFilter => Header::Search(SearchField::Filter(None), text),
+                    _ => {
+                        let tail = input_tail(text, self.area.width.min(64).saturating_sub(10));
+                        Header::Text(format!("> {tail}_"))
+                    }
+                });
                 match kind {
                     _ if a.pane_edit_suspended(layer) => {
-                        header.push("Widen to 30 cols".into());
+                        header.push(Header::Text("Widen to 30 cols".into()));
                         "DRAFT"
                     }
                     Editor::PaneFilter | Editor::Filter => unreachable!("filters render inline"),
+                    Editor::PlaylistName(Some(_)) => "RENAME PLAYLIST",
+                    Editor::PlaylistName(None) => "NEW LOCAL PLAYLIST",
                     Editor::Destination => unreachable!("shared playlist picker"),
                     Editor::MusicSearch(_) if a.is_spotify() => "SEARCH   /   Spotify",
                     Editor::MusicSearch(_) => "SEARCH   /   YouTube Music",
@@ -178,6 +176,11 @@ impl Screen<'_> {
                     }
                     Editor::Comment(_) => "COMMENT   /   session only",
                 }
+            }
+            Layer::Panel(panel, n) => {
+                lines = panel.rows.iter().map(|(text, _)| text.clone()).collect();
+                selected = *n;
+                &panel.title
             }
             Layer::Themes(n) => {
                 lines = Theme::ALL
@@ -193,25 +196,21 @@ impl Screen<'_> {
                 &title[..]
             }
         };
-        let show_logo = matches!(layer, Layer::Help(_)) && !self.plain;
         let space = if a.expanded_playbar() {
             a.frame_bottom(self.area.height) + 2
         } else {
             self.area.height - 3
         };
-        let margin = if show_logo && space >= 24 { 4 } else { 2 };
-        let body = (space - margin).max(7);
+        let body = (space - 2).max(7);
         let count = picker.as_ref().map_or(lines.len(), |(_, ids)| ids.len());
-        let h = (count + header.len() + 4).min(body as usize) as u16;
-        let logo = if show_logo {
-            logo::Mark::fit(a.width, h, &bindings, &lines)
-        } else {
-            None
-        };
-        let controls = logo
-            .as_ref()
-            .map_or(self.area.width.min(64), |m| (a.width - 2 - m.width).min(64));
-        let w = controls + logo.as_ref().map_or(0, |m| m.width);
+        // Keep at least one result below the field in short pickers.
+        let framed = header
+            .iter()
+            .any(|entry| matches!(entry, Header::Search(..)))
+            && body as usize >= header.len() + 6;
+        let extra = 2 * u16::from(framed);
+        let h = (count + header.len() + 4 + usize::from(extra)).min(body as usize) as u16;
+        let w = self.area.width.min(64);
         let x = (self.area.width - w) / 2;
         // Keep short confirmations centered without covering the timeline.
         let y = ((self.area.height - 3 - h) / 2).min(space - h);
@@ -219,11 +218,7 @@ impl Screen<'_> {
         let title_width = 2 + heading.width().min(usize::from(w - 9)) as u16;
         let close = x + w - 6;
         let start = x + title_width;
-        self.dialog_surface(
-            Rect::new(x, y, w, h),
-            self.rect(start, y, close - start, 1),
-            logo.as_ref().map(|_| controls - 1),
-        );
+        self.dialog_surface(Rect::new(x, y, w, h), self.rect(start, y, close - start, 1));
         if a.config.ui.mouse {
             self.hits.add(self.rect(x, y, w, h), Target::Scroll);
         }
@@ -231,20 +226,28 @@ impl Screen<'_> {
         self.put(x + 2, y, w - 9, heading, p.label);
         self.put(close, y, 5, self.glyph(" [x] ", " [×] "), p.soft);
         self.hit(close + 1, y, 3, Target::Close);
-        if let Some(mark) = logo {
-            self.help_logo(mark, x + controls - 1, y, h);
-        }
-        let w = controls;
         // An empty destination list can give its first row to the no-match message.
         let reserved = if count == 0 { 3 } else { 4 };
         let visible_header = header.len().min(h.saturating_sub(reserved) as usize);
-        for (i, text) in header.iter().take(visible_header).enumerate() {
+        let mut first = y + 2;
+        for (i, entry) in header.iter().take(visible_header).enumerate() {
+            let mut b = Rect::new(x + 2, first, w - 4, 1);
+            first += 1;
+            let text = match entry {
+                Header::Search(kind, query) => {
+                    b.height += extra;
+                    first += extra;
+                    self.search_field(b, *kind, query, false);
+                    continue;
+                }
+                Header::Text(text) => text,
+            };
             let style = match (layer, i) {
                 (Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..), 0) => p.marked,
                 (Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..), 1) => p.text.bold(),
                 _ => p.text,
             };
-            self.clipped(x + 2, y + 2 + i as u16, w - 4, text, style);
+            self.clipped(b.x, b.y, b.width, text, style);
         }
         if let Some(label) = source_switch {
             let at = x + w - 2 - label.width() as u16;
@@ -261,7 +264,6 @@ impl Screen<'_> {
                 self.hit(x + 2 + yes + gap, y + 2, no.min(width), Target::Close);
             }
         }
-        let first = y + 2 + visible_header as u16;
         let rows = (y + h - first - 1) as usize;
         let offset = if picker.is_some() {
             selected
@@ -287,30 +289,12 @@ impl Screen<'_> {
             } else {
                 p.text
             };
-            let mut start = x + 3;
-            if let Some(keys) = bindings.get(i) {
-                // Let long aliases use spare room while keeping the action legible.
-                let available = (w as usize).saturating_sub(5 + text.width());
-                let key_width = (w as usize / 3)
-                    .min(21)
-                    .max(keys.width() + 1)
-                    .min(available.max(1)) as u16;
-                self.put(
-                    start,
-                    row,
-                    key_width - 1,
-                    keys,
-                    if i == selected { style } else { p.soft },
-                );
-                start += key_width;
-            }
-            let width = x + w - 2 - start;
-            if !matches!(layer, Layer::Help(_)) {
-                self.hit(start, row, width, Target::Choice(i));
-            }
+            let start = x + 3;
+            let width = w - 5;
+            self.hit(start, row, width, Target::Choice(i));
             self.put(start, row, width, text, style);
         }
-        if picker.is_some() {
+        if picker.is_some() || matches!(layer, Layer::Panel(..)) {
             self.scrollbar(x + w - 2, first, rows, offset, count, None);
         }
     }

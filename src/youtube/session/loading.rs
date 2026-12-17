@@ -1,7 +1,7 @@
 //! Own the open request and at most one continuation in the player loop.
 //! Dropping a future cancels it. Only a complete list can reach disk.
 use super::{
-    Account, Error, Page, Read,
+    Account, Error, Page, PlaylistRead, Read,
     preload::{Batch, Preload},
 };
 use crate::youtube::{
@@ -23,9 +23,11 @@ const VERIFIED: &str = "Signed-in Browse · Music channel verified";
 pub(super) const FULL: &str = "Session library full. Close and sign in again";
 
 pub(super) enum ResultPage {
+    Liked(Result<Vec<crate::youtube::api::Row>, &'static str>),
     Sections(usize, Result<Feed, &'static str>),
     Folder(Target, String, Result<Vec<Card>, &'static str>),
     Catalog(CatalogQuery, Query, Result<Vec<Card>, &'static str>),
+    Playlist(Box<PlaylistRead>, Result<Page, Error>),
     First(usize, u16, Result<Page, Error>),
     More(usize, Result<Page, Error>),
 }
@@ -46,6 +48,7 @@ struct Tail {
 #[derive(Default)]
 pub(super) struct Loading {
     pub preload: Preload,
+    pub collection_updated: bool,
     open: Option<Opening>,
     tails: HashMap<usize, Tail>,
     active: Option<(usize, Batch)>,
@@ -113,6 +116,15 @@ impl Loading {
             })
         };
         let work = match request {
+            MusicRequest::LikedSongs => {
+                let Some(account) = library.browse_session.clone() else {
+                    app.notice = "Liked Songs requires signed-in Browse".into();
+                    return Ok(());
+                };
+                Box::pin(async move {
+                    ResultPage::Liked(crate::youtube::catalog::liked(&account).await)
+                }) as LocalBoxFuture<'static, ResultPage>
+            }
             MusicRequest::Sections { group } => {
                 if library.browse_session.is_none()
                     && !library.feeds.contains_key(&group)
@@ -184,6 +196,24 @@ impl Loading {
         });
     }
 
+    pub fn refresh_playlist(
+        &mut self,
+        app: &mut App,
+        key: usize,
+        source: super::Source,
+        account: &mut impl Account,
+    ) {
+        let list = Box::new(PlaylistRead::new(source));
+        let read = account.read(list.query());
+        app.set_music_loading(Some("playlist"));
+        self.open = Some(Opening {
+            request: MusicRequest::RefreshPlaylist { page: key },
+            generation: app.nav.generation,
+            selection: app.highlighted_playlist(),
+            work: Box::pin(async move { ResultPage::Playlist(list, read.await) }),
+        });
+    }
+
     pub fn entries(&mut self, app: &mut App, collection: usize, index: u16, batch: Batch) {
         app.layer = None;
         app.set_music_loading(Some("playlist"));
@@ -250,7 +280,18 @@ impl Loading {
 
     pub async fn next(&mut self, account: &mut impl Account) -> Result<Option<ResultPage>, Error> {
         if let Some(open) = &mut self.open {
-            return Ok(Some(open.work.as_mut().await));
+            let result = open.work.as_mut().await;
+            let (mut list, batch) = match result {
+                ResultPage::Playlist(list, Ok(batch)) if batch.next.is_some() => (list, batch),
+                other => return Ok(Some(other)),
+            };
+            if list.push(batch).is_err() {
+                return Ok(Some(ResultPage::Playlist(list, Err(Error::Response))));
+            }
+
+            let read = account.read(list.query());
+            open.work = Box::pin(async move { ResultPage::Playlist(list, read.await) });
+            return Ok(None);
         }
         tokio::select! {
             result = async {
@@ -295,6 +336,61 @@ impl Loading {
         };
         app.set_music_loading(None);
         match result {
+            ResultPage::Liked(Ok(rows)) if rows.is_empty() => {
+                app.notice = "No playable liked songs found".into()
+            }
+            ResultPage::Liked(Ok(rows)) => {
+                if let Some(page) = library.listening_page("Liked Songs  /  YouTube Music", rows) {
+                    app.show_music(page);
+                    app.notice = "Liked Songs   /   Up to 100 songs".into();
+                } else {
+                    app.notice = FULL.into();
+                }
+            }
+            ResultPage::Liked(Err(reason)) => app.notice = reason.into(),
+            ResultPage::Playlist(_, Err(error)) => {
+                let retry = matches!(error, Error::Network | Error::Response);
+                self.failure(app, error)?;
+                if retry {
+                    app.notice = "Refresh failed. Kept previous playlist".into();
+                }
+            }
+            ResultPage::Playlist(mut list, Ok(batch)) => {
+                if let Err(message) = list.push(batch) {
+                    app.notice = message.into();
+                    return Ok(());
+                }
+                let page = list.page;
+                let key = app
+                    .music_page()
+                    .and_then(|p| p.key)
+                    .ok_or(Error::Response)?;
+                if library.source(key) != Some(&page.source) {
+                    return Err(Error::Response);
+                }
+                let root = page.source == super::Source::Playlists;
+                if library.reconcile(app, page).is_some() {
+                    if root {
+                        self.collection_updated = true;
+                        self.preload.invalidate();
+                    }
+                    self.tails.remove(&key);
+                    if self.active.as_ref().is_some_and(|(k, _)| *k == key) {
+                        self.active = None;
+                    }
+                    if self.ended.is_some_and(|(k, _)| k == key) {
+                        self.ended = None;
+                    }
+                    app.notice = if root {
+                        "Playlists synchronized"
+                    } else {
+                        "Playlist refreshed"
+                    }
+                    .into();
+                } else {
+                    app.notice = FULL.into();
+                }
+            }
             ResultPage::Sections(group, result) => match result {
                 Ok(feed) if feed.shelves.is_empty() => {
                     app.notice = "No music sections available. Try again later".into()
@@ -601,6 +697,40 @@ mod tests {
         app.show_music(library.shelf(0, 0).unwrap());
         app.play_music(id);
         assert_eq!(app.player.queue().len(), 1);
+    }
+
+    #[test]
+    fn liked_songs_require_signed_in_browse_and_keep_playback_on_failure() {
+        let mut app = App::music(Default::default(), true);
+        let mut library = Library::default();
+        let mut loading = Loading::default();
+        loading
+            .browse(&mut app, MusicRequest::LikedSongs, &mut library)
+            .unwrap();
+        assert!(!loading.opening());
+        assert!(app.notice.contains("signed-in Browse"));
+        let row = crate::youtube::api::Row {
+            title: "Test song".into(),
+            track: crate::youtube::external::TrackId::parse("aZ03x-_9876".into()),
+            ..Default::default()
+        };
+        let page = || ResultPage::Liked(Ok(vec![row.clone()]));
+        loading.complete(page(), &mut app, &mut library).unwrap();
+        let list = app.music_page().unwrap();
+        let key = list.key;
+        let Item::Track(id) = list.rows[0].item else {
+            panic!("expected song")
+        };
+        app.play_music(id);
+        let playing = app.player.intent();
+        loading
+            .complete(ResultPage::Liked(Err("offline")), &mut app, &mut library)
+            .unwrap();
+        assert_eq!(app.music_page().unwrap().key, key);
+        assert_eq!(app.notice, "offline");
+        loading.complete(page(), &mut app, &mut library).unwrap();
+        assert_eq!(app.music_page().unwrap().key, key);
+        assert!(app.player.intent() == playing);
     }
 
     #[test]

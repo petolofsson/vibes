@@ -102,6 +102,10 @@ impl Query {
     }
 }
 
+pub(super) async fn liked(account: &browse::BrowseSession) -> Result<Vec<Row>, &'static str> {
+    parse(&fetch(&json!({"kind":"liked"}), Some(account)).await?)
+}
+
 pub(super) async fn lyrics(track: &TrackId) -> Result<Option<Sheet>, &'static str> {
     let body = json!({"kind":"lyrics","seed":track.as_str()});
     let data = fetch(&body, None).await.map_err(|reason| match reason {

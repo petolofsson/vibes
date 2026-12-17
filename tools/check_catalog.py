@@ -28,6 +28,10 @@ class Music:
         assert videoId == song["videoId"] and limit == (50 if radio else 25)
         return {"tracks": [song, dict(video, counterpart=other)]}
 
+    def get_liked_songs(self, *, limit):
+        assert limit == 100
+        return {"tracks": [song, video, song, other]}
+
     def get_home(self, *, limit):
         assert limit == 6
         return [{"contents": self.home}]
@@ -75,6 +79,17 @@ def fixtures():
     music = Music()
     a = dict(id=song["videoId"], title="海 (Live)", artist="Band", album="Tour", duration=None)
     b = dict(a, id=other["videoId"], title="Next", duration=221)
+    execute = catalog["execute"]
+    with patch.dict(execute.__globals__, client=lambda **kwargs: music,
+                    browser_session=lambda _: {}, verify_channel=lambda yt, channel: None):
+        assert execute({"kind": "liked"}, "UC" + "A" * 22, b"fixture") == [a, b]
+        for request, channel in [({"kind": "liked"}, None),
+                                 ({"kind": "liked", "key": "other"}, "UC" + "A" * 22)]:
+            try:
+                execute(request, channel, b"")
+            except catalog["InvalidSession"]:
+                continue
+            raise AssertionError("unscoped Liked Songs accepted")
     assert query(music, dict(kind="search", query="海")) == [a]
     album = dict(resultType="album", title="Tour", browseId="MPRE1234", playlistId="OLAK12345678",
                  artists=[{"name": "Band"}], year="1995")

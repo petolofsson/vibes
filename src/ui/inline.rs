@@ -1,4 +1,5 @@
 use super::*;
+use search::SearchField;
 
 impl Screen<'_> {
     fn field(&mut self, b: Rect, label: &str, text: &str) {
@@ -21,8 +22,17 @@ impl Screen<'_> {
         self.hits.clear();
         let a = self.app;
         if a.focus == Pane::List {
-            let b = Rect::new(start + 1, a.list_row() - 1, end - start - 2, 1);
-            self.field(b, "FILTER / ", text);
+            let height = a.list_search_height();
+            let b = Rect::new(start + 1, a.list_row() - height, end - start - 2, height);
+            let view = a.list_view();
+            // The All tab only shows a sample of each category. A paged list
+            // may still have unloaded matches, so omit the total there.
+            let count = if view.is_music_search() {
+                Some(view.search_counts[view.search_tab as usize])
+            } else {
+                (view.loaded == view.total).then_some(view.rows.len())
+            };
+            self.search_field(b, SearchField::Filter(count), text, true);
             return;
         }
         let b = if a.focus == Pane::Browse {
@@ -37,16 +47,22 @@ impl Screen<'_> {
             a.info_body(a.focus)
         };
         self.clear(b.x, b.y, b.width, b.height, self.p.panel);
-        self.field(b, "FILTER / ", text);
         let matches = a.pane_matches(text);
+        let height = if b.height >= 7 { 3 } else { 1 };
+        self.search_field(
+            Rect { height, ..b },
+            SearchField::Filter(Some(matches.len())),
+            text,
+            true,
+        );
         if matches.len() == 0 {
-            self.put(b.x, b.y + 1, b.width, "No matches", self.p.soft);
+            self.put(b.x, b.y + height, b.width, "No matches", self.p.soft);
             return;
         }
-        let rows = usize::from(b.height.saturating_sub(1));
+        let rows = usize::from(b.height.saturating_sub(height));
         let offset = (selected + 1).saturating_sub(rows);
         for i in offset..(offset + rows).min(matches.len()) {
-            let y = b.y + 1 + (i - offset) as u16;
+            let y = b.y + height + (i - offset) as u16;
             let style = if i == selected {
                 self.fill(b.x, y, b.width, 1, self.p.select);
                 self.put(b.x, y, 1, self.cursor(), self.p.select);

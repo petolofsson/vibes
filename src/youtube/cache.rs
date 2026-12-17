@@ -1,11 +1,13 @@
 //! One replaceable metadata snapshot. A fresh channel lookup precedes every
 //! open. A private directory lock prevents competing writers or a partial clear.
+pub(super) mod listening;
 use super::{
     api::{PlaylistId, Row, Source, valid_entry},
     catalog::browse,
     library::{MAX_LISTS, MAX_TEXT, MAX_TRACKS, text_bytes},
     printable,
 };
+use listening::Listening;
 use rustix::{
     fs::{self, AtFlags, Mode, OFlags},
     io::Errno,
@@ -135,6 +137,8 @@ struct Snapshot {
     songs: HashMap<PlaylistId, Saved>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     menus: HashMap<String, SavedMenu>,
+    #[serde(default, skip_serializing_if = "Listening::empty")]
+    listening: Listening,
 }
 
 fn valid_rows(rows: &[Row], songs: bool) -> bool {
@@ -177,6 +181,7 @@ impl Snapshot {
             || now - self.created >= TTL
             || !(self.created..=now).contains(&self.checked)
             || self.songs.len() >= MAX_LISTS
+            || !self.listening.valid()
             || !valid_rows(root, false)
             || self.songs.values().map(|s| s.rows.len()).sum::<usize>() > MAX_TRACKS
         {
@@ -272,6 +277,7 @@ impl Cache {
                     playlists: None,
                     songs: HashMap::new(),
                     menus: HashMap::new(),
+                    listening: Listening::default(),
                 }
             }
         };
@@ -535,6 +541,102 @@ mod tests {
         assert!(Cache::open(&path, owner("client", "one")).is_err());
     }
 
+    #[tokio::test]
+    async fn playback_choices_are_separate_restore_paused_and_never_cross_channels() {
+        use listening::Recorder;
+        use vibes::{app::music::MusicRequest::*, playback::Status};
+        let (_home, path, cache) = fixture();
+        let mut library = Library::default();
+        library.cache = Some(cache);
+        let mut app = App::music(Default::default(), true);
+        app.show_music(library.restore(&Source::Playlists, None).unwrap());
+        let source = library.entries(0, 0).unwrap().source;
+        app.show_music(library.restore(&source, Some(0)).unwrap());
+        let mut recorder = Recorder::default();
+        app.play_music(1);
+        app.player.status = Status::Playing;
+        recorder.update(&mut app, &mut library, false);
+        assert!(library.cache.as_ref().unwrap().data.listening.empty());
+
+        recorder.configure(&mut app, &mut library, SaveQueue(true));
+        recorder.configure(&mut app, &mut library, RecordHistory(true));
+        assert!(app.player.append(&[1]));
+        app.player.play(2);
+        app.player.seconds = 37;
+        recorder.update(&mut app, &mut library, false);
+        recorder.configure(&mut app, &mut library, ListeningHistory);
+        assert!(app.notice.contains("No plays"));
+        app.player.status = Status::Playing;
+        for _ in 0..3 {
+            recorder.update(&mut app, &mut library, false);
+        }
+        recorder.update(&mut app, &mut library, true);
+        library
+            .cache
+            .as_mut()
+            .unwrap()
+            .checkpoint(true)
+            .await
+            .unwrap();
+        drop(library);
+        let bytes = stdfs::read_to_string(&path).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&bytes).unwrap();
+        assert_eq!(data["listening"]["history"].as_array().unwrap().len(), 1);
+        assert!(!data["listening"].to_string().contains("description"));
+
+        let mut app = App::music(Default::default(), true);
+        let mut library = Library::default();
+        library.cache = Some(Cache::open(&path, owner("client", "one")).unwrap());
+        app.show_music(library.restore(&Source::Playlists, None).unwrap());
+        let mut recorder = Recorder::default();
+        recorder.restore(&mut app, &mut library);
+        assert!(app.player.paused && !app.player.intent().stopped);
+        assert_eq!((app.player.current(), app.player.seconds), (2, 37));
+        assert_eq!(app.queue_cursor, 2);
+        assert_eq!(app.music_page().unwrap().title, "Your playlists");
+        assert!(app.lyrics_target().is_none());
+        app.player.toggle();
+        recorder.update(&mut app, &mut library, false);
+        assert!(!app.player.paused);
+        assert_eq!(app.player.intent().seconds, 37);
+        let titles: Vec<_> = app
+            .player
+            .queue()
+            .iter()
+            .map(|e| library.track(e.track.get()).unwrap().title.as_str())
+            .collect();
+        assert_eq!(titles, ["First", "Last", "First"]);
+        recorder.configure(&mut app, &mut library, ListeningHistory);
+        assert_eq!(app.music_page().unwrap().rows[0].title, "First");
+        recorder.configure(&mut app, &mut library, ClearHistory);
+        recorder.configure(&mut app, &mut library, RecordHistory(false));
+        recorder.configure(&mut app, &mut library, SaveQueue(false));
+        recorder.update(&mut app, &mut library, true);
+        library
+            .cache
+            .as_mut()
+            .unwrap()
+            .checkpoint(true)
+            .await
+            .unwrap();
+        drop(library);
+        assert!(!stdfs::read_to_string(&path).unwrap().contains("listening"));
+
+        for (field, invalid) in [
+            ("current", serde_json::json!(4)),
+            ("seconds", serde_json::json!(86400)),
+        ] {
+            let mut bad = data.clone();
+            bad["listening"]["queue"][field] = invalid;
+            let snapshot: Snapshot = serde_json::from_value(bad).unwrap();
+            assert!(!snapshot.valid(owner("client", "one"), now()));
+        }
+        stdfs::write(&path, bytes).unwrap();
+        let other = Cache::open(&path, owner("client", "two")).unwrap();
+        assert!(other.data.listening.empty());
+        assert!(!path.exists());
+    }
+
     #[test]
     fn refresh_preserves_selected_and_playing_occurrences_and_excludes_local_edits() {
         let (_home, _path, cache) = fixture();
@@ -552,7 +654,7 @@ mod tests {
         app.show_music(page);
         app.play_music(1);
         let intent = app.player.intent();
-        let mut updated = query.parse(LIST).unwrap();
+        let mut updated = query.clone().parse(LIST).unwrap();
         updated.rows.reverse();
         let mut added = updated.rows[1].clone();
         added.entry = Some("C".into());
@@ -582,6 +684,19 @@ mod tests {
         let (display, count) = lib.add(1, &[1]).unwrap();
         assert_eq!(count, 1);
         assert_eq!(display.rows[0].title, "First");
-        assert!(lib.cache.unwrap().get(&source).unwrap().is_empty());
+        assert!(lib.cache.take().unwrap().get(&source).unwrap().is_empty());
+        // Refresh also works without a disk snapshot. Keep the local copy until
+        // the provider contains the same song, then use its occurrence once.
+        app.refresh_music(&display, &[]);
+        let mut updated = query.clone().parse(LIST).unwrap();
+        updated.rows.clear();
+        lib.reconcile(&mut app, updated).unwrap();
+        assert_eq!(app.music_page().unwrap().rows[0].title, "First");
+        for _ in 0..2 {
+            lib.reconcile(&mut app, query.clone().parse(LIST).unwrap())
+                .unwrap();
+            assert_eq!(app.music_page().unwrap().rows.len(), 2);
+            assert_eq!(app.player.intent(), intent);
+        }
     }
 }

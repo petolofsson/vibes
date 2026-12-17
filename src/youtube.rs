@@ -28,7 +28,7 @@ fn scope(comments: bool) -> &'static str {
     if comments { COMMENTS_SCOPE } else { SCOPE }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Desktop {
     client_id: String,
     client_secret: Option<String>,

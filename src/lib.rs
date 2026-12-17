@@ -5,6 +5,7 @@ pub mod app;
 pub mod config;
 mod discovery;
 pub mod files;
+pub mod library;
 pub mod lyrics;
 pub mod navigation;
 pub mod playback;

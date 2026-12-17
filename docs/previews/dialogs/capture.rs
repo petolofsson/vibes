@@ -139,6 +139,9 @@ impl Gallery {
         keys(&mut a, "↓\n");
         self.shot("stale", &mut a);
         let mut a = demo();
+        a.config.keys = Config::parse("schema_version=1\n[keys]\nrange='Shift+V'")
+            .expect("valid range shortcut")
+            .keys;
         keys(&mut a, "5sVsV");
         ctrl(&mut a, 'a');
         self.shot("picker", &mut a);

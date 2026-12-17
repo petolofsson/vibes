@@ -23,7 +23,7 @@ def sample(path, seconds):
 
 
 class Player:
-    def __init__(self, *files, width=120, height=35, fixture=False, device=False):
+    def __init__(self, *files, width=120, height=35, fixture=False, device=False, state=None):
         self.fd, self.tty = pty.openpty()
         self.grid = [bytearray(b" " * width) for _ in range(height)]
         self.width = width
@@ -36,6 +36,9 @@ class Player:
         if fixture:
             args.append("--fixture")
         env = dict(ENV, VIBES_CANARY="secret-canary", MPV_HOME="/bad-canary")
+        if state is not None:
+            env["XDG_STATE_HOME"] = str(state.resolve())
+            args.append("--library")
         self.proc = spawn_pty([*args, *files], self.tty, env)
 
     def __enter__(self):
@@ -84,7 +87,8 @@ class Player:
 
         def ready(screen):
             row = screen.splitlines()[-5]
-            return row.startswith(icon, start) and row[21:-21].strip().removesuffix("  [+]") == title
+            center = (self.width - len(title)) // 2
+            return row.startswith(icon, start) and row.startswith(f" {title} ", center - 1)
 
         return self.send(keys, ready)
 
@@ -162,6 +166,31 @@ def headless(first, short):
                 proc.kill()
 
 
+def library_resume(root, first, second):
+    state = root / "state"
+    with Player(first, second, state=state) as p:
+        p.track("first.wav", paused=True)
+        p.timeline("00:00", "01:00")
+        p.track("second.wav", b"E")
+        p.track("second.wav", b" ", paused=True)
+        p.send(b"D")
+        p.read(.35)
+        base = p.seconds()
+        assert base >= 5
+        p.send(b"\x1b[21~", "SONG")
+        p.send(b"\x1b")
+        p.close()
+    saved = json.loads((state / "vibes/library/local.json").read_text())[1]
+    assert saved["seconds"] == base and not saved["history"]
+    with Player(state=state) as p:
+        p.track("second.wav", paused=True)
+        p.send(expect=lambda _: p.seconds() == base)
+        p.read(.65)
+        assert p.seconds() == base
+        p.close()
+    print("library import, menu, private history and paused recovery passed")
+
+
 def controls(first, second):
     with Player(first, second, first) as p:
         p.track("first.wav")
@@ -222,11 +251,12 @@ def journey(first):
             p.track("Window Seat")
             p.send(b"/signal\r", "Signal Lights")
             p.send(b"/" + b"\x7f" * 6 + b"\r", "01 / 24")
-            p.send(b"5sVsV\x0e", "Added 2")
+            p.send(b"/signal\r\x0e", "06 / 24")
+            p.send(b"s\x0e", "07 / 24")
             before = p.send(b"w")
             p.send(b"z", "Twin Rivers")
             p.send(b"\x1b")
-            p.send(b"L", "Glass catches the sky")
+            p.send(b"\t\x1b[C", "Glass catches the sky")
             after = p.send(b"\x1b", "Signal Lights")
             for a, b in zip(before.splitlines()[:-8], after.splitlines()[:-8]):
                 assert a == b, (a, b)
@@ -363,6 +393,7 @@ def main():
         source_errors(root)
         resize_with_lyrics()
         controls(first, second)
+        library_resume(root, first, second)
         journey(first)
         concurrent(first, second)
         with Player(first) as p:

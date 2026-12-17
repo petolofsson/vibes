@@ -73,9 +73,9 @@ impl Session {
         let (tx, commands) = watch::channel(intent);
         let (events, rx) = watch::channel(Update {
             generation: intent.generation,
-            seek: 0,
+            seek: intent.seek,
             status: Status::Loading,
-            seconds: 0,
+            seconds: intent.seconds,
             duration: 0,
         });
         let (stop, shutdown) = oneshot::channel();
@@ -414,5 +414,79 @@ mod tests {
             io::ErrorKind::BrokenPipe
         );
         assert!(session.shutdown().await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    use super::*;
+    use std::{fs, time::Instant};
+    use vibes::playback::{Player, UpdateEffect};
+
+    #[tokio::test]
+    #[ignore = "requires system mpv with null audio output"]
+    async fn local_resume_controls_and_transition_latency() -> io::Result<()> {
+        timeout(Duration::from_secs(22), measure()).await?
+    }
+
+    async fn measure() -> io::Result<()> {
+        let dir = tempfile::tempdir_in(".")?;
+        let path = dir.path().join("transition.wav");
+        let bytes = 96000u32 * 2;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + bytes).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend(96000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(bytes.to_le_bytes());
+        wav.extend([0, 24].repeat(bytes as usize / 2));
+        fs::write(&path, wav)?;
+        let mut player = Player::local(&[LOCAL_START; 6], true);
+        player.seconds = 1;
+        player.paused = true;
+        let mut session = Session::start(
+            Files {
+                paths: vec![path],
+                fixture: false,
+                silent: true,
+            },
+            player.intent(),
+        );
+        let update = session.changed().await?;
+        assert_eq!((update.status, update.seconds), (Status::Paused, 1));
+        player.apply(update);
+        player.speed = 125;
+        player.normalize = true;
+        player.toggle();
+        session.submit(player.intent())?;
+        let initial = session.changed().await?;
+        assert_eq!(initial.status, Status::Playing);
+        player.apply(initial);
+        player.speed = 100;
+        player.normalize = false;
+        session.submit(player.intent())?;
+        let mut end: Option<Instant> = None;
+        let mut latencies = vec![];
+        loop {
+            let update = session.changed().await?;
+            assert!(!update.status.failed());
+            if update.status == Status::Playing
+                && let Some(previous) = end.take()
+            {
+                latencies.push(previous.elapsed().as_micros());
+            }
+            if player.apply(update) == UpdateEffect::Ended {
+                if player.intent().stopped {
+                    break;
+                }
+                end = Some(Instant::now());
+                session.submit(player.intent())?;
+            }
+        }
+        session.shutdown().await?;
+        eprintln!("Decoder EOF to Playing in microseconds {latencies:?}");
+        assert_eq!(latencies.len(), 5);
+        Ok(())
     }
 }

@@ -13,26 +13,31 @@ use vibes::{
     },
 };
 
-fn watch(path: &Path, changes: mpsc::Sender<()>) -> notify::Result<RecommendedWatcher> {
+fn watch(path: &Path, changes: mpsc::Sender<bool>) -> notify::Result<RecommendedWatcher> {
     let path = std::path::absolute(path)?;
-    let parent = path
-        .parent()
-        .ok_or_else(notify::Error::path_not_found)?
-        .to_owned();
-    if !parent.is_dir() {
-        return Err(notify::Error::path_not_found());
-    }
+    // Before config init, watch for the first missing directory. Re-arm
+    // closer to the selected file when that directory appears.
+    let mut target = path.as_path();
+    let directory = loop {
+        let parent = target.parent().ok_or_else(notify::Error::path_not_found)?;
+        if parent.is_dir() {
+            break parent;
+        }
+        target = parent;
+    };
+    let rearm = target != path;
+    let target = target.to_owned();
     // Watch the directory so atomic editor saves keep working after inode replacement.
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let changed = match event {
-            Ok(e) => e.need_rescan() || (!e.kind.is_access() && e.paths.contains(&path)),
+            Ok(e) => e.need_rescan() || (!e.kind.is_access() && e.paths.contains(&target)),
             Err(_) => true,
         };
         if changed {
-            let _ = changes.try_send(());
+            let _ = changes.try_send(rearm);
         }
     })?;
-    watcher.watch(&parent, RecursiveMode::NonRecursive)?;
+    watcher.watch(directory, RecursiveMode::NonRecursive)?;
     Ok(watcher)
 }
 
@@ -46,8 +51,8 @@ pub struct Settings {
     pins: Option<(Store, SidebarPins)>,
     input: InputOptions,
     watcher: Option<RecommendedWatcher>,
-    sender: mpsc::Sender<()>,
-    changes: mpsc::Receiver<()>,
+    sender: mpsc::Sender<bool>,
+    changes: mpsc::Receiver<bool>,
     deadline: Option<Instant>,
     task: Option<tokio::task::JoinHandle<Reload>>,
     manual: bool,
@@ -127,7 +132,8 @@ impl Settings {
     pub async fn next(&mut self) -> (Result<Config, String>, bool) {
         loop {
             tokio::select! {
-                Some(()) = self.changes.recv(), if self.watcher.is_some() => {
+                Some(rearm) = self.changes.recv(), if self.watcher.is_some() => {
+                    if rearm { self.watcher = None; }
                     self.deadline = Some(Instant::now() + Duration::from_millis(100));
                 }
                 _ = tokio::time::sleep_until(self.deadline.unwrap_or_else(Instant::now)),

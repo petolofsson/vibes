@@ -2,6 +2,7 @@
 //! operations remain cancellable and only a successful read changes the view.
 use super::super::library::{Library, details};
 use super::*;
+use crate::audio::Backend as AudioDecoder;
 use crossterm::event::MediaKeyCode;
 use vibes::{
     app::{
@@ -34,7 +35,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 "",
                 "The local Python helper can act as you. Only use it if trusted.",
                 "After a channel check, YouTube Music can link your searches,",
-                "song choices and opened Browse sections to your account.",
+                "song choices, Liked Songs reads and opened Browse sections.",
                 "The session file stays unchanged. Playback gets no credentials.",
                 "This choice lasts until sign-out, even with remembered login.",
             ],
@@ -47,7 +48,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         &mut self,
         session: &mut impl Account,
         external: &mut impl Player,
-        mut start_audio: impl FnMut(&mut Streams, TrackId, Intent) -> Active,
+        mut start_audio: impl FnMut(&mut Streams, TrackId, Intent, Option<AudioDecoder>) -> Active,
     ) -> Result<Exit, Error> {
         let mut library = Library::default();
         let mut app = App::music(self.config.clone(), self.authorized_audio);
@@ -90,7 +91,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut load_collection = true;
         let mut refresh = sync::Refresh::default();
         let cache_paths = self.cache_client.clone().zip(self.cache_path.clone());
-        if cache_paths.is_some() || personal.is_some() {
+        if cache_paths.is_some() || personal.is_some() || self.remember {
             let open = async {
                 let channel = session.owner().await?;
                 let Some((client, path)) = cache_paths else {
@@ -128,6 +129,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     loading.preload.stop();
                     app.notice = "Channel check unavailable. Try Playlists later".into();
                 }
+                Err(_) if self.remember => {
+                    app.notice =
+                        "Channel check failed. Cache and automatic renewal unavailable".into();
+                }
                 Err(_) => app.notice = "Playlist cache unavailable. Using session memory".into(),
             }
         }
@@ -154,6 +159,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         {
             return Ok(exit);
         }
+        let mut recorder = cache::listening::Recorder::default();
+        if self.authorized_audio {
+            recorder.restore(&mut app, &mut library);
+        } else {
+            app.streaming_library(library.browse_session.is_some(), None);
+        }
         let mut thread = comments::Thread::default();
         let mut lyrics = lyrics::Lyrics::default();
         let mut related = related::Related::default();
@@ -164,11 +175,16 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut dirty = true;
         let exit = 'player: loop {
             if dirty {
+                if self.authorized_audio {
+                    recorder.update(&mut app, &mut library, false);
+                }
                 if let Some(cache) = &mut library.cache
                     && cache.checkpoint(false).await.is_err()
                 {
                     library.cache = None;
-                    app.notice = "Could not save playlists. Using session memory".into();
+                    self.cache_failed = true;
+                    app.streaming_library(library.browse_session.is_some(), None);
+                    app.notice = "Cache write failed. Use vibes cache clear after exit".into();
                 }
                 loading.sync(&mut app, &library, session);
                 if !loading.opening() {
@@ -179,12 +195,19 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     &library,
                     self.radio_allowed && !loading.extending_queue(&app),
                 );
+                streams.quality(app.data_saver).await;
                 if self.prepare_allowed {
                     let p = &app.player;
+                    streams.sync_queue(p.revision());
                     let intent = p.intent();
                     let next = p
                         .queue()
                         .get(p.current() + 1)
+                        .or_else(|| {
+                            p.queue()
+                                .first()
+                                .filter(|_| p.repeat == Repeat::All && p.queue().len() > 1)
+                        })
                         .filter(|_| {
                             p.status == AudioStatus::Playing
                                 && !intent.paused
@@ -248,7 +271,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 result = loading.next(session) => {
                     if let Some(page) = result? {
                         loading.complete(page, &mut app, &mut library)?;
-                        self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                        if std::mem::take(&mut loading.collection_updated) {
+                            refresh.collection_updated(&library);
+                        }
+                        self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
                         dirty = true;
                     }
                     continue;
@@ -277,7 +303,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 }
                 result=radio.next()=>{
                     radio.complete(&mut app,&mut library,result);
-                    self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                    self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
                     dirty=true;
                     continue;
                 }
@@ -288,11 +314,17 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         if app.queue_cursor==before_queue {app.queue_cursor=app.player.current();}
                     }
                     if matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
-                        self.drive(&app,&library,before,&mut streams, &mut start_audio).await?;
+                        self.drive(&app,&library,before,&mut streams, effect == UpdateEffect::Ended, &mut start_audio).await?;
                     } else if matches!(app.player.status, AudioStatus::Ended | AudioStatus::Failed(_)) {
                         self.stop_audio().await?;
                     }
                     dirty = true;
+                    continue;
+                }
+                _=tokio::time::sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)), if app.sleep.is_some()=>{
+                    app.expire_sleep(std::time::Instant::now());
+                    self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
+                    dirty=true;
                     continue;
                 }
                 _ = tokio::time::sleep_until(hint.unwrap_or(start)), if hint.is_some() => {
@@ -359,6 +391,20 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             }
             while let Some(request) = app.take_music_request() {
                 match request {
+                    MusicRequest::ListeningHistory
+                    | MusicRequest::SaveQueue(_)
+                    | MusicRequest::RecordHistory(_)
+                    | MusicRequest::ClearHistory => {
+                        if self.authorized_audio {
+                            recorder.configure(&mut app, &mut library, request);
+                        }
+                        continue;
+                    }
+                    MusicRequest::RefreshPlaylist { page } => {
+                        if let Some(source) = library.source(page) {
+                            refresh.supersede(source);
+                        }
+                    }
                     MusicRequest::Compose { track, parent } => {
                         if !self.comments || app.comments_target() != Some(track) {
                             continue;
@@ -418,10 +464,20 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     break 'player exit;
                 }
             }
-            self.drive(&app, &library, before, &mut streams, &mut start_audio)
-                .await?;
+            self.drive(
+                &app,
+                &library,
+                before,
+                &mut streams,
+                false,
+                &mut start_audio,
+            )
+            .await?;
             dirty = true;
         };
+        if self.authorized_audio && exit == Exit::Close {
+            recorder.update(&mut app, &mut library, true);
+        }
         if let Some(cache) = &mut library.cache
             && cache.checkpoint(true).await.is_err()
         {
@@ -437,12 +493,18 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         library: &Library,
         before: Intent,
         streams: &mut Streams,
-        start_audio: &mut impl FnMut(&mut Streams, TrackId, Intent) -> Active,
+        natural_end: bool,
+        start_audio: &mut impl FnMut(&mut Streams, TrackId, Intent, Option<AudioDecoder>) -> Active,
     ) -> Result<(), Error> {
         if self.authorized_audio {
             let intent = app.player.intent();
+            let mut decoder = None;
             if before.generation != intent.generation {
-                self.stop_audio().await?;
+                if !natural_end || intent.stopped || intent.paused {
+                    self.stop_audio().await?;
+                } else if let Some(active) = self.active.take() {
+                    decoder = active.finish().await.map_err(|_| Failure::PlaybackTask)?;
+                }
             }
             if let Some(active) = &self.active {
                 if before != intent {
@@ -453,7 +515,8 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     .track(intent.entry.track.get())
                     .and_then(|row| row.track.clone())
                     .ok_or(Error::Response)?;
-                self.active = Some(start_audio(streams, track, intent));
+                streams.sync_queue(app.player.revision());
+                self.active = Some(start_audio(streams, track, intent, decoder));
             }
         }
         Ok(())
@@ -494,10 +557,21 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             return Ok(None);
         }
         let (query, parent) = match request {
+            ListeningHistory | SaveQueue(_) | RecordHistory(_) | ClearHistory => {
+                unreachable!("player handles local listening choices")
+            }
             Compose { .. } | SubmitComment { .. } => {
                 unreachable!("comment requests are bound to the active thread")
             }
-            Sections { .. } | Folder { .. } | Shelf { .. } | RefreshBrowse { .. } => {
+            RefreshPlaylist { page } => {
+                if app.browse_request_current(&request)
+                    && let Some(source) = library.source(page)
+                {
+                    loading.refresh_playlist(app, page, source.clone(), session);
+                }
+                return Ok(None);
+            }
+            LikedSongs | Sections { .. } | Folder { .. } | Shelf { .. } | RefreshBrowse { .. } => {
                 match self.allow_catalog().await? {
                     Open => self.catalog_allowed = true,
                     Quit => return Ok(Some(Exit::Close)),

@@ -68,7 +68,7 @@ def check(root, action, binary):
             frame(OPEN, "Playing    Blue Hour")
             frame(b" E", "Paused    Streetlights")
             frame(b"/piano\r", "Glass Piano")
-            frame(b"b", "Simulated devices")
+            frame(b"a", "Simulated devices")
             frame(b"ss"+OPEN, "Disconnected")
             frame(OPEN, "Choose a connected device")
             os.write(master, b"\x1bOR")

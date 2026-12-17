@@ -188,6 +188,7 @@ def check_personal(catalog, home, rows, mix):
                       {"kind": "lyrics", "seed": "00000000000"},
                       dict(playlist, folder="artist"), dict(playlist, key="../outside")]:
             denied(other, owner, data, "InvalidSession")
+        through_pipe({"kind": "liked"}, None, expected_exit=5)
         through_pipe(request, None, data, expected_exit=5)
         assert not calls
         through_pipe(request, "UC" + "B" * 22, data, expected_exit=4)
@@ -220,7 +221,7 @@ def check_personal(catalog, home, rows, mix):
         assert through_pipe(search, owner, data) == []
         assert calls == ["account/account_menu", "search"]
         stop_after_check = True
-        for lookup in [dict(request, group="explore"), dict(request, group="charts"),
+        for lookup in [{"kind": "liked"}, dict(request, group="explore"), dict(request, group="charts"),
                        {"kind": "discovery"}, dict(playlist, key="PL0123456789"),
                        dict(playlist, folder="artist", key=owner),
                        dict(playlist, folder="album", key="MPRE01234567"),
@@ -238,7 +239,7 @@ def check_personal(catalog, home, rows, mix):
         assert calls == ["account/account_menu"]
         replies["browse"] = dict(home, responseContext={"mainAppWebResponseContext": {"loggedOut": True}})
         denied(request, owner, data, "WrongChannel")
-    print("Signed-in Browse sections, folders, mixes, search, picks, radio and discovery passed. Rejected invalid sessions, unrelated reads and wrong channels.")
+    print("Signed-in Browse sections, folders, mixes, search, picks, radio, discovery and Liked Songs passed. Rejected invalid sessions, unrelated reads and wrong channels.")
 
 
 if __name__ == "__main__":

@@ -192,12 +192,20 @@ impl App {
             self.frame_bottom(h).saturating_sub(y),
         )
     }
+    pub(crate) fn list_search_height(&self) -> u16 {
+        if self.height >= 17 && matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..))) {
+            3
+        } else {
+            1
+        }
+    }
     pub(crate) fn list_row(&self) -> u16 {
         self.frame_top()
             + 1
             + u16::from(self.height >= 12)
             + u16::from(self.height >= 20)
             + u16::from(self.wide())
+            + (self.list_search_height() - 1)
     }
     pub fn page(&self) -> usize {
         let bottom = self.stack().map_or_else(
@@ -225,5 +233,8 @@ impl App {
         self.reflow_thread();
         let page = self.page();
         self.nav.view.ensure_visible(page);
+        if let Some(view) = &mut self.filter_draft {
+            view.ensure_visible(page);
+        }
     }
 }

@@ -125,13 +125,15 @@ impl Budget {
 impl Job {
     pub(super) async fn run(
         self,
-        token: Zeroizing<String>,
+        access: SharedAccess,
         mut endpoint: Option<Endpoint>,
         budget: Budget,
     ) -> Result<Option<Page>, Error> {
         self.fetch(async |op: Batch<'_>| {
             sleep(Duration::from_millis(500)).await;
             budget.charge()?;
+            // Large lists can span a token rotation. Snapshot each batch separately.
+            let token = access.borrow().token.clone();
             op.request(&token)
                 .send(&mut endpoint)
                 .await

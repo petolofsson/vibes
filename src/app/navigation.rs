@@ -90,7 +90,12 @@ impl App {
             (_, route) => route,
         };
         if !matches!(route, Route::Local(_)) || self.view().route != route {
-            self.nav.push(route);
+            let mut view = View::new(route);
+            view.tags = self.view().tags.clone();
+            if let Some(lib) = &self.library {
+                view.sync_library(lib);
+            }
+            self.nav.push_view(view);
         }
         self.sync_sidebar();
         self.focus = Pane::List;
@@ -170,14 +175,23 @@ impl App {
         }
     }
 
+    pub(super) fn finish_list_action(&mut self) {
+        if !self.view().filter.is_empty() {
+            self.nav.view.finish_filter();
+            self.nav.view.ensure_visible(self.page());
+        }
+    }
+
     pub(super) fn play_track(&mut self, id: u16) {
         if let Some(at) = self.player.queue().iter().position(|e| e.track.get() == id) {
             self.open_entry(at)
         } else if self.player.append(&[id]) {
             self.player.play(self.player.queue().len() - 1)
         } else {
-            self.notice = "Queue limit reached".into()
+            self.notice = "Queue limit reached".into();
+            return;
         }
+        self.finish_list_action();
         self.lyric = None;
     }
     pub(super) fn open(&mut self) {

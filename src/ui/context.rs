@@ -6,21 +6,21 @@ mod tracks;
 impl Screen<'_> {
     fn info_tabs(&mut self, body: Rect, y: u16, pane: Pane, stacked: bool) {
         let short = self.area.width < 40;
-        let tabs = [
-            ("Lyrics", Lyrics, Pane::Lyrics),
-            (
-                if short { "Cmts" } else { "Comments" },
-                Comments,
-                Pane::Comments,
-            ),
-            ("Related", Related, Pane::Related),
-            ("Queue", Queue, Pane::Queue),
-        ];
+        let tabs = self.app.info_tabs().map(|(action, pane)| {
+            let name = match pane {
+                Pane::Lyrics => "Lyrics",
+                Pane::Comments if short => "Cmts",
+                Pane::Comments => "Comments",
+                Pane::Related => "Related",
+                Pane::Queue => "Queue",
+                _ => unreachable!("only Info panes have tabs"),
+            };
+            (name, action, pane)
+        });
         let gap = if short { "|" } else { " | " };
         let left = if stacked {
             let span = tabs
-                .iter()
-                .filter(|(_, action, _)| self.app.supported(*action))
+                .clone()
                 .map(|(name, _, _)| name.len() + gap.len())
                 .sum::<usize>()
                 .saturating_sub(gap.len());
@@ -33,9 +33,6 @@ impl Screen<'_> {
         }
         let mut x = left;
         for (name, action, which) in tabs {
-            if !self.app.supported(action) {
-                continue;
-            }
             if x > left {
                 self.put(x, y, gap.len() as u16, gap, self.p.soft);
                 x += gap.len() as u16;

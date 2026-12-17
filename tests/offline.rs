@@ -93,9 +93,8 @@ fn journey() {
         for _ in 0..5 {
             send(&mut a, Down)
         }
-        keys(&mut a, "V");
+        a.input(KeyEvent::new(Char('n'), KeyModifiers::CONTROL), 0);
         send(&mut a, Down);
-        keys(&mut a, "V");
         a.input(KeyEvent::new(Char('n'), KeyModifiers::CONTROL), 0);
         assert_eq!(a.player.queue().len(), 5);
         assert!(a.layer.is_none());
@@ -116,7 +115,9 @@ fn journey() {
         send(&mut a, Esc);
         assert_eq!(a.view().selected(), Some(Item::Track(7)));
         a.player.advance(1);
-        keys(&mut a, "L");
+        send(&mut a, Tab);
+        send(&mut a, Right);
+        assert_eq!(a.focus, Pane::Lyrics);
         assert!(screen(&a, true).contains("Count every window"));
         send(&mut a, Down);
         assert!(a.lyric.is_some());
@@ -142,12 +143,15 @@ fn pictures() {
     for (w, h) in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1)] {
         let mut a = App::default();
         a.resize(w, h);
+        a.config.keys = Config::parse("schema_version=1\n[keys]\nrange='Shift+V'")
+            .expect("valid range shortcut")
+            .keys;
         keys(&mut a, "5sVsVw");
         insta::assert_snapshot!(format!("album_{w}_{h}"), screen(&a, false));
         a.config.ui.plain = true;
-        keys(&mut a, "gl");
+        keys(&mut a, "as\n");
         insta::assert_snapshot!(format!("library_{w}_{h}"), screen(&a, true));
-        keys(&mut a, "L");
+        send(&mut a, Tab);
         if w == 80 {
             insta::assert_snapshot!("compact_lyrics", screen(&a, false))
         }
@@ -175,7 +179,7 @@ fn edit_shortcuts_prefixes_and_reload() {
     a.paste("q");
     assert!(!a.quit);
     a.reconfigure(Config::parse(
-        "schema_version=1\n[keys]\nfilter=['x','g x']",
+        "schema_version=1\n[keys]\nfilter=['x','g x']\ntheme='T'\nrelated='g e'",
     ));
     keys(&mut a, "g");
     assert!(!a.on_time(349));
@@ -185,7 +189,7 @@ fn edit_shortcuts_prefixes_and_reload() {
     assert!(!a.prefix.active());
     keys(&mut a, "gq");
     assert!(!a.quit);
-    for value in ["['Ctrl+H']", "['g']", "['s']", "['x','x']", "['Ctrl+S']"] {
+    for value in ["['Ctrl+H']", "['z']", "['s']", "['x','x']", "['Ctrl+S']"] {
         a.reconfigure(Config::parse(&format!(
             "schema_version=1\n[keys]\nfilter={value}"
         )));
@@ -195,7 +199,7 @@ fn edit_shortcuts_prefixes_and_reload() {
     assert!(screen(&a, false).contains("X, G X"));
     keys(&mut a, "\x1b");
     keys(&mut a, "gx");
-    assert!(screen(&a, false).contains("FILTER"));
+    assert!(screen(&a, false).contains("Filter │ Type to filter"));
     keys(&mut a, "\x1bTs");
     assert_eq!(a.theme(), Theme::Absinthe);
     keys(&mut a, "\x1b");
@@ -211,6 +215,9 @@ fn edit_shortcuts_prefixes_and_reload() {
 #[test]
 fn filtered_marks_apply_only_to_the_chosen_scope() {
     let mut a = App::default();
+    a.reconfigure(Config::parse(
+        "schema_version=1\n[keys]\nmark_scope='Alt+M'\nrange='Shift+V'",
+    ));
     keys(&mut a, "5sVsV/signal\n");
     assert!(screen(&a, false).contains("1 outside filter"));
     a.input(KeyEvent::new(Char('m'), KeyModifiers::ALT), 0);
@@ -221,12 +228,9 @@ fn filtered_marks_apply_only_to_the_chosen_scope() {
     assert_eq!(a.view().marks, BTreeSet::from([7]));
     keys(&mut a, "u");
     assert_eq!(a.player.queue().len(), 3);
-    keys(&mut a, "/");
-    for _ in 0..6 {
-        send(&mut a, Backspace)
-    }
-    keys(&mut a, "\nv");
-    assert_eq!(a.view().selected(), Some(Item::Track(7)));
+    assert!(a.view().filter.is_empty());
+    keys(&mut a, "v");
+    assert_eq!(a.view().selected(), Some(Item::Track(6)));
 }
 
 #[test]
@@ -247,13 +251,14 @@ fn stale_pages_retry_and_parent_bound() {
     assert!(screen(&a, false).contains("retry"));
     send(&mut a, Enter);
     assert_eq!(*a.view().route(), Route::Search("night".into()));
-    keys(&mut a, "gl\ni");
+    a.reconfigure(Config::parse("schema_version=1\n[keys]\nartist='i'"));
+    keys(&mut a, "as\n\ni");
     assert!(matches!(
         *a.view().route(),
         Route::Collection(Item::Artist(0))
     ));
     for _ in 0..80 {
-        keys(&mut a, "gh")
+        keys(&mut a, "aw\n")
     }
     assert_eq!(a.nav.parents.len(), 64);
 }
@@ -278,7 +283,8 @@ proptest! {
     #[test]
     fn arbitrary_sizes(w in 1u16..180,h in 1u16..60){
         let mut a=App::default();a.resize(w,h);
-        for action in ["gl","?","\x1bL","z","\x1b/","\x1bgt","T","\x1bb"]{
+        a.reconfigure(Config::parse("schema_version=1\n[keys]\nlyrics='L'\ntransliteration='g t'\ntheme='T'"));
+        for action in ["as\n","?","\x1bL","z","\x1b/","\x1bgt","T","\x1ba"]{
             keys(&mut a,action);screen(&a,true);
         }
     }
@@ -295,7 +301,7 @@ fn transport_and_tiny_screen_safeguards() {
     a.player.advance(2);
     assert_eq!((a.player.volume(), a.player.seconds), (80, 80));
     assert!(!a.player.paused && !a.player.muted);
-    keys(&mut a, "Ls\n");
+    keys(&mut a, "ds\n");
     assert_eq!(a.player.seconds, 83);
     keys(&mut a, "\x1bEQ");
     assert_eq!(
@@ -415,29 +421,38 @@ fn play_next_undo_expires_when_the_inserted_entry_starts() {
 }
 
 #[test]
-fn help_logo_adapts_to_space_and_leaves_the_player_untouched() {
+fn help_reflows_by_task_and_leaves_the_player_untouched() {
     for map in ["left", "vim"] {
         let mut a = App::default();
         a.config = Config::parse(&format!("schema_version=1\n[ui]\nkeymap='{map}'")).unwrap();
-        for (w, h, peak) in [(80, 24, "^^"), (120, 35, ".^.")] {
-            a.resize(w, h);
-            let player = screen(&a, false);
-            assert!(player.starts_with("\n  vibes  "));
-            assert!(!player.contains("BROWSE"));
-            keys(&mut a, "?");
-            let help = screen(&a, true);
-            assert!(help.contains(peak) && help.contains("▀▀▀▀▀"));
-            assert!(help.contains("Toggle title sort"));
-            // The monochrome meter distinguishes empty ticks by shape.
-            assert!(help.contains("▮▮▮▮▮▮▮▮▯▯"));
-            assert_eq!(screen(&a, false), help.replace('▯', "▮"));
-            a.resize(79, 24);
-            assert!(!screen(&a, true).contains("▀▀▀▀▀"));
-            a.resize(w, h);
-            assert_eq!(screen(&a, true), help);
-            keys(&mut a, "\x1b");
-            assert_eq!(screen(&a, false), player);
-        }
+        a.resize(120, 35);
+        let player = screen(&a, false);
+        keys(&mut a, "?");
+        let help = screen(&a, true);
+        let header = help.lines().find(|line| line.contains("Queue ─")).unwrap();
+        assert!(header.contains("Navigation") && header.contains("›Tracks & playlists"));
+        assert!(help.contains("Toggle title sort") && help.contains("Application"));
+        assert!(help.contains("▮▮▮▮▮▮▮▮▯▯"));
+        assert_eq!(
+            screen(&a, false),
+            help.replace('▯', "▮").replace("[/]", " / ")
+        );
+        a.resize(80, 24);
+        assert!(
+            screen(&a, true)
+                .lines()
+                .any(|line| line.contains("Queue ─") && line.contains("Search & browse"))
+        );
+        a.resize(39, 41);
+        assert!(
+            screen(&a, true)
+                .lines()
+                .any(|line| line.contains("Queue ─") && !line.contains("Search & browse"))
+        );
+        a.resize(120, 35);
+        assert_eq!(screen(&a, true), help);
+        keys(&mut a, "\x1b");
+        assert_eq!(screen(&a, false), player);
         a.config.ui.plain = true;
         keys(&mut a, "?");
         assert!(screen(&a, true).is_ascii());
@@ -445,25 +460,29 @@ fn help_logo_adapts_to_space_and_leaves_the_player_untouched() {
 }
 
 #[test]
-fn help_gives_long_bindings_priority_over_the_logo() {
+fn help_wraps_custom_aliases_without_losing_keys() {
     let mut a = App::default();
     a.resize(80, 24);
-    keys(&mut a, "?");
+    keys(&mut a, "?/append");
     a.reconfigure(Config::parse(
         "schema_version=1\n[keys]\nappend=['F9','F10','F11','F12']",
     ));
+    for (w, h) in [(80, 24), (120, 35), (39, 14)] {
+        a.resize(w, h);
+        let help = screen(&a, true);
+        assert!(help.contains("F9, F10, F11, F12") && help.contains("Add to end of queue"));
+    }
+    a.resize(20, 15);
     let help = screen(&a, true);
-    assert!(help.contains("F9, F10, F11, F12"));
-    assert!(!help.contains("▀▀▀▀▀"));
-    a.resize(120, 35);
-    let help = screen(&a, true);
-    assert!(help.contains("F9, F10, F11, F12") && help.contains("[#]"));
+    for alias in ["F9", "F10", "F11", "F12"] {
+        assert!(help.contains(alias));
+    }
 }
 
 #[test]
 fn browse_uses_main_list_and_notes_follow_playing_track() {
     let mut a = App::default();
-    a.reconfigure(Config::parse("schema_version=1\n[keys]\nrecommendations='g r'\ndiscovery='g d'\nradio='g a'\ncomments='g c'"));
+    a.reconfigure(Config::parse("schema_version=1\n[keys]\nrecommendations='g r'\ndiscovery='g d'\nradio='g a'\ncomments='g c'\nrelated='g e'"));
     keys(&mut a, "gr");
     assert!(matches!(
         *a.view().route(),
@@ -715,7 +734,8 @@ fn narrow_player_keeps_tracks_and_restores_the_focused_pane() {
 #[test]
 fn narrow_panes_and_playback_fit_at_each_height() {
     let mut a = App::default();
-    a.config = Config::parse("schema_version=1\n[keys]\ncomments='g c'").unwrap();
+    a.config = Config::parse("schema_version=1\n[keys]\ncomments='g c'\nlyrics='L'\nrelated='g e'")
+        .unwrap();
     for w in 20..40 {
         for h in 10..=25 {
             a.resize(w, h);

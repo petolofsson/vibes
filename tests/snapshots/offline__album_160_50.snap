@@ -3,7 +3,7 @@ source: tests/offline.rs
 expression: "screen(&a, false)"
 ---
 
-  vibes  ‹ Home / Night Lines                                                                                            Playlists  Browse  Info  OFFLINE DEMO
+  vibes  ‹ Home / Night Lines                                                                                      Menu  Playlists  Browse  Info  OFFLINE DEMO
 
  ╭────────────────┬─ › TRACKS ─ 06 / 24 ──────────────────────────────────────────────────────── × 2 marked ──┬───────────────────────────────────────────────╮
  │                │  Night Lines  /  North Ferry  /  24 tracks                                  [+ Playlist]  │                                               │
@@ -47,7 +47,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━•────────────────────────────────────────────────────────────────────────────────────────────── −03:00   │
  │                                                                                                                                                            │
- │   <      ⏸      >                                              Window Seat  ·  North Ferry  [+]                                          ▮▮▮▮▮▮▮▮▮▮  80%   │
+ │   <      ⏸      >  Shuffle                                     Window Seat  ·  North Ferry  [+]                              Repeat      ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ␣ play/pause   ↵ select   Alt+A add selected   ⌃N append   / filter   ⌃A add   B browse   V sort   ⇧T theme   ⇧R reload          ? help   ⌃C quit
+  WASD nav   ␣ play/pause   ↵ select   ⌃N append   / filter   ⌃A add   V sort                                                                 ? help   ⌃C quit

@@ -327,6 +327,13 @@ pub(super) fn https() -> Result<reqwest::ClientBuilder, Error> {
 
 pub(super) trait Account {
     fn expires(&self) -> Instant;
+    fn watchdog(&mut self) -> futures_util::future::LocalBoxFuture<'static, Option<Error>> {
+        let deadline = self.expires();
+        Box::pin(async move {
+            tokio::time::sleep_until(deadline).await;
+            None
+        })
+    }
     async fn owner(&mut self) -> Result<String, Error>;
     fn refresh(&self, job: Job) -> impl Future<Output = Result<Option<Page>, Error>> + 'static;
     fn read(&mut self, query: Read<'_>) -> impl Future<Output = Result<Page, Error>> + 'static;
@@ -357,16 +364,70 @@ fn renewal_error(data: &[u8]) -> Error {
     }
 }
 
+struct Access {
+    token: Zeroizing<String>,
+    expires: Instant,
+    owner: Option<String>,
+}
+
+type SharedAccess = std::rc::Rc<std::cell::RefCell<Access>>;
+
+// Keep existing requests and quota budgets intact. New requests snapshot the
+// current token. Never retry a failed write or silently switch accounts.
+async fn maintain(
+    access: SharedAccess,
+    mut renew: impl AsyncFnMut() -> Result<Option<Access>, Error>,
+) -> Option<Error> {
+    use tokio::time::{sleep_until, timeout_at};
+    let lead = Duration::from_secs(120);
+    loop {
+        let deadline = access.borrow().expires;
+        if deadline <= Instant::now() + lead {
+            sleep_until(deadline).await;
+            return None;
+        }
+        sleep_until(deadline - lead).await;
+        if Instant::now() >= deadline || access.borrow().owner.is_none() {
+            sleep_until(deadline).await;
+            return None;
+        }
+        let renewed = timeout_at(deadline, renew()).await;
+        if Instant::now() >= deadline {
+            return None;
+        }
+        match renewed {
+            Ok(Ok(Some(next))) if next.owner != access.borrow().owner => {
+                return Some(Error::Expired);
+            }
+            Ok(Ok(Some(next))) if next.expires > deadline => *access.borrow_mut() = next,
+            Ok(Err(Error::Expired)) => return Some(Error::Expired),
+            _ => {
+                crate::diagnostics::log::warn("youtube", "renewal_unavailable");
+                sleep_until(deadline).await;
+                return None;
+            }
+        }
+    }
+}
+
 pub(super) struct Session {
     pub saved: Option<super::vault::Saved>,
     public_comments: bool,
     refresh_budget: refresh::Budget,
-    token: Zeroizing<String>,
+    access: SharedAccess,
+    renewal: Option<(Desktop, String)>,
     data: std::rc::Rc<std::cell::RefCell<Option<Endpoint>>>,
-    expires: Instant,
 }
 
 impl Session {
+    pub fn remember(&mut self, client: &Desktop, binding: &str) {
+        self.renewal = Some((client.clone(), binding.to_owned()));
+    }
+
+    fn token(&self) -> Zeroizing<String> {
+        self.access.borrow().token.clone()
+    }
+
     pub async fn exchange(
         client: &Desktop,
         grant: Grant,
@@ -411,9 +472,14 @@ impl Session {
                 .transpose()?,
             public_comments: scope == super::COMMENTS_SCOPE,
             refresh_budget: refresh::Budget::new(),
-            token,
+            access: std::cell::RefCell::new(Access {
+                token,
+                owner: None,
+                expires: start + Duration::from_secs(grant.expires_in.min(3600)),
+            })
+            .into(),
+            renewal: None,
             data: Default::default(),
-            expires: start + Duration::from_secs(grant.expires_in.min(3600)),
         })
     }
 }
@@ -421,30 +487,61 @@ impl Session {
 impl Account for Session {
     async fn owner(&mut self) -> Result<String, Error> {
         let mut endpoint = None;
-        let bytes = Request::Sync(&self.token, refresh::Operation::Owner)
+        let bytes = Request::Sync(&self.token(), refresh::Operation::Owner)
             .send(&mut endpoint)
             .await
             .inspect_err(|error| self.refresh_budget.observe(error))?;
         self.data.replace(endpoint);
-        refresh::owner(&bytes)
+        let owner = refresh::owner(&bytes)?;
+        self.access.borrow_mut().owner = Some(owner.clone());
+        Ok(owner)
     }
 
     fn refresh(&self, job: Job) -> impl Future<Output = Result<Option<Page>, Error>> + 'static {
         job.run(
-            self.token.clone(),
+            self.access.clone(),
             self.data.borrow().clone(),
             self.refresh_budget.clone(),
         )
     }
 
     fn expires(&self) -> Instant {
-        self.expires
+        self.access.borrow().expires
+    }
+
+    fn watchdog(&mut self) -> futures_util::future::LocalBoxFuture<'static, Option<Error>> {
+        let Some((client, binding)) = self.renewal.take() else {
+            let deadline = self.expires();
+            return Box::pin(async move {
+                tokio::time::sleep_until(deadline).await;
+                None
+            });
+        };
+        let access = self.access.clone();
+        let scope = super::scope(self.public_comments);
+        Box::pin(async move {
+            maintain(access, async || {
+                let Some(mut next) = super::session::renew_saved(&client, scope, &binding).await?
+                else {
+                    // Local logout or a changed agreement leaves the existing access
+                    // token to expire normally. It does not revoke or erase the cache.
+                    return Ok(None);
+                };
+                next.owner().await?;
+                Ok(Some(
+                    std::rc::Rc::into_inner(next.access)
+                        .ok_or(Error::Response)?
+                        .into_inner(),
+                ))
+            })
+            .await
+        })
     }
 
     fn read(&mut self, query: Read<'_>) -> impl Future<Output = Result<Page, Error>> + 'static {
         let page = query.page.map(str::to_owned);
         let source = query.source;
-        let token = self.token.clone();
+        let token = self.token();
         let data = self.data.clone();
         let budget = self.refresh_budget.clone();
         async move {
@@ -478,7 +575,7 @@ impl Account for Session {
     ) -> impl Future<Output = Result<Page, Error>> + 'static {
         // Share the authenticated session's existing HTTP pool. Speculative
         // reads never retry or follow a continuation in the background.
-        let token = self.token.clone();
+        let token = self.token();
         let budget = self.refresh_budget.clone();
         let mut endpoint = self.data.borrow().clone();
         async move {
@@ -498,7 +595,7 @@ impl Account for Session {
     ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static {
         // This cancellable read can coexist with the player and playlist requests.
         let mut endpoint = self.data.borrow().clone();
-        let token = self.public_comments.then(|| self.token.clone());
+        let token = self.public_comments.then(|| self.token());
         async move {
             let token = token.ok_or(Error::Scope)?;
             if let Some(parent) = parent {
@@ -533,7 +630,7 @@ impl Account for Session {
             return Err(Error::Scope);
         }
         let mut endpoint = self.data.borrow().clone();
-        let data = Request::Comments(&self.token, Operation::Channel)
+        let data = Request::Comments(&self.token(), Operation::Channel)
             .send(&mut endpoint)
             .await?;
         comments::channel(&data)
@@ -549,7 +646,7 @@ impl Account for Session {
         // Never replay an insert, even if the response is lost.
         let mut endpoint = self.data.borrow().clone();
         Request::Comments(
-            &self.token,
+            &self.token(),
             match parent {
                 Some(parent) => Operation::Reply(parent, text),
                 None => Operation::Post(id, text),
@@ -561,7 +658,7 @@ impl Account for Session {
     }
 
     async fn revoke(self) -> Result<(), Error> {
-        Request::Revoke(&self.token)
+        Request::Revoke(&self.token())
             .send(&mut None)
             .await
             .map(|_| ())
@@ -851,6 +948,66 @@ mod tests {
         assert_eq!(revoke.body().unwrap().as_bytes().unwrap(), b"token=TOKEN");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn remembered_playback_renews_for_eight_hours_and_rejects_a_channel_change() {
+        let start = Instant::now();
+        let credentials = |owner: &str| Access {
+            token: Zeroizing::new("synthetic".into()),
+            expires: Instant::now() + Duration::from_secs(3600),
+            owner: Some(owner.into()),
+        };
+        let access: SharedAccess = std::cell::RefCell::new(credentials("one")).into();
+        let mut count = 0;
+        let result = maintain(access.clone(), async || {
+            count += 1;
+            Ok(Some(credentials(if count <= 8 { "one" } else { "two" })))
+        })
+        .await;
+        assert_eq!(result, Some(Error::Expired));
+        assert_eq!(count, 9);
+        assert!(start.elapsed() > Duration::from_secs(8 * 3600));
+        assert_eq!(access.borrow().owner.as_deref(), Some("one"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unavailable_grants_and_network_outages_preserve_the_original_deadline() {
+        for network_failure in [false, true] {
+            let deadline = Instant::now() + Duration::from_secs(3600);
+            let access = std::cell::RefCell::new(Access {
+                token: Zeroizing::new("synthetic".into()),
+                expires: deadline,
+                owner: Some("one".into()),
+            })
+            .into();
+            let mut attempts = 0;
+            let result = maintain(access, async || {
+                attempts += 1;
+                if network_failure {
+                    Err(Error::Network)
+                } else {
+                    Ok(None)
+                }
+            })
+            .await;
+            assert_eq!(attempts, 1);
+            assert_eq!(result, None);
+            assert_eq!(Instant::now(), deadline);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_renewal_cannot_extend_access() {
+        let deadline = Instant::now() + Duration::from_secs(3600);
+        let access = std::cell::RefCell::new(Access {
+            token: Zeroizing::new("synthetic".into()),
+            expires: deadline,
+            owner: Some("one".into()),
+        })
+        .into();
+        assert_eq!(maintain(access, std::future::pending).await, None);
+        assert_eq!(Instant::now(), deadline);
+    }
+
     #[test]
     fn validate_granted_scope_and_expiry() {
         let now = Instant::now();
@@ -874,8 +1031,8 @@ mod tests {
                 Err(Error::Scope)
             ));
         }
-        assert_eq!(session.expires, now + Duration::from_secs(3600));
-        assert_eq!(*session.token, "A");
+        assert_eq!(session.expires(), now + Duration::from_secs(3600));
+        assert_eq!(*session.token(), "A");
         assert!(matches!(
             Session::parse(&bytes(&format!("{SCOPE} email"), 1, "X"), now, SCOPE),
             Err(Error::Scope)

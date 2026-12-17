@@ -25,6 +25,40 @@
 
 ## Results
 
+### Private audio transitions
+
+**Phase 6.1 · Linux · 2026-12-17** — Default release tests on a modified `915b415` checkout. CachyOS 7.3.7-2-cachyos x86_64, Ryzen 7 9800X3D, 16 logical CPUs, performance governor, 30.5 GiB RAM, Rust 1.96.0, mpv 0.42.0 with null output and FFmpeg 9.1. Cargo.lock SHA-256 `a4f0f8404681e4b5318abc256020649df20c6f6579cdbddcd05978714297b65e`. Other jobs could run concurrently. No terminal rendering, resolver, live provider, credentials or hardware output.
+
+Run the [fixtures](../src/youtube/direct/transfer/tests/measurements.rs) separately so the allocator from one run cannot affect the next.
+
+```sh
+cargo test --locked --offline --release --bin vibes measure_transitions -- --ignored --nocapture --test-threads=1
+cargo test --locked --offline --release --bin vibes measure_long_buffer -- --ignored --nocapture --test-threads=1
+```
+
+A generated 750 ms WebM/Opus tone leads into a 12 s tone. A loopback server delays each response for the second song by 150 ms. Preload trials finish the prefix request before the first song starts. The old path closes mpv, starts another process and then opens the stream. The new path opens the stream while checking the existing process. Each trial applies the first end to the player and waits for Playing on the new generation. Five interleaved trials per condition. Nearest-rank p95 equals the maximum.
+
+| Decoder | Preload | End to Playing, p50 / max, ms | Playing to Playing, p50 / max, ms | Raw first song / transition pairs, µs |
+|---|---|---:|---:|---|
+| Restart | No | 634.69 / 635.62 | 981.29 / 982.37 | 346750/635616, 346251/633287, 346601/634686, 346478/635560, 346357/634534 |
+| Restart | Yes | 482.86 / 483.31 | 829.37 / 829.63 | 346315/483311, 346334/481919, 346402/483146, 346633/482602, 346502/482864 |
+| Reuse | No | 445.97 / 446.11 | 792.28 / 792.46 | 346278/446005, 346218/445911, 346351/446106, 346344/445932, 346391/445969 |
+| Reuse | Yes | 446.42 / 446.52 | 792.67 / 792.83 | 346249/446418, 346212/446342, 346246/446074, 346305/446523, 346259/446498 |
+
+mpv reported the first end about 346 ms after Playing on a 750 ms tone. The event interval includes time for queued audio to finish. Start-to-start timing also depends on decoder reporting. Neither measure establishes audible silence or gapless playback. With reuse, the 150 ms delay fit inside the remaining output time. A completed prefix can still help on a slower connection.
+
+#### Half-hour recording
+
+The fixture allocates a 36,652,436-byte WebM/Opus tone at 160 kbit/s before taking the test process baseline. Each 10 MiB range incurs a 150 ms header delay. Timing starts when decoder startup and the initial request begin together. The test samples Linux VmRSS every 10 ms after the first headers, until the transfer is complete and playback reports at least one second. The core delta subtracts the fixture baseline. The simultaneous sum includes the full mpv process and can double-count shared pages. Samples can miss short spikes.
+
+| Run | Playing, ms | Sample ends, ms | Baseline, KiB | Peak core delta, KiB | Peak mpv, KiB | Peak simultaneous delta, KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 163 | 1203 | 44672 | 37808 | 63752 | 101560 |
+| 2 | 161 | 1202 | 44624 | 37704 | 64032 | 101736 |
+| 3 | 161 | 1202 | 44712 | 37636 | 63860 | 101496 |
+
+Median time to Playing was 161 ms, with a maximum of 163 ms. Median peak core growth was 36.8 MiB and median peak mpv RSS was 62.4 MiB. The simultaneous increase peaked at 99.4 MiB. A long buffer alone can use most of the proposed 40 MiB active core budget. This test excludes normal UI costs and cannot establish sustained memory use or compliance with that target.
+
 ### Resolver selection
 
 **Phase 6.1 · Linux · 2026-12-14** — CachyOS x86_64, kernel 7.3.7-2-cachyos, Ryzen 7 9800X3D, Cargo 1.96.0. Default frozen release on `f2c2d99` with the [resolver changes](phase-6.md#resolver-selection), 6,721,520 bytes. The offline audio check with a synthetic registration and both helper paths took 260, 266 and 260 ms wall time including startup. Checking only the mismatched system copy took 152 ms and failed as expected. The probes run on explicit audio checks and the first fresh resolution, outside the UI thread during playback. A [fixture](../src/youtube/direct/resolver.rs) counted one probe per installation across two selections with an unchanged second installation.
@@ -285,3 +319,9 @@ RSS and peak were 4,196 KiB at all four sample points with two threads, 13 descr
 The stripped binary was 1,822,912 bytes (1.74 MiB). All four samples showed 4,452 KiB RSS and peak RSS, three threads, 16 descriptors and zero children. Compared with the previous run, this build used 256 KiB more RSS, one additional thread and three more descriptors. The 30.030 s paused window showed zero frames, zero terminal bytes and zero measured CPU time. In 30.001 s of simulated playback, the process used 4.077 ms CPU (0.0136% of one core) and sent 30 frames (2,453 bytes).
 
 Quit, Ctrl+C, SIGINT, SIGHUP and SIGTERM passed the host cleanup checks. The latency samples measure navigation. File saves use a separate 100 ms delay to combine editor events. The [input checks](../tools/check_input.py) exercise live edits separately. Native emulator timing, macOS, cold starts, audio and long soaks remain open.
+
+## YouTube Music buffer size · 2026-12-17
+
+The [private player](authentication.md#private-audio-preview) retains the current encoded track in memory as it arrives, up to its full length. The Linux [seek fixtures](../src/youtube/direct.rs) generate 240 seconds of a 120 Hz tone at a target 160 kbit/s. Counting FFmpeg output gave 4,887,716 bytes (4.66 MiB) for WebM/Opus and 4,854,875 bytes (4.63 MiB) for fragmented MP4/AAC. Actual files vary with bitrate, duration and container.
+
+These counts exclude allocator overhead, HTTP buffers, the core and mpv. The decoder retains its separate 4 MiB forward and 2 MiB backward cache settings. The largest accepted audio payload alone is 128 MiB and can exceed the proposed core target. Measure process-tree memory separately alongside startup and transition latency before a wider release.

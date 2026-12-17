@@ -83,6 +83,7 @@ impl App {
         if let Some(Layer::Edit(Editor::Filter, text, _)) = &self.layer {
             let mut view = self.view().clone();
             view.filter(text.clone());
+            view.ensure_visible(self.page());
             self.filter_draft = Some(view);
             return;
         }
@@ -150,7 +151,9 @@ impl App {
         PaneMatches::Other(results)
     }
     pub(crate) fn destination_scope(&self) -> &'static str {
-        if self.is_local() || self.music_page().is_some() {
+        if self.library.is_some() {
+            "local library"
+        } else if self.is_local() || self.music_page().is_some() {
             "session only"
         } else {
             "demo only"
@@ -189,7 +192,13 @@ impl App {
             from_playback,
             can_switch,
         });
-        if self.music.is_some() && self.destination_page().is_none() {
+        if self
+            .library
+            .as_ref()
+            .is_some_and(|lib| lib.lists.is_empty())
+        {
+            self.layer = Some(Layer::Edit(Editor::PlaylistName(None), String::new(), 0));
+        } else if self.music.is_some() && self.destination_page().is_none() {
             self.music_request(MusicRequest::LoadDestinations);
         } else {
             self.layer = Some(Layer::Playlists(0));
@@ -223,6 +232,14 @@ impl App {
                 Some(Cancel) => self.layer = previous.take().map(|layer| *layer),
                 _ => self.layer = Some(layer),
             }
+            return;
+        }
+        if action == Some(Cancel)
+            && let Layer::Help(state) = &mut layer
+            && state.query.take().is_some()
+        {
+            state.offset = 0;
+            self.layer = Some(layer);
             return;
         }
         let delta = match action {
@@ -271,6 +288,12 @@ impl App {
                 }
                 if enter {
                     match kind {
+                        Editor::PlaylistName(id) => {
+                            if !self.name_playlist(*id, text) {
+                                self.layer = Some(layer);
+                            }
+                            return;
+                        }
                         Editor::PaneFilter => {
                             if let Some(index) = self.pane_matches(text).index(*n) {
                                 self.queue_filter = None;
@@ -377,11 +400,34 @@ impl App {
                 }
             }
             Layer::ConfirmQuit(_) => unreachable!("quit prompt handled before other dialogs"),
-            Layer::Help(n) => {
+            Layer::Help(state) => {
                 if enter || action == Some(Help) {
                     return;
                 }
-                *n = n.saturating_add_signed(delta).min(self.help().count() - 1)
+                if action == Some(Filter) {
+                    state.query.get_or_insert_default();
+                } else if let Some(query) = &mut state.query
+                    && (typed.is_some() || action == Some(Erase))
+                {
+                    if let Some(c) = typed {
+                        query.push(c);
+                        *query = clean(query);
+                    } else if let Some((i, _)) = query.grapheme_indices(true).next_back() {
+                        query.truncate(i);
+                    }
+                    state.offset = 0;
+                } else if !self.small() {
+                    let layout = self.help_layout(state);
+                    let end = layout.max_offset();
+                    let top = state.offset.min(end);
+                    state.offset = match action {
+                        Some(First) => 0,
+                        Some(Last) => end,
+                        Some(PageUp) => top.saturating_sub(layout.visible()),
+                        Some(PageDown) => (top + layout.visible()).min(end),
+                        _ => top.saturating_add_signed(delta).min(end),
+                    };
+                }
             }
             Layer::Playlists(n) => {
                 if action == Some(Filter) {
@@ -392,13 +438,25 @@ impl App {
                     self.apply_tracks(Some(id), false);
                     return;
                 }
-                let count = self
-                    .destination_page()
-                    .map_or(PLAYLISTS.len(), |page| page.rows.len());
+                let count = self.playlist_matches("").len();
                 let end = count.saturating_sub(1);
                 *n = match action {
                     Some(First) => 0,
                     Some(Last) => end,
+                    _ => n.saturating_add_signed(delta).min(end),
+                };
+            }
+            Layer::Panel(panel, n) => {
+                if enter {
+                    self.choose(panel, *n);
+                    return;
+                }
+                let end = panel.rows.len().saturating_sub(1);
+                *n = match action {
+                    Some(First) => 0,
+                    Some(Last) => end,
+                    Some(PageDown) => (*n + 8).min(end),
+                    Some(PageUp) => n.saturating_sub(8),
                     _ => n.saturating_add_signed(delta).min(end),
                 };
             }
@@ -457,6 +515,29 @@ impl App {
             return;
         }
         if let Some(index) = playlist {
+            if let Some(lib) = &mut self.library {
+                let Some(list) = lib.lists.get_mut(&index) else {
+                    return;
+                };
+                let before = list.tracks.len();
+                for &id in &tracks {
+                    if !list.tracks.contains(&id) {
+                        list.tracks.push(id);
+                    }
+                }
+                let added = list.tracks.len() - before;
+                self.notice = if added == 0 {
+                    format!("Already in {}", list.name)
+                } else {
+                    format!("Added {added} to {}", list.name)
+                };
+                if !from_playback && added > 0 {
+                    self.finish_list_action();
+                    self.clear_added_marks(&tracks);
+                }
+                self.refresh_library();
+                return;
+            }
             if let Some(page) = self.destination_page() {
                 if let Some(collection) = page.key
                     && page.row(Item::Playlist(index)).is_some()
@@ -472,6 +553,9 @@ impl App {
             }
             let id = usize::from(index);
             let added = self.nav.add_to_playlist(id, &tracks);
+            if added > 0 && !from_playback {
+                self.finish_list_action();
+            }
             self.notice = if added == 0 {
                 format!("Already in {}", PLAYLISTS[id])
             } else {
@@ -483,6 +567,7 @@ impl App {
             };
         } else if self.player.insert(&tracks, next) {
             self.queue_feedback(next, tracks.len());
+            self.finish_list_action();
         } else {
             self.notice = "Queue limit reached".into();
             return;

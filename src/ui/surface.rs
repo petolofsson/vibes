@@ -131,7 +131,7 @@ impl Screen<'_> {
         }
     }
 
-    pub(super) fn dialog_surface(&mut self, bounds: Rect, top_rule: Rect, divider: Option<u16>) {
+    pub(super) fn dialog_surface(&mut self, bounds: Rect, top_rule: Rect) {
         let Rect {
             x,
             y,
@@ -142,12 +142,6 @@ impl Screen<'_> {
         self.frame(x, y, width, height);
         self.surfaces.dialog = self.surface(bounds, false).map(|mut surface| {
             surface.top_rule = top_rule;
-            if let Some(col) = divider {
-                // Help's logo has a vertical separator through both rules.
-                let left = Rect::new(surface.rect.x, surface.rect.y, col, height);
-                surface.top_rule = surface.top_rule.intersection(left);
-                surface.bottom_rule = surface.bottom_rule.intersection(left);
-            }
             surface
         });
     }

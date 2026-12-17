@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>Keybindings · vibes</title>
+  <link rel="stylesheet" href="keys.css">
+  <script defer src="bindings.js"></script>
+  <script defer src="keys.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="name">vibes</span><h1>Keybindings</h1>
+    </div>
+    <nav aria-label="Prototype">
+      <a href="#A"><b>A</b> By task</a>
+      <a href="#B"><b>B</b> By pane</a>
+      <a href="#C"><b>C</b> By key</a>
+    </nav>
+    <div class="presets" role="group" aria-label="Preset">
+      <button aria-pressed="true" id="left">Left</button>
+      <button aria-pressed="false" id="vim">Vim</button>
+    </div>
+  </header>
+  <main>
+    <div class="tools">
+      <label for="query">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        Find
+      </label>
+      <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="Action or key…" aria-keyshortcuts="/">
+      <button id="reset" hidden>Clear</button>
+      <kbd id="slash">/</kbd>
+      <output for="query"></output>
+    </div>
+    <div id="view"></div>
+    <noscript>Enable JavaScript to compare the bundled shortcuts.</noscript>
+  </main>
+  <footer>
+    <span><kbd>Ctrl+Q</kbd> together &nbsp; <kbd>G</kbd> then <kbd>H</kbd> in sequence</span>
+    <span>Bundled presets · availability varies by player mode</span>
+  </footer>
+</body>
+</html>

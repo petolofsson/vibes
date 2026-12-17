@@ -60,6 +60,11 @@ impl Screen<'_> {
             );
             stop -= 2;
         }
+        if stop >= 28 {
+            stop -= 4;
+            self.button(stop, 0, "Menu", Menu, p.focus);
+            stop -= 2;
+        }
         let mut x = 8;
         if temporary_browse && stop >= x + 7 {
             self.button(x, 0, self.glyph("< Back", "‹ Back"), Cancel, p.focus);
@@ -71,7 +76,7 @@ impl Screen<'_> {
                 x += 2;
             }
             if a.width >= 80 {
-                let crumb = format!("{} / ", parent.route.title());
+                let crumb = format!("{} / ", parent.heading());
                 let width = crumb.width() as u16;
                 if width <= stop.saturating_sub(x) / 2 {
                     self.put(x, 0, width, crumb, p.soft);
@@ -80,7 +85,7 @@ impl Screen<'_> {
             }
         }
         let available = stop.saturating_sub(x);
-        let title = a.view().route.title();
+        let title = a.view().heading();
         if title.width() <= available as usize {
             self.put(x, 0, available, title, p.text.bold());
         }

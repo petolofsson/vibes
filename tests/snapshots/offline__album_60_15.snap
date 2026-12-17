@@ -2,7 +2,7 @@
 source: tests/offline.rs
 expression: "screen(&a, false)"
 ---
- vibes  ‹ Night Lines         Playlists  Browse  Info  DEMO
+ vibes  ‹ Night Lines   Menu  Playlists  Browse  Info  DEMO
 ╭ › TRACKS ─ 06 / 24 ───────────────────────── × 2 marked ─╮
 │ Night Lines  /  North Ferry  /  24 tracks   [+ Playlist] │
 >    05  Railway Glass                               02:28 │

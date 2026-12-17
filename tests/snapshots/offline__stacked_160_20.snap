@@ -2,7 +2,7 @@
 source: tests/offline.rs
 expression: "screen(&a, false)"
 ---
- vibes  ‹ Home / Night Lines                                                                                              Playlists  Browse  Info  OFFLINE DEMO
+ vibes  ‹ Home / Night Lines                                                                                        Menu  Playlists  Browse  Info  OFFLINE DEMO
 ╭─ TRACKS ─── 04 / 24 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │  Night Lines  /  North Ferry  /  24 tracks                                                                                                     [+ Playlist]  │
 │  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  │
@@ -19,6 +19,6 @@ expression: "screen(&a, false)"
 │  01:38  Wheels on the wire                                                                                                                                  ││
 │  02:05  A bell in the rain                                                                                                                                  ││
 ├───────────────────────────────────────────────•──────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│  <   ▶   >   Window Seat  /  North Ferry  [+]                                                                                     01:18 / 04:18    VOL 80%   │
+│  <   ▶   >   Shuffle   Window Seat  /  North Ferry  [+]                                                               Repeat      01:18 / 04:18    VOL 80%   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- WASD nav   ␣ play/pause   ↵ seek   Esc back   / filter   Z queue   ⇧L lyrics                                                                  ? help   ⌃C quit
+ WASD nav   ␣ play/pause   ↵ seek   Esc back   / filter   Z queue                                                                              ? help   ⌃C quit

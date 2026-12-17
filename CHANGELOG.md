@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### 2026-12-17 · YouTube Music recovery and library
+
+- Renew matching remembered sign-ins during playback. Resume interrupted transfers with up to three retries and one fresh link.
+- Start authorized in-app audio as soon as the decoder is ready. Keep filling the current song buffer in RAM while playing or paused. Rewind without reconnecting.
+- Once the current song is fully buffered, preload about ten seconds of the next queued song. This requires a new sign-in for remembered private playback sessions.
+- Reuse mpv after a song finishes and open the next audio request while the previous output drains.
+- Refresh Your playlists or a single playlist. Keep the last complete list on interrupted sync.
+- Open [Liked Songs](docs/authentication.md#streaming-library) through signed-in Music Browse. In authorized in-app playback, choose whether to save the queue or record history on this device.
+
+### 2026-12-17 · Library and playback
+
+- Opt into a [local library](docs/local-library.md) with `vibes play --library`. Reopen a queue paused at the saved second. Save playlists, likes, favourites and ratings. Enable listening history separately for recent plays and statistics.
+- Right-click a song or press F10 to open its menu. Sort by available metadata or use `v` for title order.
+- Set a sleep timer, adjust playback speed and normalize volume where supported. The authorized YouTube audio preview also has a data saver option.
+
+### 2026-12-17 · Everyday controls
+
+- The main list filter clears after you play or queue a song or add the selection to a playlist. The highlighted song stays selected.
+- Ctrl-click individual songs or Shift-click a range. Drag a Queue row to reorder and press `u` to undo.
+- The playbar shows Shuffle and Repeat when space permits. Repeat now works in the in-app streaming player.
+
+### 2026-12-17 · Searchable shortcuts
+
+- Both presets now leave range selection, theme preview, transliteration, mark scope, Related, Follow, Lyrics and artist or song details [unbound](docs/keybindings.md#custom-shortcuts). Press Tab from the list and use Left or Right to switch Info tabs. The mark scope button remains in the footer.
+- Click **↻** to refetch just the open YouTube or Spotify playlist. Queued songs and session additions stay available.
+- Removed `b`, `Shift+C`, `g h`, `g l`, `Alt+A`, `g p`, `Shift+R` and `Alt+R` from both presets. Use Shift+Tab or Tab to reach Browse or Info, the header or Browse for Playlists and Ctrl+A then Tab for the list selection. Existing custom bindings still work.
+- Press `?` to browse [shortcuts by task](docs/keybindings.md). Press `/` to find an action or key. Help follows your active bindings and rearranges the groups as you resize the terminal.
+- Catalog search, local filters and Help share a rounded, padded search bar. Short panes use one row. Narrow windows keep the end of the query visible.
+
 ### 2026-12-16 · Private Spotify terminal player
 
 - The [Spotify streaming test](INSTALL_SPOTIFY_STREAM.md) now opens the shared vibes player after sign-in. Search by category, open albums and playlists, and control playback and the queue from the terminal. The test follows the terminal palette by default.
@@ -119,7 +148,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 ### 2026-12-13 · Signed-in library
 
-- Reopen Top Picks, Radio and Discovery from memory for the signed-in session. Click Refresh or press `Alt+R` to update a list without interrupting playback.
+- Reopen Top Picks, Radio and Discovery from memory for the signed-in session. Click Refresh to update a list without interrupting playback.
 - Show one Playlists row in the sidebar. Keep the header picker available outside the main playlist list and preserve both configurable shortcuts.
 - Open playlists after the first batch. Keep scrolling, filtering and playing while more songs arrive. Control playback during catalog searches and press Esc to cancel an opening request.
 - Prepare the next queued link during authorized playback and reuse recent stream links in memory. Start the decoder while the selected song resolves.

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>Review controls · vibes</title>
+  <link rel="stylesheet" href="keys.css">
+  <link rel="stylesheet" href="review.css">
+  <script defer src="bindings.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="name">vibes</span><h1>Review controls</h1>
+    </div>
+    <div class="presets" role="group" aria-label="Show shortcuts for">
+      <button aria-pressed="true" id="left">Left</button>
+      <button aria-pressed="false" id="vim">Vim</button>
+    </div>
+  </header>
+  <main>
+    <div class="tools">
+      <label for="query">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        Find
+      </label>
+      <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="Action or key…" aria-keyshortcuts="/">
+      <kbd id="slash">/</kbd>
+      <output for="query"></output>
+    </div>
+    <div class="layout">
+      <aside>
+        <nav aria-label="Review groups"></nav>
+        <div class="summary">
+          <div id="count" aria-live="polite"></div>
+          <button id="copy">Copy decisions</button>
+          <small id="status"></small>
+        </div>
+      </aside>
+      <div>
+        <p>Choose <strong>Keep</strong> to leave a control alone, <strong>Unbind</strong> to drop its default shortcut or <strong>Remove</strong> to retire the command. Click again to undo.</p>
+        <p class="note">The preset switch changes the key labels. Decisions apply to the action across presets. This offline review leaves the player and settings untouched.</p>
+        <div id="view"></div>
+        <details>
+          <summary>Mouse controls outside the shortcut list</summary>
+          <p><strong>Sidebars</strong> · Click an edge arrow to pin or hide a sidebar. Drag its divider to resize or double-click to reset the width.</p>
+          <p><strong>Lists</strong> · Click once to select, twice to open or play. Scroll to move the selection. The list’s add button uses the selection. The player’s add button uses the playing song.</p>
+          <p><strong>Playback</strong> · Click previous, play/pause or next. Drag the progress marker and release to seek. Scroll over the volume meter to adjust it.</p>
+          <p><strong>Navigation</strong> · Click a tab, back arrow, Browse item or header button. Click Undo or a selection action in the footer.</p>
+          <p><strong>Dialogs</strong> · Click a choice or the close button. Scroll inside the dialog. On the consent screen, click a permission for details.</p>
+        </details>
+        <textarea id="result" aria-label="Decisions to copy" readonly hidden></textarea>
+      </div>
+    </div>
+    <noscript>Enable JavaScript to review the controls.</noscript>
+  </main>
+  <footer>
+    <a href="index.html#A">← Keybindings by task</a>
+    <span>Bundled defaults · Availability depends on player mode</span>
+  </footer>
+</body>
+</html>

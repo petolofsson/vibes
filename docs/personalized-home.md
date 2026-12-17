@@ -45,7 +45,7 @@ The [ytm-player changelog](https://github.com/peternaame-boop/ytm-player/blob/ma
 | Discovery | Explore in the chosen Browse mode | Trending songs or new releases can look similar in both modes |
 | Search | Music search in the chosen Browse mode | The query and the provider’s ranking |
 | Related, lyrics and automatic refill | Anonymous catalog | Selected or queued songs |
-| Top Picks and Radio | Selected Browse mode with one selected or playing song | Highlight a track in a playlist, open the section and press `Alt+R`. Without a song Top Picks can use Home or For You and Radio asks for a selection |
+| Top Picks and Radio | Selected Browse mode with one selected or playing song | Highlight a track in a playlist, open the section and click **↻**. Without a song Top Picks can use Home or For You and Radio asks for a selection |
 
 Remembering a login renews access for the Rust client. It cannot change the identity of the separate catalog process. Repeating consent or clearing the cache is unnecessary for this symptom. The [current brief](../BRIEF.md#playback) keeps public groups as the default. The Desktop token stays in Rust.
 

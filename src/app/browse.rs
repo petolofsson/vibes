@@ -28,7 +28,8 @@ impl Menu {
     fn rebuild(&mut self) {
         self.rows.clear();
         // Keep Search reachable even when its shortcut is disabled.
-        self.rows.push(Entry::Command(MusicSearch));
+        self.rows
+            .extend([MusicSearch, Playlists].map(Entry::Command));
         for group in 0..self.groups.len() {
             self.rows.push(Entry::Group(group));
             if let Some((active, sections)) = &self.expanded
@@ -50,7 +51,7 @@ impl App {
                 self.focus == Pane::Browse
                     && self.browse_entry(self.browse) == Some(Entry::Group(group))
             }
-            MusicRequest::RefreshBrowse { page } => {
+            MusicRequest::RefreshBrowse { page } | MusicRequest::RefreshPlaylist { page } => {
                 self.music_page().and_then(|p| p.key) == Some(page)
             }
             MusicRequest::Folder { page, index } => {
@@ -99,6 +100,15 @@ impl App {
         use Entry::{Command, Playlist};
         if let Some(music) = &self.music {
             &music.menu.rows
+        } else if self.library.is_some() {
+            &[
+                Command(Home),
+                Command(Recommendations),
+                Command(Playlists),
+                Command(Queue),
+                Command(Radio),
+                Command(Discovery),
+            ]
         } else if self.is_local() {
             &[
                 Command(Home),

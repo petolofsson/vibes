@@ -3,7 +3,7 @@ source: tests/offline.rs
 expression: "screen(&a, false)"
 ---
 
-  vibes  ‹ Home / Night Lines            Playlists  Browse  Info  OFFLINE DEMO
+  vibes  ‹ Home / Night Lines      Menu  Playlists  Browse  Info  OFFLINE DEMO
  ╭─ › TRACKS ─ 06 / 24 ─ × 2 marked ──┬───────────────────────────────────────╮
  │  Night Lines  /  No… [+ Playlist]  │                                       │
  │  ────────────────────────────────  │  Lyrics | Comments | Related | Queue  │
@@ -21,7 +21,7 @@ expression: "screen(&a, false)"
  ╭────────────────────────────────────────────────────────────────────────────╮
  │   01:18  ━━━━━━━━━━━━━━━━━•────────────────────────────────────── −03:00   │
  │                                                                            │
- │   <     ⏸     >        Window Seat  ·  North Ferry  [+]  ▮▮▮▮▮▮▮▮▮▮  80%   │
+ │   <     ⏸     >  SH RP Window Seat  ·  North Ferry  [+]  ▮▮▮▮▮▮▮▮▮▮  80%   │
  ╰────────────────────────────────────────────────────────────────────────────╯
 
-  WASD nav   ␣ play/pause   ↵ select   Alt+A add selected     ? help   ⌃C quit
+  WASD nav   ␣ play/pause   ↵ select   ⌃N append   / filter   ? help   ⌃C quit

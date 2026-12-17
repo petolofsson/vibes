@@ -47,6 +47,7 @@ impl Screen<'_> {
             let start = self.transport(content.left().max(2), y);
             let end = self.volume(content.right(), y);
             let right = self.times(content, seconds, inset, end);
+            let (start, right) = self.playback_modes(start, right, y);
             self.current_track(content, start, right);
         }
         self.playbar_hints();
@@ -150,7 +151,65 @@ impl Screen<'_> {
             self.button(x, y, text, action, style);
             x += text.width() as u16 + gap;
         }
-        x
+        if expanded { x - gap } else { x }
+    }
+
+    // Reserve room for active labels so toggling never moves the song or [+].
+    fn playback_modes(&mut self, start: u16, end: u16, y: u16) -> (u16, u16) {
+        use crate::playback::Repeat as Mode;
+        let space = end.saturating_sub(start);
+        if space < 28 {
+            return (start, end);
+        }
+        let shuffled = self.app.player.shuffled();
+        let mode = self.app.player.repeat;
+        let (shuffle, repeat, repeat_x, bounds) = if space >= 50 {
+            let repeat = match mode {
+                Mode::Off => "Repeat",
+                Mode::All => "Repeat all",
+                Mode::One => "Repeat one",
+            };
+            (
+                if shuffled { "Shuffle*" } else { "Shuffle" },
+                repeat,
+                end - 12,
+                (start + 10, end - 12),
+            )
+        } else {
+            // Group both controls beside Next to keep the middle of an
+            // 80-column player available for the full song and artist.
+            let repeat = match mode {
+                Mode::Off => "RP",
+                Mode::All => "RA",
+                Mode::One => "R1",
+            };
+            (
+                if shuffled { "S*" } else { "SH" },
+                repeat,
+                start + 4,
+                (start + 6, end),
+            )
+        };
+        let active = self.p.playing.bold();
+        self.button(
+            start + 1,
+            y,
+            shuffle,
+            Shuffle,
+            if shuffled { active } else { self.p.soft },
+        );
+        self.button(
+            repeat_x,
+            y,
+            repeat,
+            Repeat,
+            if mode == Mode::Off {
+                self.p.soft
+            } else {
+                active
+            },
+        );
+        bounds
     }
 
     fn progress(&mut self, x: u16, y: u16, width: u16) -> u32 {
@@ -266,9 +325,10 @@ impl Screen<'_> {
             ("Queue empty".into(), "".into())
         } else {
             let title = a.title_of(item);
-            let status = match player.status {
-                Status::Loading if a.music_page().is_some() && player.paused => "Ready",
-                status => status.label(),
+            let status: std::borrow::Cow<'_, str> = match player.status {
+                Status::Loading if a.music_page().is_some() && player.paused => "Ready".into(),
+                Status::Buffering(percent) => format!("Buffering {percent}%").into(),
+                status => status.label().into(),
             };
             match player.status {
                 Status::Demo => (title, item.subtitle()),
@@ -277,7 +337,7 @@ impl Screen<'_> {
                 Status::Playing | Status::Paused => {
                     (title, a.track_channel(id).unwrap_or_default().into())
                 }
-                _ => (status.into(), title),
+                _ => (status, title),
             }
         };
         let add = a.playlist_playing().is_some() && end.saturating_sub(start) >= 18;
@@ -311,10 +371,8 @@ impl Screen<'_> {
             }
             return;
         }
-        // Reserve equal space at both ends, even for three-digit volume.
         let y = content.bottom() - 1;
-        let margin = if add { 21 } else { 18 };
-        let room = content.width - 2 * margin;
+        let room = end - start - if add { 7 } else { 2 };
         let artist = if a.width < 80 { "" } else { &artist };
         let gap = if artist.is_empty() { 0 } else { 5 };
         // Share the line evenly, lending unused title space to the artist.
@@ -325,7 +383,9 @@ impl Screen<'_> {
             .min(available - title_len.min(available.div_ceil(2)));
         let title_w = title_len.min(available - artist_w) as u16;
         let artist_w = artist_w as u16;
-        let x = content.left() + (content.width - title_w - gap - artist_w) / 2;
+        let used = title_w + gap + artist_w;
+        let centered = content.left() + (content.width - used) / 2;
+        let x = centered.clamp(start + 1, start + 1 + room - used);
         self.clipped(x, y, title_w, &title, self.p.text.bold());
         if gap != 0 {
             self.put(

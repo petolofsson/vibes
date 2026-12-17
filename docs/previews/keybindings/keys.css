@@ -1,0 +1,210 @@
+@font-face { font-family: Vibes; src: url(../../../assets/fonts/vibes-mono/VibesMono-Medium.ttf) }
+@font-face { font-family: Vibes; font-weight: bold; src: url(../../../assets/fonts/vibes-mono/VibesMono-Bold.ttf) }
+:root {
+  color-scheme: dark;
+  scrollbar-gutter: stable;
+  --bg: #231717;
+  --panel: #2e1f1f;
+  --line: #553939;
+  --fg: #e7d8cf;
+  --dim: #baa298;
+  --gold: #efbf82;
+  --rose: #ee887a;
+  --select: #503030;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: auto;
+  width: min(94%, 1460px);
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 Vibes, monospace;
+  padding: 18px 0;
+}
+button, a, input, kbd { font: inherit; color: inherit; background: none; padding: 0; border: 0 }
+button, a { cursor: pointer; text-decoration: none }
+button, nav a { min-height: 32px }
+button:enabled:hover, nav a:hover { background: #422929; color: #fff3e9 }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px }
+header, footer, .brand, nav, nav a, .tools, .presets, .layers, .board div, h2, li, label {
+  display: flex;
+  align-items: center;
+}
+header, footer { flex-wrap: wrap; justify-content: space-between; gap: 16px }
+.brand { font-size: 23px; font-weight: bold; letter-spacing: -.05em; gap: 10px }
+.meter { display: flex; align-items: end; gap: 3px }
+.meter i { width: 4px; height: 16px; background: repeating-linear-gradient(to top, var(--rose) 0 3px, transparent 3px 4px) }
+.meter i:first-child { height: 8px }
+.meter i:nth-child(3) { height: 12px }
+.meter i:nth-child(4) { height: 24px }
+h1 { margin: 0 0 0 6px; padding-left: 16px; border-left: 1px solid var(--line); font-size: 16px; letter-spacing: normal }
+nav { gap: 8px; flex-wrap: wrap }
+nav a { padding: 6px 12px; gap: 9px; color: var(--dim); border-bottom: 2px solid transparent }
+nav b { color: var(--rose) }
+nav [aria-current] { border-color: var(--rose); background: var(--panel); color: var(--fg); font-weight: bold }
+.presets { border: 1px solid var(--line); border-radius: 6px; padding: 3px }
+.presets button, .layers button { border-radius: 4px; padding: 0 15px; color: var(--dim) }
+[aria-pressed=true]:enabled, [aria-pressed=true]:enabled:hover { background: var(--select); color: var(--rose); font-weight: bold }
+.tools {
+  margin: 16px 0 20px;
+  padding: 0 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-height: 48px;
+  gap: 12px;
+}
+label { gap: 9px; color: var(--rose); font-weight: bold }
+svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2 }
+input { flex: 1; min-width: 0; height: 34px; padding-inline: 5px }
+input::placeholder, output, footer, .note, .empty, .unbound, small { color: var(--dim) }
+output { padding-left: 16px; border-left: 1px solid var(--line); white-space: nowrap }
+#reset { color: var(--gold); padding: 0 6px }
+#view { container-type: inline-size; overflow-wrap: anywhere }
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 365px), 1fr));
+  align-items: start;
+  gap: 24px clamp(22px, 3vw, 48px);
+}
+section + section { margin-top: 21px }
+h2 { gap: 14px; margin: 0 0 9px; color: var(--rose); font-size: 15px }
+h2::after { content: ""; height: 1px; background: var(--line); flex: 1 }
+ul { padding: 0; margin: 0 }
+li { justify-content: space-between; padding: 4px 5px; gap: 8px; min-height: 30px }
+li:hover { background: var(--select) }
+.keys { text-align: right; flex-shrink: 0; max-width: 54% }
+kbd {
+  display: inline-block;
+  text-align: center;
+  font-size: 13px;
+  min-width: 25px;
+  padding: 0 6px;
+  line-height: 20px;
+  color: var(--gold);
+  border-radius: 4px;
+  background: #382727;
+  border: 1px solid #61423b;
+  white-space: nowrap;
+}
+.unbound { font-size: 12px }
+footer { margin-top: 25px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px }
+footer kbd, .tools kbd { color: var(--fg) }
+.empty { padding-block: 36px; text-align: center }
+
+/* B mirrors the reading order of the player. */
+.panes { display: grid; grid-template-columns: 1fr 2fr 1fr 1fr; gap: 6px }
+.panes button {
+  display: grid;
+  align-content: center;
+  gap: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: left;
+}
+.panes [aria-pressed=true] { border-color: var(--rose) }
+.panes span { font-size: 13px; font-weight: normal; color: var(--dim) }
+.panes [aria-pressed=true] span { color: var(--fg) }
+.panes [data-pane=Playbar] { grid-column: span 3; grid-auto-flow: column; justify-content: start; align-items: center; gap: 28px }
+.panes button:nth-child(n+5) { padding-block: 10px }
+.note { max-width: 88ch; margin: 22px 0 }
+.context li, .index li { justify-content: flex-start }
+.context .keys, .index .keys { order: -1; width: 10rem; text-align: left }
+.context section { margin: 0 }
+
+/* C indexes the keys supported by the two presets. */
+.layers, .board div { justify-content: center; gap: 6px }
+.layers { flex-wrap: wrap }
+.board { margin: 18px auto 28px; width: min(100%, 700px) }
+.board div { margin-block: 6px; flex-wrap: wrap }
+.board button {
+  flex: 1 1 0;
+  max-width: 8.5%;
+  min-width: 24px;
+  height: 42px;
+  font-weight: bold;
+  color: var(--gold);
+  background: #382727;
+  border: 1px solid #785348;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+}
+.board button:disabled { background: var(--bg); border-color: #402b2b; color: #866c66; cursor: default }
+.board [aria-pressed=true]:enabled, .board [aria-pressed=true]:enabled:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--bg);
+}
+.board div:nth-child(n+4) button { flex: 0 1 auto; max-width: none; padding: 0 11px; height: 34px; font-size: 13px }
+.index { margin-top: 22px }
+.index .keys { width: 7rem }
+.columns .stack:only-child { width: min(100%, 580px); margin: auto }
+/* Balance whole groups when there is room for two of the three stacks. */
+@container (755px <= width < 1175px) {
+  .columns:has(.stack:nth-child(3)) { display: block; columns: 2 }
+  .stack section { break-inside: avoid; margin: 0 0 20px }
+}
+@media (max-width: 950px) {
+  nav { order: 1; width: 100%; justify-content: center }
+  .panes { grid-template-columns: repeat(2, 1fr) }
+  .panes [data-pane=Playbar] { grid-column: auto; grid-auto-flow: row; gap: 7px }
+  .panes button { padding: 12px }
+}
+@media (max-width: 540px) {
+  body { padding: 14px 0; font-size: 13px }
+  .brand { font-size: 18px; gap: 6px }
+  h1 { font-size: 13px; padding-left: 8px }
+  nav { justify-content: space-between; gap: 0 }
+  nav a { padding-inline: 6px; gap: 6px }
+  .presets button, .layers button { padding-inline: 8px }
+  .tools { margin: 14px 0; gap: 5px; padding-inline: 6px }
+  .tools svg, #slash { display: none }
+  label { padding-right: 7px; border-right: 1px solid var(--line) }
+  output { padding-left: 7px; font-size: 11px }
+  .context .keys { width: 7rem }
+  .board div { gap: 2px }
+  .board button { height: 33px }
+  .board div:nth-child(n+4) button { padding: 0 7px }
+  kbd { font-size: 12px }
+}
+@media (max-width: 540px), (max-height: 650px) {
+  .panes { grid-template-columns: repeat(3, 1fr) }
+  .panes [data-pane=Playbar] { grid-column: auto }
+  .panes button, .panes button:nth-child(n+5) { padding: 6px 9px }
+  .panes span { display: none }
+  .note { margin-block: 12px }
+}
+@media (max-height: 650px) {
+  body { padding-block: 7px }
+  header { gap: 5px }
+  .tools { min-height: 38px; margin-block: 8px }
+  .board { margin-block: 8px 14px }
+  .board div { margin-block: 3px }
+  .board button, .board div:nth-child(n+4) button { height: 30px; min-height: 28px }
+  section + section, .index { margin-top: 12px }
+  li { padding-block: 2px; min-height: 26px }
+}
+@media (max-width: 340px) {
+  .meter, nav b { display: none }
+  header { gap: 6px }
+  .tools { flex-wrap: wrap; row-gap: 0 }
+  .tools:has(#reset:not([hidden])) output { width: 100%; padding: 0 0 4px; border: 0; text-align: right }
+  .panes button, .panes button:nth-child(n+5) { padding-inline: 5px }
+}
+@media (max-width: 280px) {
+  .name { display: none }
+  h1 { margin: 0; padding: 0; border: 0 }
+  nav a { padding-inline: 1px; font-size: 12px }
+  .panes { grid-template-columns: repeat(2, 1fr) }
+  .tools { display: grid; grid-template-columns: auto 1fr }
+  .tools input { width: 100%; padding-inline: 0 }
+  .tools output, .tools:has(#reset:not([hidden])) output {
+    width: auto; grid-column: 2; padding: 0 0 4px; border: 0; text-align: right;
+  }
+  #reset { padding: 0; font-size: 12px }
+  li { flex-direction: column; align-items: start; gap: 2px; margin-bottom: 6px }
+  .keys, .context .keys, .index .keys { max-width: 100%; width: auto; text-align: left }
+}

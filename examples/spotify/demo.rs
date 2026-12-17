@@ -152,13 +152,15 @@ impl Demo {
                     }
                     self.picker = None;
                 }
-                Cancel | Browse => self.picker = None,
+                Cancel | PrevFocus | Browse => self.picker = None,
                 _ => (),
             }
             return;
         }
         match action {
-            Browse => self.picker = Device::CHOICES.iter().position(|&d| d == self.device),
+            PrevFocus | Browse => {
+                self.picker = Device::CHOICES.iter().position(|&d| d == self.device)
+            }
             Cancel | Playlists => self.tracks = None,
             Up | Down | First | Last => {
                 let (cursor, len) = match &mut self.tracks {
@@ -196,7 +198,7 @@ impl Demo {
             &[
                 (Open, "Select"),
                 (Filter, "Filter"),
-                (Browse, "Devices"),
+                (PrevFocus, "Devices"),
                 (Cancel, "Back"),
                 (Quit, "Quit"),
             ],
@@ -312,7 +314,7 @@ mod tests {
     #[test]
     fn reconnect_never_autoplays() {
         let mut demo = Demo::default();
-        for action in [Open, Open, Browse, Down, Down, Open, Open] {
+        for action in [Open, Open, PrevFocus, Down, Down, Open, Open] {
             demo.act(action)
         }
         assert!(demo.player.is_none());

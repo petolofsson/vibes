@@ -147,7 +147,75 @@ enum Exit {
     Revoke,
 }
 
+// Publish a playlist only after all of its bounded, non-repeating pages arrive.
+struct PlaylistRead {
+    page: Page,
+    tokens: std::collections::HashSet<String>,
+    text: usize,
+}
+
+impl PlaylistRead {
+    fn new(source: Source) -> Self {
+        Self {
+            page: Page {
+                source,
+                rows: Vec::new(),
+                next: None,
+            },
+            tokens: Default::default(),
+            text: 0,
+        }
+    }
+
+    fn query(&self) -> Read<'_> {
+        Read {
+            source: self.page.source.clone(),
+            page: self.page.next.as_deref(),
+        }
+    }
+
+    fn push(&mut self, batch: Page) -> Result<(), &'static str> {
+        use super::library::{MAX_TEXT, text_bytes};
+        if batch.source != self.page.source {
+            return Err("Playlist changed. Try again");
+        }
+        self.text += text_bytes(&batch.rows);
+        let error = if self.page.rows.len() + batch.rows.len() > vibes::playback::MAX_QUEUE
+            || self.text > MAX_TEXT
+        {
+            Some("List too large for this session. Nothing was added.")
+        } else if let Some(token) = &batch.next
+            && (!self.tokens.insert(token.clone()) || self.tokens.len() > 256)
+        {
+            Some("Could not finish the list. Nothing was added.")
+        } else {
+            None
+        };
+        if let Some(message) = error {
+            return Err(message);
+        }
+        self.page.rows.extend(batch.rows);
+        self.page.next = batch.next;
+        Ok(())
+    }
+}
+
 async fn resume(
+    client: &Desktop,
+    scope: &'static str,
+    binding: &str,
+) -> Result<Option<Session>, Error> {
+    match renew_saved(client, scope, binding).await {
+        Ok(Some(mut session)) => {
+            session.remember(client, binding);
+            Ok(Some(session))
+        }
+        Err(Error::Expired) => Ok(None),
+        result => result,
+    }
+}
+
+pub(super) async fn renew_saved(
     client: &Desktop,
     scope: &'static str,
     binding: &str,
@@ -165,7 +233,7 @@ async fn resume(
         }
         Err(Error::Expired) => {
             vault::clear().await?;
-            Ok(None)
+            Err(Error::Expired)
         }
         Err(error) => Err(error),
     }
@@ -217,7 +285,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             // Never replay a private read. A new sign-in must recheck the channel.
             match self.account(session).await {
                 Err(Error::Expired) => {
-                    self.screen.clear().map_err(|_| Failure::Clear)?;
+                    // The next full login frame replaces the player through the normal draw path.
                     expired = true;
                 }
                 result => return result,
@@ -262,6 +330,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     let saved = session.saved.take();
                     if self.remember {
                         vault::store(binding, &saved.ok_or(Error::Exchange)?).await?;
+                        session.remember(client, binding);
                     }
                     return Ok(Some(session));
                 }
@@ -282,8 +351,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     }
 
     async fn account(&mut self, mut session: impl Account) -> Result<&'static str, Error> {
+        let exit = tokio::select! {
+            biased;
+            expired = session.watchdog() => expired.map_or(Err(()), |error| Ok(Err(error))),
+            result = self.browse(&mut session) => Ok(result),
+        };
         let deadline = session.expires();
-        let exit = timeout_at(deadline, self.browse(&mut session)).await;
         self.catalog_allowed = false;
         self.prepare_allowed = false;
         self.radio_allowed = false;
@@ -415,50 +488,24 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         query: Read<'_>,
         mut first: Option<preload::Batch>,
     ) -> Result<Load, Error> {
-        use super::library::{MAX_TEXT, text_bytes};
-        // Only publish complete lists. A retry resumes at the failed request,
-        // while cancellation and account expiry discard the partial list.
-        let mut list = Page {
-            source: query.source,
-            rows: Vec::new(),
-            next: None,
-        };
-        let mut tokens = std::collections::HashSet::new();
-        let mut text = 0;
+        let mut list = PlaylistRead::new(query.source);
         loop {
-            let read = Read {
-                source: list.source.clone(),
-                page: list.next.as_deref(),
-            };
+            let read = list.query();
             let batch = match self
-                .load_batch(session, read, list.rows.len(), first.take())
+                .load_batch(session, read, list.page.rows.len(), first.take())
                 .await?
             {
                 Load::Page(batch) => batch,
                 dismissed => return Ok(dismissed),
             };
-            text += text_bytes(&batch.rows);
-            let error = if list.rows.len() + batch.rows.len() > vibes::playback::MAX_QUEUE
-                || text > MAX_TEXT
-            {
-                Some("List too large for this session. Nothing was added.")
-            } else if let Some(token) = &batch.next
-                && (!tokens.insert(token.clone()) || tokens.len() > 256)
-            {
-                Some("Could not finish the list. Nothing was added.")
-            } else {
-                None
-            };
-            if let Some(message) = error {
+            if let Err(message) = list.push(batch) {
                 return Ok(Load::dismiss(
                     self.choose("vibes   /   YouTube", &[message], &[(Cancel, "Back"), QUIT])
                         .await?,
                 ));
             }
-            list.rows.extend(batch.rows);
-            list.next = batch.next;
-            if list.next.is_none() {
-                return Ok(Load::Page(list));
+            if list.page.next.is_none() {
+                return Ok(Load::Page(list.page));
             }
         }
     }
@@ -1009,10 +1056,12 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), before);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn verified_saved_access_opens_playlists_without_agreement_or_browser() {
         let config = Config::default();
-        let mut ui = prompt(&config, [Down, Char('\x03'), Enter]);
+        // Both login waits share the input stream. Send Down only after the
+        // immediately ready grant and channel checks have finished.
+        let mut ui = timed_prompt(&config, [(1, Down), (0, Char('\x03')), (0, Enter)]);
         ui.remember = true;
         ui.authorized_audio = true;
         let account = Fake {
@@ -1120,7 +1169,8 @@ mod tests {
         assert!(!ui.consent(false).await.unwrap());
         let frame = rendered(ui.screen.backend());
         assert!(frame.contains("I have provider permission"));
-        assert!(frame.contains("Unofficial tools get current/next links"));
+        assert!(frame.contains("~10s of the next song preloaded"));
+        assert!(frame.contains("Unofficial tools get song links"));
         assert!(frame.contains("searches and song IDs"));
         assert!(!ui.prepare_allowed);
         assert!(ui.active.is_none());
@@ -1168,7 +1218,8 @@ mod tests {
 
     #[tokio::test]
     async fn handoff_preserves_selected_row_and_account_across_player_and_details() {
-        let config = Config::parse("schema_version=1\n[keys]\npause='F6'\nnext='F7'\n").unwrap();
+        let config =
+            Config::parse("schema_version=1\n[keys]\npause='F6'\nnext='F7'\nartist='i'").unwrap();
         let mut ui = prompt(
             &config,
             [
@@ -1728,6 +1779,60 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn collection_refresh_keeps_the_old_list_on_failure_then_installs_the_full_read() {
+        let config = Config::parse("schema_version=1\n[keys]\nrefresh='F4'").unwrap();
+        let mut account = Fake {
+            replies: [
+                Reply(Source::Playlists, None, Ok(LISTS)),
+                Reply(Source::Playlists, None, Err(Error::Network)),
+                Reply(Source::Playlists, None, Ok(PARTIAL)),
+                Reply(
+                    Source::Playlists,
+                    Some("PRIVATE-PAGE"),
+                    Ok(br#"{"items":[{"id":"PL-new","snippet":{"title":"New playlist"}}]}"#),
+                ),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+        let mut ui = timed_prompt(&config, [(10, F(4)), (30, F(4)), (50, KeyCode::Null)]);
+        ui.browse(&mut account).await.unwrap();
+        assert!(account.replies.is_empty());
+        let screen = rendered(ui.screen.backend());
+        assert!(screen.contains("New playlist"), "{screen}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn playlist_refresh_fetches_only_the_open_list_and_keeps_good_results_on_error() {
+        let config = Config::parse("schema_version=1\n[keys]\nrefresh='F4'").unwrap();
+        let mut account = songs(0);
+        let mut update = slow_playlist();
+        update.replies.pop_front();
+        let source = update.replies[0].0.clone();
+        let first = update.replies[0].2.as_ref().unwrap();
+        account
+            .replies
+            .push_back(Reply(source.clone(), None, Ok(first)));
+        account
+            .replies
+            .push_back(Reply(source, Some("PRIVATE-PAGE"), Err(Error::Network)));
+        account.replies.append(&mut update.replies);
+        let mut ui = timed_prompt(
+            &config,
+            [(0, Enter), (30, F(4)), (30, F(4)), (30, KeyCode::Null)],
+        );
+        let mut external = FakePlayer(Status::Opened, vec![]);
+        ui.browse_with(&mut account, &mut external).await.unwrap();
+        assert!(account.replies.is_empty());
+        let frame = rendered(ui.screen.backend());
+        assert!(
+            frame.contains("First quick song") && frame.contains("Same title"),
+            "{frame}"
+        );
+        assert_eq!(account.preloads, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn first_song_is_playable_while_the_remaining_tracks_load() {
         use vibes::playback::Status as Audio;
         let config = Config::default();
@@ -1744,7 +1849,7 @@ mod tests {
             let mut starts = Vec::new();
             let start = Instant::now();
             let exit = ui
-                .play_session(&mut account, &mut external, |_, track, intent| {
+                .play_session(&mut account, &mut external, |_, track, intent, _| {
                     starts.push((track.link(), start.elapsed()));
                     Active::simulated(
                         intent,
@@ -1936,7 +2041,7 @@ mod tests {
         let mut external = FakePlayer(Status::Opened, vec![]);
         let mut starts = Vec::new();
         let exit = ui
-            .play_session(&mut account, &mut external, |_, track, intent| {
+            .play_session(&mut account, &mut external, |_, track, intent, _| {
                 let (active, rx) = Active::simulated(intent, vibes::playback::Status::Playing);
                 starts.push((track.link(), rx));
                 active
@@ -1954,6 +2059,51 @@ mod tests {
             "{screen}"
         );
         assert!(!screen.contains("PRIVATE"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn background_sync_recovers_after_a_network_failure_and_stops_on_quota() {
+        use super::super::library::Library;
+        use vibes::app::App;
+        let home = tempfile::tempdir().unwrap();
+        let path = home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("youtube/playlists-v1.json");
+        let mut library = Library::default();
+        library.cache = Some(cache::Cache::open(&path, cache::owner("client", "one")).unwrap());
+        let mut app = App::music(Default::default(), true);
+        app.show_music(
+            library
+                .store(Read::default().parse(LISTS).unwrap(), None)
+                .unwrap(),
+        );
+        let mut account = Fake::default();
+        account.refreshes.get_mut().extend([
+            Reply(Source::Playlists, None, Err(Error::Network)),
+            Reply(
+                Source::Playlists,
+                None,
+                Ok(br#"{"items":[{"id":"NEW","snippet":{"title":"Synced"}}]}"#),
+            ),
+            Reply(Source::Playlists, None, Err(Error::Busy)),
+        ]);
+        let mut sync = sync::Refresh::default();
+        sync.collection = true;
+        let mut preload = preload::Preload::default();
+        for n in 0..3 {
+            sync.schedule(&app, &library, &account);
+            tokio::time::advance(Duration::from_secs(1800)).await;
+            sync.schedule(&app, &library, &account);
+            let result = sync.next().await.unwrap();
+            sync.complete(result, &mut library, &mut app, &mut preload)
+                .unwrap();
+            assert_eq!(app.music_page().unwrap().rows[0].title == "Synced", n != 0);
+        }
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        sync.schedule(&app, &library, &account);
+        assert!(account.refreshes.get_mut().is_empty());
     }
 
     #[tokio::test]
@@ -2107,7 +2257,7 @@ mod tests {
     #[tokio::test]
     async fn direct_player_keeps_playing_through_escape_and_targets_the_selected_duplicate() {
         use vibes::playback::Status as Audio;
-        let config = Config::default();
+        let config = Config::parse("schema_version=1\n[keys]\nplaylists='g p'").unwrap();
         for (width, height) in [(80, 24), (120, 35)] {
             let mut ui = prompt(
                 &config,
@@ -2139,7 +2289,7 @@ mod tests {
             let mut external = FakePlayer(Status::Opened, vec![]);
             let mut starts = Vec::new();
             let exit = ui
-                .play_session(&mut account, &mut external, |_, track, intent| {
+                .play_session(&mut account, &mut external, |_, track, intent, _| {
                     let (active, rx) = Active::simulated(intent, Audio::Playing);
                     starts.push((track.link(), rx));
                     active
@@ -2233,7 +2383,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn details_defers_next_track_until_dismissed() {
         use vibes::playback::Status as Audio;
-        let config = Config::default();
+        let config = Config::parse("schema_version=1\n[keys]\nartist='i'").unwrap();
         for status in [Audio::Ended, Audio::Failed("Unavailable")] {
             let mut ui = timed_prompt(
                 &config,
@@ -2249,7 +2399,7 @@ mod tests {
             let mut external = FakePlayer(Status::Opened, vec![]);
             let mut calls = 0;
             let start = Instant::now();
-            ui.play_session(&mut songs(0), &mut external, |_, _, intent| {
+            ui.play_session(&mut songs(0), &mut external, |_, _, intent, _| {
                 calls += 1;
                 if calls == 1 {
                     let (active, _, tx) = Active::controlled(intent, Audio::Playing);
@@ -2285,7 +2435,7 @@ mod tests {
             ui.authorized_audio = true;
             let mut external = FakePlayer(Status::Opened, vec![]);
             let mut starts = vec![];
-            ui.play_session(&mut songs(0), &mut external, |_, _, intent| {
+            ui.play_session(&mut songs(0), &mut external, |_, _, intent, _| {
                 starts.push(intent);
                 if starts.len() == 1 {
                     let (active, mut commands, tx) = Active::controlled(intent, Audio::Playing);
@@ -2311,9 +2461,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn natural_end_advances_the_queue_and_failure_stops_it() {
+    async fn buffering_shows_progress_and_allows_skipping_before_playback() {
         use vibes::playback::Status as Audio;
         let config = Config::default();
+        for (width, height) in [(80, 24), (120, 35)] {
+            let mut ui = prompt(&config, [Enter, Char(' '), Char('E'), Char('\x03'), Enter]);
+            ui.screen.backend_mut().resize(width, height);
+            ui.authorized_audio = true;
+            let mut starts = Vec::new();
+            let mut external = FakePlayer(Status::Opened, vec![]);
+            ui.play_session(&mut songs(0), &mut external, |_, track, intent, _| {
+                starts.push(track.link());
+                Active::simulated(intent, Audio::Buffering(45)).0
+            })
+            .await
+            .unwrap();
+            ui.stop_audio().await.unwrap();
+            assert_eq!(starts.len(), 2);
+            assert_ne!(starts[0], starts[1]);
+            let text = rendered(ui.screen.backend());
+            assert!(text.contains("Buffering 45%"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn natural_end_advances_the_queue_and_failure_stops_it() {
+        use vibes::playback::Status as Audio;
+        let config = Config::parse("schema_version=1\n[keys]\nplaylists='g p'").unwrap();
         for status in [Audio::Ended, Audio::Failed("Unavailable")] {
             let mut keys = vec![Enter];
             if status.failed() {
@@ -2325,7 +2499,7 @@ mod tests {
             let mut calls = 0;
             let mut external = FakePlayer(Status::Opened, vec![]);
             let exit = ui
-                .play_session(&mut songs(0), &mut external, |_, _, intent| {
+                .play_session(&mut songs(0), &mut external, |_, _, intent, _| {
                     assert!(!intent.paused);
                     calls += 1;
                     Active::simulated(intent, status).0
@@ -2342,7 +2516,7 @@ mod tests {
 
     #[tokio::test]
     async fn filtered_playlist_selection_survives_details_and_escape_without_a_read() {
-        let config = Config::default();
+        let config = Config::parse("schema_version=1\n[keys]\nartist='i'").unwrap();
         let mut ui = prompt(
             &config,
             [
@@ -2477,7 +2651,7 @@ mod tests {
 
     #[tokio::test]
     async fn main_list_filters_owned_playlists_locally_and_opens_the_matching_entries() {
-        let config = Config::default();
+        let config = Config::parse("schema_version=1\n[keys]\nplaylists='g p'").unwrap();
         let mut ui = prompt(
             &config,
             [

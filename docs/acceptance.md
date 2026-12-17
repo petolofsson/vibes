@@ -6,11 +6,11 @@ Phase numbers indicate earliest meaningful execution. The first working release 
 
 - **Spotify terminal player** — The [private test](phase-6.md#spotify-terminal-player) has one successful report. On the next build, follow the [streaming checklist](../INSTALL_SPOTIFY_STREAM.md#4-try-the-terminal-player) and record audible playback, queue transitions and exit separately. Keep the read-only checker and production release evidence separate.
 
-- **Focused edits** — Mark three songs and filter to two. Check the outside count, switch to matching marks with `Alt+M` and try Ctrl+Q. Only two songs should move into place. Undo should restore playback order. Try Alt+A with several marks. Esc leaves the destination unchanged and one Enter adds the selection. Cancel a filter and check that focus and selection return.
+- **Focused edits** — Set `range = "Shift+V"` under `[keys]` in the test configuration. Mark three songs and filter to two. Check the outside count, click **matching only** in the footer and try Ctrl+Q. Only two songs should move into place. Undo should restore playback order. With several marks, press Ctrl+A and switch to the selection with Tab. Esc leaves the destination unchanged and one Enter adds the selection. Cancel a filter and check that focus and selection return.
 - **Playing song** — While listening to a different song, open Ctrl+A from Info. Check the title, filter destinations and switch with Tab. Keep the same destination and filter. Switch back, let the track advance and press Enter. Only the original song should be added. Check that the marks remain. Try Ctrl+A while idle and check that it uses the selection.
 - **Sidebar navigation** — At 120×35, hide both sidebars with the arrows. From the list, press `a`, `d`, `d`, `a`. Expect Browse, the list, Info and the list with each temporary pane closing on departure. Repeat and pin one side during the visit. Confirm it stays open as you leave. Resize down and back, then restart in the same mode with configuration enabled. Only the pinned side should stay visible beside the list. See the [focus fixtures](../tests/input.rs) and [demo relaunch check](../tools/check_input.py).
 - **T09** — [Synthetic startup tests](../src/youtube/session.rs) and [vault tests](../src/youtube/vault.rs) cover consent, renewal, expiry and failed validation. The owner confirmed [both Linux launches](phase-6.md#two-launch-check) worked with `--remember`. The exact prompt sequence remains unverified. Test replacement, concurrency, logout and revocation separately with disposable grants.
-- **T10** — Check progressive playlist loading, selection after Esc returns to the parent list, and Home, Explore and Charts. Compare reopening a cached section with clicking ↻ in its main view header. Check that `Alt+R` does the same thing and Esc still returns to the parent. Use fixtures for account isolation and stale data. Keep live account identifiers out of results.
+- **T10** — Check progressive playlist loading, selection after Esc returns to the parent list, and Home, Explore and Charts. Compare reopening a cached section with clicking ↻ in its main view header. Refresh a single playlist, check its queue and session additions, then use Esc to return to the parent. Use fixtures for account isolation and stale data. Keep live account identifiers out of results.
 
 ## Phase 6 review
 
@@ -69,11 +69,11 @@ Run `python3 -B tools/check_review.py` for a private installation and tmux run a
 
 | Step | Input | Expected |
 |---|---|---|
-| 1 | `g l` then `/night` and Enter | Library filtered to Night Lines |
+| 1 | `a` then Down and Enter for Library, then `/night` and Enter | Library filtered to Night Lines |
 | 2 | Enter then `5s` | Album opens, sixth row selected |
-| 3 | `⇧V`, `s`, `⇧V`, Ctrl+N | Signal Lights and Twin Rivers append in order. The footer offers Undo |
+| 3 | Ctrl+N, `s`, Ctrl+N | Signal Lights and Twin Rivers append in order. The footer offers Undo |
 | 4 | `z` | Queue contains five tracks |
-| 5 | Esc, `⇧L`, Esc, Esc | Same filtered library selection and scroll |
+| 5 | Right to Lyrics, Esc, Esc | Same filtered library selection and scroll |
 | 6 | Enter then Esc | Album reopens at row one. Returning restores the library selection without a second append |
 | 7 | `/draft`, resize down to 1×1 and back, Esc | Draft survives resize. Esc restores the applied filter |
 | 8 | Ctrl+C, Enter | Quit prompt followed by clean exit |

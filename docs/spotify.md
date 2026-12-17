@@ -4,7 +4,7 @@
 
 For **streaming**, follow the [Spotify TUI guide](../INSTALL_SPOTIFY_STREAM.md). Run `./vibes` in the extracted TUI package or `cargo run --locked --example spotify_stream` from source. Sign in, click **Enable audio** in the browser and return to the terminal. Leave the tab open for playback. The tester [reported success](phase-6.md#spotify-terminal-player) on 2026-12-16.
 
-The terminal uses the shared layout, input and queue. Search loads up to ten results per category. Other lists load up to 200 entries. Edits apply to session copies of playlists. Lyrics, radio, discovery and related tracks are unavailable. The test ends after ten minutes. See the [security boundaries](../SECURITY.md#phase-61--private-spotify-playback-test).
+The terminal uses the shared layout, input and queue. Search loads up to ten results per category. Other lists load up to 200 entries. Edits apply to session copies of playlists. Click **↻** to fetch the open playlist again and keep your session additions. Lyrics, radio, discovery and related tracks are unavailable. The test ends after ten minutes. See the [security boundaries](../SECURITY.md#phase-61--private-spotify-playback-test).
 
 ## Phase 5.5 read-only checker
 
@@ -24,7 +24,7 @@ The example uses fictional data and makes no network requests. Cargo may need to
 
 - Press Enter twice to select a playlist and simulate playing its first track. Try Space to pause, `⇧E` for next and `⇧Q` for previous.
 - Press `/`, type `piano` and press Enter. Search leaves the current queue alone until you choose a new track.
-- Press `b` and choose **Disconnected**. Select a track again to see the device picker. Choose Desktop or Soloist and press Enter on the track to start again. All devices are simulated. There is no sound.
+- Press Shift+Tab (or `a` in Left) and choose **Disconnected**. Select a track again to see the device picker. Choose Desktop or Soloist and press Enter on the track to start again. All devices are simulated. There is no sound.
 - Use Esc to return or Ctrl+C to interrupt the example. The example reads [your keymap and theme](configuration.md) on startup. Append `-- --no-config` for the defaults.
 
 ## Live check for the tester

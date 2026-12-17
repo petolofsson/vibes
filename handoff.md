@@ -1,41 +1,30 @@
 # vibes · Phase 6.1 handoff
 
-Stay in Phase 6.1 until the owner approves Phase 7. Preserve credentials, keyring, cache and personal settings. Leave browser consent and account actions to the owner.
+Paused on 2026-12-17 on `review/phase-6-1-spotify-tui`. Stay in Phase 6.1 until the owner approves Phase 7. See the [roadmap](ROADMAP.md) for verification and the [plan](plan.md) for scope.
 
 ## Next session
 
-The owner reported on 2026-12-16 that the tester’s [Spotify TUI build worked](docs/phase-6.md#spotify-terminal-player). The latest private ZIP is `output/spotify-tui/vibes-spotify-tui-linux-x86_64.zip` with [instructions](INSTALL_SPOTIFY_STREAM.md). After browser activation, `./vibes` opens the shared player. Individual controls were not reported separately.
+Start with the [playback check](#run-the-test) when authorized. Preserve personal settings, cache, keyring and both resolver installations. Leave browser consent and account actions to the owner.
 
-Next, follow the [Phase 6.1 plan](plan.md) to agree on a shared search request and fixtures for Spotify and YouTube Music before moving catalog reads. Keep the owner as the only writer until [review protection](docs/github.md) is verified.
-
-Use the [UI design principles](docs/design-principles.md) for player changes. The checkout release includes the [playlist shortcuts](docs/decisions/0004-layout.md#phase-61--playing-song-and-list-selection--2026-12-16) and [fewer popups](docs/decisions/0004-layout.md#phase-61--fewer-popups--2026-12-16). Personal settings are unchanged.
-
-Try `./target/release/vibes --demo`. Mark a range, filter to part of it and compare all marks with matching marks via Alt+M. Ctrl+A picks the playing song and Alt+A picks the main list selection. Filter destinations, switch with Tab, then Enter to add or Esc to cancel. Check the labels from Queue and at narrow widths. Ctrl+Q plays next and Ctrl+N appends.
-
-The owner chose [grouped search](docs/previews/search/index.html#A) with counts. The checkout release build includes it. Offline checks passed. Next, have the owner try a familiar artist in an authorized session, open an album and return with Esc. Check result depth because a single mixed response may include fewer songs than a dedicated song query. Counts cover loaded results.
-
-The owner confirmed the [narrow layout](vibes-resizing.md#current-player) works in their terminal. Leave the extra vertical space in tall windows as it is. The [resize lab](docs/previews/resizing/index.html#narrow) opens at 39×41.
-
-Next, check the lower corners of Comments and the playbar at 66×41 and 52×41 in the owner’s terminal. At 64 columns, review the 23 to 24 row transition where restoring margins and the full playbar reduces each pane from seven to four rows. The [terminal error investigation](#open-checks) remains open.
-
-The owner confirmed sign-in and playback on [both Linux launches](docs/phase-6.md#two-launch-check) on 2026-12-14 after the [yt-dlp fix](docs/phase-6.md#resolver-selection). Leave both installations in place. Use synthetic grants for concurrency tests.
+- [Product groups 1–5](plan.md#product-backlog-in-priority-order) are implemented within source limits. The [local library](docs/local-library.md) and [streaming library](docs/authentication.md#streaming-library) have separate storage. History starts off in both.
+- Private YouTube Music playback starts while the current song buffers in RAM. Once complete, vibes can preload about ten seconds of the next song. A clean end allows mpv reuse. [Silent Linux measurements](docs/performance.md#private-audio-transitions) cover startup, transitions and one half-hour track. Audible gaps and sustained memory use remain unverified.
+- [Help A](docs/previews/keybindings/index.html#A) and responsive search fields are implemented. Both presets bind 38 of 61 actions. F10 opens the menu. Keep `v` for sort and range unbound. See the [controls review](docs/previews/keybindings/review.html) for remaining candidates.
+- The tester reported success with the [private Spotify TUI](INSTALL_SPOTIFY_STREAM.md) on 2026-12-16. The ZIP is unchanged. Agree on [shared search fixtures](plan.md#phase-61-provider-work--agree-on-shared-search) before moving catalog reads. Sharing stays off by default.
 
 ## Run the test
 
-For a future [private audio](docs/authentication.md#private-audio-preview) regression check, the owner runs this twice from the checkout in the same Linux desktop session with the same account and settings. Close the first session before the second. A new grant replaces the saved sign-in. Switching channels can replace the cached collection.
+With permission, the owner can run the following command twice in the same Linux desktop session. Close the first run before the second. A new remembered grant replaces the saved sign-in. Switching channels can replace the cached collection.
 
-```fish
+```sh
 ./target/release/vibes login --authorized-audio --remember
 ```
 
-1. On the first launch, complete sign-in if prompted. A valid grant can skip consent. Avoid Submit in Comments because it publishes immediately. From Playlists, open a list and press Enter on a track. Try Space, Shift+D and Shift+E. Quit with Ctrl+C then Enter.
-2. On relaunch, expect Playlists without a browser after Google validates the saved grant. If prompted again, pause before agreeing and note which prompt appeared. Otherwise start a track manually and listen through a natural transition.
-3. Record time to Playlists, prompt behavior, audible results and any short redacted error. Keep URLs, identifiers and logs private. [Remembered sign-in](docs/authentication.md#remember-a-sign-in) lasts at most seven days. [Troubleshooting](docs/troubleshooting.md#remembered-sign-in) covers repeat prompts.
+1. Private audio agreements from before next-song preloading require a new sign-in. Avoid Submit in Comments because it publishes immediately. Open a playlist and play a track. Listen through a natural transition, then quit with Ctrl+C and Enter.
+2. With the same settings and a valid [remembered grant](docs/authentication.md#remember-a-sign-in), expect Playlists after validation. If prompted again, record which prompt appeared before agreeing. Otherwise check a longer session across the first hour, including several long tracks.
+3. Record audible interruptions, elapsed time and retry results. For an unexpected exit, note whether just the track stopped or the player closed. Keep only the [redacted component, code and UTC time](docs/troubleshooting.md#reading-signed-in-player-errors). Keep identifiers, URLs and full logs private.
 
 ## Open checks
 
-- **Unexpected exits** — The release build now records [specific terminal and stream codes](docs/troubleshooting.md#reading-signed-in-player-errors). The earlier exits and failed refreshes remain unexplained. On recurrence, check the component, code and UTC time. Distinguish a stopped track from a closed player and keep full logs private.
-- **Playback** — Listen for hiss during volume changes. One wheel notch from 80% should reach 83%. Check the dim blocks and `·` and `▪` partial markers in the terminal font. Verify silence at 0% and independent manual mute. If playback stops, note the elapsed time, retry result and any [redirect error](docs/phase-6.md#interrupted-audio).
-- **Navigation** — From the list at 120×35, press `a` twice to stay in Browse, then `d` three times to stay in Info. Repeat with both sides pinned and check pins after restart. Verify ↻ and Alt+R refresh only the open Browse view. Check [Search](docs/navigation.md) inline in Browse and in the popup via Ctrl+Space or the header. Resize with a draft and check Esc and Enter.
-- **Music** — The owner reported that the sidebar works. The command above uses public Browse. Test [signed-in Browse](docs/authentication.md#personalized-music-home) separately with permission. The [earlier file error](docs/troubleshooting.md#for-you-session-errors) remains unexplained. Ctrl+A edits a [session copy](docs/troubleshooting.md#missing-playlist-additions). Check whether the song is missing before exit.
-- **Release** — Live grant expiry and rotation, concurrent grant changes, native packaging, macOS and remaining [platform checks](docs/platforms.md) are open. See [progress and approvals](ROADMAP.md) and [contributor checks](CONTRIBUTING.md).
+- **Playback and library** — Verify live renewal, repeat, paused queue restore, playlist refresh and separately authorized Liked Songs. Check volume changes for hiss, silence at zero and independent mute. Earlier exits and the [For You file error](docs/troubleshooting.md#for-you-session-errors) remain unexplained.
+- **Interface** — Check grouped search depth and return from albums. In the owner’s terminal, inspect Comments and playbar corners at 66×41 and 52×41, and the 23 to 24 row transition at 64 columns. Preserve the approved [narrow layout](vibes-resizing.md#current-player).
+- **Release** — Grant rotation, native packaging, macOS and [platform checks](docs/platforms.md) remain open. Keep the owner as sole writer pending [review protection](docs/github.md).

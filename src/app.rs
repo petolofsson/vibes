@@ -1,11 +1,14 @@
 pub(crate) mod browse;
 mod dialogs;
+pub(crate) mod help;
+pub use help::HelpState;
 pub(crate) mod info;
 pub use info::Comment;
 mod input;
 pub mod mouse;
 pub mod music;
 mod navigation;
+pub mod panel;
 mod visibility;
 use crate::{
     actions::{
@@ -35,6 +38,7 @@ pub enum Editor {
     Filter,
     PaneFilter,
     Destination,
+    PlaylistName(Option<u16>),
     Comment(u16),
     LyricFile(u16),
     MusicSearch(SearchPlacement),
@@ -44,8 +48,9 @@ pub enum Layer {
     Edit(Editor, String, usize),
     ConfirmQuit(Option<Box<Layer>>),
     Playlists(usize),
-    Help(usize),
+    Help(HelpState),
     Themes(usize),
+    Panel(panel::MenuPanel, usize),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Read {
@@ -108,6 +113,9 @@ pub(crate) struct QueueNotice {
 pub struct App {
     pub config: Config,
     pub player: Player,
+    pub sleep: Option<std::time::Instant>,
+    pub data_saver: bool,
+    pub library: Option<crate::library::Library>,
     pub nav: Navigation,
     pub focus: Pane,
     context: Pane,
@@ -150,6 +158,9 @@ impl Default for App {
         Self {
             config: Config::default(),
             player: Player::default(),
+            library: None,
+            sleep: None,
+            data_saver: false,
             nav: Navigation::default(),
             focus: Pane::List,
             context: Pane::Lyrics,
@@ -215,6 +226,25 @@ impl App {
         app.player = Player::local(&tracks, silent);
         app
     }
+    pub fn install_library(&mut self, state: crate::library::Library) {
+        self.player = state.restore(self.player.silent);
+        self.queue_cursor = self.player.current();
+        self.library = Some(state);
+        self.refresh_library();
+        self.nav.view.cursor = self
+            .player
+            .playing()
+            .track
+            .get()
+            .saturating_sub(crate::navigation::LOCAL_START) as usize;
+    }
+    pub fn refresh_library(&mut self) {
+        if let Some(state) = &self.library {
+            for view in self.nav.parents.iter_mut().chain([&mut self.nav.view]) {
+                view.sync_library(state);
+            }
+        }
+    }
     pub fn is_local(&self) -> bool {
         self.view().route.names().is_some()
     }
@@ -241,56 +271,6 @@ impl App {
             }
         })
     }
-    pub(crate) fn help_label(&self, action: Action) -> &'static str {
-        match action {
-            Home if self.is_local() => "Show local files",
-            Home => "Go to Home",
-            Library => "Open Library",
-            Playlists => "Open Playlists",
-            Lyrics => "Focus Lyrics or return",
-            Related => "Focus Related or return",
-            Comments => "Focus Comments or return",
-            Recommendations => "Open Top Picks",
-            Radio => "Open Radio",
-            Discovery => "Open Discovery",
-            Help => "Show or hide Help",
-            AddToPlaylist if self.external_music() => "Add selection to playlist",
-            Pause
-                if self.music.is_some()
-                    && !self.external_music()
-                    && self.player.queue().is_empty() =>
-            {
-                "Play selected song"
-            }
-            PlayNext if self.focus == Pane::Queue => "Move to play next",
-            Append if self.focus == Pane::Related && self.queued_related().is_some() => {
-                "Find song in queue"
-            }
-            _ => self.label(action),
-        }
-    }
-
-    /// One Help row per destination, including every configured alias.
-    pub(crate) fn help(&self) -> impl Iterator<Item = &'static [Action]> {
-        Action::ALL.iter().filter_map(|action| {
-            if !self.supported(*action) {
-                return None;
-            }
-            match *action {
-                Home | Library if self.music.is_some() => None,
-                RevokeAccess | LocalLyrics | MarkScope | AddSelection
-                    if self.config.keys.aliases(*action).is_empty() =>
-                {
-                    None
-                }
-                AddToPlaylist if self.external_music() => Some(&[AddToPlaylist, AddSelection][..]),
-                AddSelection if self.external_music() => None,
-                Playlists if self.music.is_some() => Some(&[Playlists, Library, Home][..]),
-                _ => Some(std::slice::from_ref(action)),
-            }
-        })
-    }
-
     pub(crate) fn supported(&self, a: Action) -> bool {
         if self.titles_only()
             && matches!(
@@ -308,6 +288,9 @@ impl App {
             )
         {
             return false;
+        }
+        if matches!(a, PreviousCategory | NextCategory) && self.focus == self.context {
+            return self.info_tabs().nth(1).is_some();
         }
         if self.music.is_some() {
             return self.music_supported(a);
@@ -444,6 +427,14 @@ impl App {
     }
     pub(crate) fn playlist_matches(&self, filter: &str) -> Vec<u16> {
         let q = filter.trim().to_lowercase();
+        if let Some(lib) = &self.library {
+            return lib
+                .lists
+                .iter()
+                .filter(|(_, list)| list.name.to_lowercase().contains(&q))
+                .map(|(&id, _)| id)
+                .collect();
+        }
         if let Some(page) = self.destination_page() {
             return page
                 .rows
@@ -562,6 +553,12 @@ impl App {
         if !self.supported(a) {
             return;
         }
+        if matches!(a, PreviousCategory | NextCategory) && self.focus == self.context {
+            if let Some(tab) = self.adjacent_info_tab(a == NextCategory) {
+                self.action(tab);
+            }
+            return;
+        }
         if self.music_action(a) {
             return;
         }
@@ -632,7 +629,8 @@ impl App {
                     self.nav.view.sort()
                 }
             }
-            Help => self.layer = Some(Layer::Help(0)),
+            Menu => self.open_menu(),
+            Help => self.layer = Some(Layer::Help(HelpState::default())),
             Theme => self.layer = Some(Layer::Themes(self.config.ui.theme as usize)),
             Reload => self.reload = true,
             Queue | Lyrics | Jump | Comments | Related => {

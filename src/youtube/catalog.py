@@ -137,12 +137,12 @@ def manual_browse(request):
     if kind in ("picks", "radio") and len(request) == 2:
         seed = request.get("seed")
         return isinstance(seed, str) and re.fullmatch(r"[a-zA-Z0-9_-]{11}", seed) is not None
-    return len(request) == 1 and kind in ("picks", "discovery")
+    return len(request) == 1 and kind in ("picks", "discovery", "liked")
 
 
 def execute(request, channel, data):
     if channel is None:
-        if data:
+        if data or request.get("kind") == "liked":
             raise InvalidSession
         return query(client(mood=request.get("folder") == "mood"), request)
     if not isinstance(channel, str) or not re.fullmatch(r"UC[a-zA-Z0-9_-]{22}", channel):
@@ -152,6 +152,8 @@ def execute(request, channel, data):
     yt = client(auth=browser_session(data), mood=request.get("folder") == "mood",
                 search=request["kind"] == "search")
     verify_channel(yt, channel)
+    if request["kind"] == "liked":
+        return list(songs(yt.get_liked_songs(limit=100)["tracks"]))
     return query(yt, request)
 
 

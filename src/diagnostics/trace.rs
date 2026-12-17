@@ -20,6 +20,7 @@ enum Overlay {
     Quit,
     Playlist,
     Help,
+    Menu,
     Theme,
 }
 
@@ -73,6 +74,7 @@ impl Trace {
                 Some(Layer::ConfirmQuit(..)) => Overlay::Quit,
                 Some(Layer::Playlists(..)) => Overlay::Playlist,
                 Some(Layer::Help(..)) => Overlay::Help,
+                Some(Layer::Panel(..)) => Overlay::Menu,
                 Some(Layer::Themes(..)) => Overlay::Theme,
             },
             generation: intent.generation,

@@ -51,24 +51,24 @@ add_to_playlist = "Alt+Y"
 
 Press Ctrl+E or `?` for Help. The first key in the list appears in the shortcut bar as `⌃E`. The shortcut for adding the playing song appears as `Alt+Y`. Use [literal key names](keybindings.md#custom-shortcuts) in the file. A string or a list of one to eight strings replaces that action’s preset bindings. Comment the line out again to restore the preset. Changing `keymap` switches the defaults for all actions without overrides.
 
-The playlist picker has two shortcuts. `add_to_playlist` defaults to Ctrl+A for the playing song. `add_selection` defaults to Alt+A for the main list selection. An existing binding on Alt+A takes priority. Set `add_selection = []` to disable that shortcut. Tab still switches sources when both are available and differ.
+The playlist picker (`add_to_playlist`, Ctrl+A) starts with the playing song or the main list selection when idle. Tab switches between them when they differ. Bind `add_selection` to open it directly on the highlighted or marked songs.
 
-Search defaults to Ctrl+Space in both layouts. Set `music_search = "F3"` under `[keys]` to change it, or `music_search = []` to disable the shortcut. The header and Browse controls remain available. In search results, `previous_category` and `next_category` default to Left and Right. Both accept `[]`. An existing shortcut on either arrow disables the corresponding category default.
+Search defaults to Ctrl+Space in both layouts. Set `music_search = "F3"` under `[keys]` to change it, or `music_search = []` to disable the shortcut. The header and Browse controls remain available. `previous_category` and `next_category` default to Left and Right. They switch categories in search results and tabs in Info. Both accept `[]`. An existing shortcut on either arrow disables the corresponding category default.
 
-When a filter excludes some marked songs, `mark_scope` switches between all marks and matching marks. Its default is Alt+M. An existing binding on that chord takes priority. Set `mark_scope = []` to disable the shortcut.
+When a filter excludes some marked songs, `mark_scope` switches between all marks and matching marks. Click the footer control or assign an optional shortcut.
 
-The actions `local_lyrics`, `recommendations`, `radio`, `discovery`, `comments`, `write_comment` and `revoke` default to `[]`. Assign a key to show it in Help. Other actions require at least one shortcut.
+An empty list in the [default bindings](../src/shortcuts.toml) means the shortcut is optional. See [custom shortcuts](keybindings.md#custom-shortcuts) to restore previous defaults. Other actions require at least one shortcut unless noted above.
 
 ### Apply and recover
 
 Save the file while vibes is running. It waits for a short pause in file changes, validates the whole file, then updates input, menus, help and hints together. It handles editors that replace the file on save. Invalid edits leave the active settings in place. If there is a collision, the message names both actions. Fix the file and save again.
 
-Use `⇧R` or the shortcut shown for **Reload settings** in Help if file notifications are unavailable or you created the settings directory after launching vibes. A manual reload retries the file watch. To diagnose a startup failure, run `vibes config check`. An invalid file exits with code 2. A missing default file uses built-ins. An explicit path must exist for reading.
+The player detects a settings directory created by `vibes config init` after launch. If file notifications are unavailable, restart to apply changes. To enable manual reload, set `reload = "Shift+R"` under `[keys]`. To diagnose a startup failure, run `vibes config check`. An invalid file exits with code 2. A missing default file uses built-ins. An explicit path must exist for reading.
 
 ### Other settings and limits
 
 - `schema_version = 1` is required. Optional sections are `[ui]`, `[roles]`, `[keys]` and `[logging]`. Unknown fields or versions are rejected. See the [theme example](../examples/config.toml) and [terminal colors](themes.md).
-- Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Press Shift+T to preview the [collection](themes.md). Run `vibes setup` to install matching terminal presets.
+- Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Set `theme = "Shift+T"` under `[keys]` to preview the [collection](themes.md) with Shift+T. Run `vibes setup` to install matching terminal presets.
 - When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
 - Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.
 - Set `album_radio = false` in `[ui]` to disable automatic radio after the last track. It defaults to true. Demo album endings and local queues started with `--album` use the existing catalog once per session. With [authorized in-app audio](authentication.md#private-audio-preview) and repeat off, the optional catalog helper can refill the queue with related songs. If radio was disabled at consent, sign in again to enable automatic lookups.

@@ -3,9 +3,10 @@ use super::*;
 impl Screen<'_> {
     pub(super) fn keycap(&self, action: Action) -> String {
         // Editors reserve printable keys for text, even when they are navigation aliases.
-        let key = match &self.app.layer {
-            Some(Layer::Edit(..)) => self.app.config.keys.editor_binding(action),
-            _ => self.app.config.keys.key(action),
+        let key = if self.app.editing() {
+            self.app.config.keys.editor_binding(action)
+        } else {
+            self.app.config.keys.key(action)
         };
         self.app.config.format_key(key)
     }
@@ -42,7 +43,16 @@ impl Screen<'_> {
                     y,
                     self.area.width,
                     &[
-                        (Cancel, "close"),
+                        if app.editing() {
+                            (Cancel, "clear")
+                        } else {
+                            (Cancel, "close")
+                        },
+                        if app.editing() {
+                            (Erase, "erase")
+                        } else {
+                            (Filter, "find")
+                        },
                         (Up, "up"),
                         (Down, "down"),
                         (Open, "close"),
@@ -98,7 +108,7 @@ impl Screen<'_> {
                     Open,
                     match layer {
                         Layer::Edit(Editor::Filter, ..) => "apply",
-                        Layer::Edit(Editor::Comment(_), ..) => "save",
+                        Layer::Edit(Editor::Comment(_) | Editor::PlaylistName(_), ..) => "save",
                         Layer::ConfirmQuit(_) => "quit",
                         Layer::Edit(Editor::Destination, ..) => "add",
                         _ => "select",
@@ -270,15 +280,25 @@ impl Screen<'_> {
             let v = a.view();
             let summary = self.selection_summary();
             let key = self.keycap(MarkScope);
-            if !key.is_empty() && v.hidden() < v.marks.len() {
+            if v.hidden() < v.marks.len() {
                 let action = if v.matching_only {
                     "all marked"
                 } else {
                     "matching only"
                 };
-                let mut label = format!("{key} {action}");
+                let mut label = if key.is_empty() {
+                    format!("[{action}]")
+                } else {
+                    format!("{key} {action}")
+                };
                 if label.width() + summary.width() + 4 > self.area.width as usize {
-                    label = key;
+                    label = if !key.is_empty() {
+                        key
+                    } else if v.matching_only {
+                        "[all]".into()
+                    } else {
+                        "[matches]".into()
+                    };
                 }
                 let x = self.area.width.saturating_sub(1 + label.width() as u16);
                 if x > 2 {

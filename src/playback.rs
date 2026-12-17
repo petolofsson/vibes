@@ -62,6 +62,7 @@ pub enum Repeat {
 pub enum Status {
     Demo,
     Loading,
+    Buffering(u8),
     Playing,
     Paused,
     Recovering,
@@ -81,6 +82,7 @@ impl Status {
             Self::Demo => "Demo",
             Self::Playing => "Playing",
             Self::Loading => "Loading",
+            Self::Buffering(_) => "Buffering",
             Self::Paused => "Paused",
             Self::Failed(_) => "Failed",
             Self::Recovering => "Recovering",
@@ -99,6 +101,8 @@ pub struct Intent {
     pub volume: Volume,
     pub muted: bool,
     pub stopped: bool,
+    pub speed: u16,
+    pub normalize: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +132,8 @@ struct Undo {
 
 #[derive(Debug)]
 pub struct Player {
+    pub speed: u16,
+    pub normalize: bool,
     queue: Vec<Entry>,
     current: usize,
     pub seconds: u32,
@@ -199,6 +205,8 @@ impl Player {
             current: 0,
             seconds: 0,
             paused: false,
+            speed: 100,
+            normalize: false,
             volume: Volume(24), // Closest to the previous startup gain of 0.64³.
             muted: false,
             revision: 0,
@@ -253,6 +261,8 @@ impl Player {
             volume: self.volume,
             muted: self.muted || self.volume_step() == 0,
             stopped: self.stopped,
+            speed: self.speed,
+            normalize: self.normalize,
         }
     }
 

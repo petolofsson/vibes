@@ -122,6 +122,7 @@ pub async fn run(ui: &mut Ui, mut stream: StreamTest) -> Result<()> {
         let ms = || start.elapsed().as_millis() as u64;
         tokio::select! {
             result = stream.receive() => feedback(&mut app, result?, seq),
+            _ = sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)),if app.sleep.is_some()=>app.expire_sleep(std::time::Instant::now()),
             _ = sleep_until(wake) => { let _ = app.on_time(ms()); }
             rows = async {
                 match &mut pending {
@@ -198,6 +199,90 @@ mod tests {
         app.input(KeyEvent::new(code, mods), 1);
         app.refresh_side();
     }
+    #[test]
+    fn spotify_search_playlist_can_refresh_without_loading_the_playlist_index() {
+        use vibes::app::music::CatalogQuery;
+        let mut app = App::spotify(Default::default());
+        let mut lib = Library::default();
+        let search = MusicRequest::Catalog(CatalogQuery::Search("Test".into()));
+        let load = lib.prepare(&mut app, search).unwrap();
+        lib.finish(&mut app, load, vec![record(Kind::Playlist, "Test", 'p')]);
+        let page = app.music_page().unwrap().key.unwrap();
+        let load = lib
+            .prepare(&mut app, MusicRequest::Folder { page, index: 0 })
+            .unwrap();
+        lib.finish(&mut app, load, vec![]);
+        let page = app.music_page().unwrap().key.unwrap();
+        assert!(draw(&mut app, 120, 35).contains('↻'));
+        let load = lib
+            .prepare(&mut app, MusicRequest::RefreshPlaylist { page })
+            .unwrap();
+        assert_eq!(load.query, Query::Playlist("p".repeat(22)));
+        lib.finish(&mut app, load, vec![record(Kind::Track, "New", 'a')]);
+        assert!(draw(&mut app, 120, 35).contains('↻'));
+        assert_eq!(app.music_page().unwrap().rows[0].title, "New");
+    }
+
+    #[test]
+    fn refresh_reads_only_the_open_spotify_playlist_and_preserves_playback() {
+        let mut app = App::spotify(Default::default());
+        let mut lib = Library::default();
+        let load = lib.prepare(&mut app, MusicRequest::LoadPlaylists).unwrap();
+        lib.finish(
+            &mut app,
+            load,
+            vec![
+                record(Kind::Playlist, "One", 'p'),
+                record(Kind::Playlist, "Two", 'q'),
+            ],
+        );
+        let collection = app.music_page().unwrap().key.unwrap();
+        let entries = MusicRequest::Entries {
+            collection,
+            index: 1,
+        };
+        let load = lib.prepare(&mut app, entries.clone()).unwrap();
+        lib.finish(
+            &mut app,
+            load,
+            vec![
+                record(Kind::Track, "Old", 'a'),
+                record(Kind::Track, "Remaining", 'b'),
+            ],
+        );
+        let page = app.music_page().unwrap().key.unwrap();
+        app.play_music(1);
+        let queue = app.player.queue().to_vec();
+        let depth = app.nav.parents.len();
+        for _ in 0..2 {
+            let load = lib
+                .prepare(&mut app, MusicRequest::RefreshPlaylist { page })
+                .unwrap();
+            assert_eq!(load.query, Query::Playlist("q".repeat(22)));
+            lib.finish(
+                &mut app,
+                load,
+                vec![
+                    record(Kind::Track, "Remaining", 'b'),
+                    record(Kind::Track, "New", 'c'),
+                ],
+            );
+            assert_eq!(app.music_page().unwrap().key, Some(page));
+            assert_eq!(app.nav.parents.len(), depth);
+            assert_eq!(app.player.queue(), queue);
+            assert_eq!(lib.track(1), Some("aaaaaaaaaaaaaaaaaaaaaa"));
+            assert_eq!(
+                app.view().rows,
+                [
+                    vibes::provider::Item::Track(2),
+                    vibes::provider::Item::Track(3)
+                ]
+            );
+        }
+        assert!(lib.prepare(&mut app, entries).is_none());
+        assert_eq!(app.music_page().unwrap().rows[1].title, "New");
+    }
+
     #[test]
     fn shared_player_search_album_queue_playback_and_quit() {
         use KeyCode::*;

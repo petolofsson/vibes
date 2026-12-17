@@ -35,6 +35,7 @@ registry! {
     Jump,"jump","Find song now playing";
     Browse,"browse","Focus Browse or return";
     Context,"context","Focus Info or return";
+    Menu,"menu","Song menu and settings";
     Theme,"theme","Preview themes";
     Reload,"reload","Reload settings";
     Help,"help","Help";
@@ -162,12 +163,7 @@ impl Keys {
         let mut bindings: Vec<(Action, Vec<String>)> = Vec::new();
         let mut editor_bindings: Vec<(Action, String)> = Vec::new();
         // Preserve existing explicit uses of new default shortcuts.
-        let optional_defaults = [
-            Action::PreviousCategory,
-            Action::NextCategory,
-            Action::MarkScope,
-            Action::AddSelection,
-        ];
+        let optional_defaults = [Action::PreviousCategory, Action::NextCategory, Action::Menu];
         for action in optional_defaults {
             if !overrides.contains_key(action.id())
                 && overrides.values().flatten().any(|key| {

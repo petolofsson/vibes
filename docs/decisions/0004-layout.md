@@ -269,3 +269,43 @@ The owner approved two ways into the same [playlist picker](../navigation.md#add
 - Ctrl+A or the playbar **[+]** starts with the playing or paused song. When idle, Ctrl+A uses the main list selection. Alt+A and the list button always use the highlighted or marked songs, including the chosen filter scope.
 - Capture both sources before loading destinations. Show the song and artist or the selection count. If playback advances, keep the original song and change its label to **Was playing**. Saving that song leaves marks intact.
 - Offer Tab and a clickable switch when the sources differ. Keep the destination and filter. Enter or a click adds to the chosen session playlist. Esc cancels and preserves the focused pane. No account writes.
+
+### Phase 6.1 · Help by task · 2026-12-17
+
+The owner selected [A · By task](../previews/keybindings/index.html#A). Keep a single [Help screen](../keybindings.md) with one, two or three columns. A compact meter in the wide header leaves room for shortcuts. Keep the queue actions together and put Play next before Append. An arrow marks the group for the focused pane.
+
+Use the active preset and configured aliases. Show shortcuts for the current player mode and group aliases that reach the same destination. The Filter shortcut starts a Help query. Esc clears it before closing Help. Resizing keeps the query visible and leaves the timeline and transport controls available below the list.
+
+Use the [prototype’s search field](../previews/keybindings/index.html#A) for Find, catalog search and filters. Center the text in a three-row frame with a tinted background. The outline counts as part of the clickable field. Keep a single row where the border would crowd out results. Use ASCII borders in plain mode and bracketed shortcuts when the terminal supplies the colors.
+
+### Phase 6.1 · Fewer default shortcuts · 2026-12-17
+
+The owner approved removing the five overlapping shortcuts in the [controls review](../previews/keybindings/review.html). Both presets leave `browse`, `context`, `home`, `library` and `add_selection` unbound. Keep explicit bindings working and omit these commands from Help unless assigned.
+
+From the list, move left for Browse or right for Info. The demo offers Home and Library in Browse. When signed in, choose Playlists in Browse or the header. Ctrl+A opens the playlist picker and Tab switches sources when they differ. The list button still opens the selection directly.
+
+### Phase 6.1 · Playlist refresh and optional shortcuts · 2026-12-17
+
+Leave Playlists, Refresh and Reload settings unbound in both presets. Keep keyboard access to Playlists through Browse and reload settings automatically. Keep `g e` for Related and `Shift+F` for Follow lyrics. Show Backspace, Page Up and Page Down in Help only when remapped.
+
+Click **↻** in the playlist header to fetch the open playlist from YouTube or Spotify. Keep the current list visible until the request succeeds. Preserve playback, the queue and songs added to the session copy.
+
+### Phase 6.1 · Seven more optional shortcuts · 2026-12-17
+
+The owner selected the first seven candidates in the next review. Leave theme preview, transliteration, mark scope, Related, Follow, Lyrics and artist or song details unbound in both presets. Show them in Help when assigned. Existing user settings remain effective.
+
+Keep the mark scope button clickable without a shortcut and shorten its labels as the terminal narrows. With Info focused, use the existing previous and next category bindings to switch visible tabs in display order. With the search results focused, those bindings still select search categories.
+
+### Phase 6.1 · Sort and range selection · 2026-12-17
+
+Keep `v` for title sorting. Leave range selection unbound in both presets. Show it in Help when the listener assigns a shortcut.
+
+### Phase 6.1 · Everyday controls · 2026-12-17
+
+Keep the filter while exploring and on cancellation. Once a song action succeeds, restore the full list at the matched row. External playback uses the handoff request as its completion point. Keep the parent filter when entering an album.
+
+Provide mouse selection without reinstating Shift+V. A queue drop uses the existing move and Undo operations. Cancel on resize, a changed queue or release outside a queue row. Reserve space for active playback modes so toggling repeat leaves the title in place. Compact labels share the space beside Next. The keyboard controls remain available on narrower screens.
+
+## Phase 6.1 · Song menu and settings · 2026-12-17
+
+Use a single configurable F10 shortcut and a header button where space permits. Right-click selects the row before opening the same menu. Group less frequent operations here to limit default shortcuts. Keep `v` for title order. Offer additional sort fields when the list supplies their values. Keep settings specific to the current source and reserve saved collections and history for explicit [local library](../local-library.md) sessions.

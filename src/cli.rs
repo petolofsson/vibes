@@ -73,7 +73,10 @@ enum Command {
         /// Matching alternate text with the same line times
         #[arg(long, requires = "lyrics")]
         transliteration: Option<PathBuf>,
-        #[arg(required=true,num_args=1..=400)]
+        /// Import files into a private local library, or restore its paused queue
+        #[arg(long, conflicts_with_all=["background","lyrics","fixture","album"])]
+        library: bool,
+        #[arg(required_unless_present="library",num_args=1..=400)]
         files: Vec<PathBuf>,
     },
     /// Remove the remembered YouTube sign-in from this OS account
@@ -437,7 +440,8 @@ fn launch(
     );
     let mpris = matches!(command, Some(Command::Play { mpris: true, .. }));
     let files = if let Some(Command::Play {
-        files,
+        mut files,
+        library,
         fixture,
         silent,
         album,
@@ -467,7 +471,22 @@ fn launch(
                 "Check the local .lrc or .txt sheet and matching alternate lines",
             );
         };
+        let library = if library {
+            let Ok((store, state)) = local::open_library(&files) else {
+                return fail(
+                    false,
+                    2,
+                    "invalid_input",
+                    "Cannot open local library. Supply audio files on first use. Check private storage and close other library sessions",
+                );
+            };
+            files = state.paths.clone();
+            Some((store, state))
+        } else {
+            None
+        };
         Some(local::Selection {
+            library,
             album,
             lyrics,
             files: audio::Files {
@@ -518,6 +537,12 @@ fn launch(
             4,
             "desktop_unavailable",
             "Desktop controls unavailable. Omit --mpris to play without them",
+        ),
+        Err(Failure::Library) => fail(
+            false,
+            1,
+            "library_save",
+            "Could not save your library. Check free space and storage permissions",
         ),
         Err(_) if background => fail(false, 1, "playback_error", "Background playback failed"),
         Err(_) => fail(

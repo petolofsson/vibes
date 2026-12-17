@@ -73,8 +73,16 @@ pub enum CatalogQuery {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicRequest {
+    LikedSongs,
+    ListeningHistory,
+    SaveQueue(bool),
+    RecordHistory(bool),
+    ClearHistory,
     Sections {
         group: usize,
+    },
+    RefreshPlaylist {
+        page: usize,
     },
     RefreshBrowse {
         page: usize,
@@ -121,9 +129,19 @@ pub enum MusicRequest {
     Revoke,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ListeningOptions {
+    pub queue: bool,
+    pub record: bool,
+    pub history: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Music {
+    pub(super) likes: bool,
+    pub(super) listening: Option<ListeningOptions>,
     pub(super) menu: browse::Menu,
+    restored: Option<u64>,
     direct: bool,
     spotify: bool,
     pub(super) loading: Option<&'static str>,
@@ -186,6 +204,41 @@ impl App {
         self.music.as_ref().is_some_and(|m| m.spotify)
     }
 
+    pub fn streaming_library(&mut self, likes: bool, options: Option<ListeningOptions>) {
+        if let Some(music) = &mut self.music
+            && !music.spotify
+        {
+            if !self.player.paused {
+                music.restored = None;
+            }
+            music.likes = likes;
+            music.listening = options.filter(|_| music.direct);
+        }
+    }
+
+    pub fn restore_music_queue(&mut self, page: &Arc<MusicPage>, current: usize, seconds: u32) {
+        let ids: Vec<_> = page
+            .rows
+            .iter()
+            .filter_map(|row| match row.item {
+                Item::Track(id) if row.available => Some(id),
+                _ => None,
+            })
+            .collect();
+        if current >= ids.len() || ids.len() != page.rows.len() || !self.player.load_page(&ids) {
+            return;
+        }
+        self.refresh_music(page, &[]);
+        self.player.play(current);
+        self.player.paused = true;
+        self.player.status = crate::playback::Status::Paused;
+        self.player.seconds = seconds;
+        if let Some(music) = &mut self.music {
+            music.restored = Some(self.player.intent().generation);
+        }
+        self.queue_cursor = current;
+    }
+
     pub fn enable_public_comments(&mut self) {
         if let Some(music) = &mut self.music {
             music.public = Some(PublicComments::default());
@@ -213,6 +266,14 @@ impl App {
             return None;
         }
         let track = self.side_id();
+        // Restoring a saved queue is not an instruction to fetch its lyrics,
+        // recommendations or comments before the listener resumes.
+        if music.restored == Some(self.player.intent().generation)
+            && self.player.paused
+            && track == self.player.playing().track.get()
+        {
+            return None;
+        }
         music.track(track)?.available.then_some(track)
     }
 
@@ -470,6 +531,9 @@ impl App {
         self.refresh_music(&page, &[]);
         if !from_playback {
             self.clear_added_marks(tracks);
+            if count > 0 {
+                self.finish_list_action();
+            }
         }
         self.notice = if count == 0 {
             format!("Already in session copy of {}", page.title)
@@ -616,7 +680,7 @@ impl App {
         if self.is_spotify()
             && matches!(
                 a,
-                Radio | Recommendations | Discovery | Refresh | RevokeAccess | Reload | LocalLyrics
+                Radio | Recommendations | Discovery | RevokeAccess | Reload | LocalLyrics
             )
         {
             return false;
@@ -626,7 +690,7 @@ impl App {
             PreviousCategory | NextCategory => {
                 self.view().is_music_search() && self.focus == Pane::List
             }
-            Transliteration | Repeat => false,
+            Transliteration => false,
             AddToPlaylist if self.playlist_playing().is_some() => true,
             AddToPlaylist | AddSelection => {
                 self.destination_page().is_some() || self.music_page().is_some_and(|p| p.songs())
@@ -635,11 +699,14 @@ impl App {
             Artist => self.music_page().is_some_and(|p| p.songs()),
             PageUp | PageDown => false,
             Sort => loaded,
-            Refresh => self
-                .music_page()
-                .is_some_and(|p| p.manual_mix() || (p.key.is_some() && p.mix == Some(Browse))),
+            Refresh => self.music_page().is_some_and(|p| {
+                p.key.is_some()
+                    && (p.collection.is_some()
+                        || (!self.is_spotify()
+                            && (p.playlist_index() || p.manual_mix() || p.mix == Some(Browse))))
+            }),
             Remove | Queue | Jump | Next | Previous | Louder | Quieter | Mute | Seek | Rewind
-            | Range | Append | PlayNext | MoveUp | MoveDown | Undo | Shuffle => {
+            | Range | Append | PlayNext | MoveUp | MoveDown | Undo | Shuffle | Repeat => {
                 !self.external_music()
             }
             _ => true,
@@ -726,6 +793,10 @@ impl App {
             Recommendations | Radio | Discovery => self.music_mix(action),
             Refresh => {
                 if let Some(key) = page.key {
+                    if page.collection.is_some() || page.playlist_index() {
+                        self.music_request(MusicRequest::RefreshPlaylist { page: key });
+                        return true;
+                    }
                     if page.mix == Some(Browse) {
                         self.music_request(MusicRequest::RefreshBrowse { page: key });
                         return true;
@@ -804,6 +875,7 @@ impl App {
             .into();
         } else if self.external_music() {
             self.music_request(MusicRequest::External(id));
+            self.finish_list_action();
         } else {
             // Browsing never changes playback. On explicit play, replace an
             // untouched page queue, but preserve edits and duplicate entries.

@@ -46,6 +46,8 @@ impl Screen<'_> {
             Route::Music(page) if page.songs() => "TRACKS",
             Route::Music(_) | Route::Playlists => "PLAYLISTS",
             Route::Local(_) => "LOCAL FILES",
+            Route::Shelf(_, None) if a.library.is_some() => "LOCAL LIBRARY",
+            Route::Shelf(_, Some(_)) if a.library.is_some() => "TRACKS",
             Route::Shelf(_, _) => "PLAYLISTS",
             Route::Mix {
                 station, discovery, ..
@@ -64,7 +66,8 @@ impl Screen<'_> {
             self.heading(left - 1, w, title, focused);
         }
         let music = a.music_page();
-        let playlists = music.is_some_and(|page| !page.songs());
+        let playlists = music.is_some_and(|page| !page.songs())
+            || (a.library.is_some() && matches!(v.route, Route::Shelf(_, None)));
         if music.is_some_and(|page| page.key.is_none()) {
             if a.page() < 5 {
                 self.hit(left, row, end - left, Target::Row(Pane::List, 0));
@@ -101,23 +104,13 @@ impl Screen<'_> {
                 if focused { p.select } else { p.text },
             );
             if self.area.height >= 15 {
-                let key = self.keycap(MusicSearch);
-                let search = MusicSearch.label();
-                let label = if key.is_empty() {
-                    search.to_owned()
-                } else {
-                    format!("{key} {search}")
-                };
-                self.put(left, row + 2, end - left, &label, p.focus);
-                self.hit(
-                    left,
-                    row + 2,
-                    (label.width() as u16).min(end - left),
-                    Target::Button(MusicSearch),
-                );
+                let height = if a.page() >= 7 { 3 } else { 1 };
+                let prompt = Rect::new(left, row + 2, end - left, height);
+                self.search_prompt(prompt, false);
+                self.hit_area(prompt, Target::Button(MusicSearch));
                 self.put(
                     left,
-                    row + 3,
+                    prompt.bottom(),
                     end - left,
                     if a.is_spotify() {
                         "Keep the browser tab open for audio."
@@ -128,7 +121,7 @@ impl Screen<'_> {
                 );
                 self.put(
                     left,
-                    row + 4,
+                    prompt.bottom() + 1,
                     end - left,
                     format!("{} Close session", self.keycap(Quit)),
                     p.soft,
@@ -161,7 +154,13 @@ impl Screen<'_> {
         } else if let Some(status) = a.music_tail() {
             status.into()
         } else if v.sorted {
-            "Title A-Z".into()
+            match v.sort_by {
+                crate::navigation::SortBy::Title => "Title A-Z",
+                crate::navigation::SortBy::Artist => "Artist A-Z",
+                crate::navigation::SortBy::Album => "Album A-Z",
+                crate::navigation::SortBy::Duration => "Shortest first",
+            }
+            .into()
         } else {
             String::new()
         };
@@ -212,12 +211,12 @@ impl Screen<'_> {
                     if *station {
                         format!("{} queue mix  /  {name}", self.keycap(PlayNext))
                     } else {
-                        format!("{}  /  {name}", v.route.title())
+                        format!("{}  /  {name}", v.heading())
                     }
                 }
                 Route::Home => "Featured albums, artists and playlists".into(),
                 Route::Library => "Saved music and artists".into(),
-                _ => v.route.title(),
+                _ => v.heading(),
             };
             let line = if v.filter.is_empty() {
                 subtitle
@@ -269,7 +268,10 @@ impl Screen<'_> {
                 self.line(left, top + 1, end - left);
             }
         }
-        let narrow = playlists || a.is_local() || w < 53 || self.area.height < 20;
+        let narrow = playlists
+            || (a.is_local() && !v.tags.iter().any(|t| !t.artist.is_empty()))
+            || w < 53
+            || self.area.height < 20;
         let artist = x + (u32::from(w) * 55 / 100) as u16;
         // Keep a cell of space between the last timestamp and the scrollbar.
         let time = end - 5 - u16::from(music.is_some() && w >= 53);
@@ -333,7 +335,14 @@ impl Screen<'_> {
                 left,
                 row,
                 end - left,
-                if music.is_some() && v.filter.is_empty() {
+                if a.library.is_some() && v.filter.is_empty() {
+                    match v.route {
+                        Route::Shelf(_, Some(crate::library::RECENT | crate::library::TOP)) => {
+                            "No plays yet. See Settings for history".into()
+                        }
+                        _ => "No songs here yet".into(),
+                    }
+                } else if music.is_some() && v.filter.is_empty() {
                     if playlists {
                         "No owned playlists".into()
                     } else if search {
@@ -434,7 +443,9 @@ impl Screen<'_> {
             let title = v.title_of(item);
             self.clipped(title_x, y, title_w, &title, primary);
             if !narrow {
-                let subtitle = if music.is_some() {
+                let subtitle = if let Some(tag) = v.tag(item) {
+                    tag.artist.as_str().into()
+                } else if music.is_some() {
                     entry
                         .and_then(|row| row.channel.as_deref())
                         .unwrap_or("-")
@@ -455,6 +466,8 @@ impl Screen<'_> {
                 Item::Track(_) if a.is_local() || music.is_some() => {
                     if playing && a.player.duration() > 0 {
                         clock(a.player.duration()).into()
+                    } else if let Some(seconds) = v.tag(item).and_then(|t| t.duration) {
+                        clock(seconds).into()
                     } else if search && let Some(seconds) = entry.and_then(|r| r.duration) {
                         clock(seconds).into()
                     } else {

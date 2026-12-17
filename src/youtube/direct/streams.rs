@@ -1,5 +1,5 @@
-//! Per-login resolver state. No media connection or decoder for speculative work.
-use super::{PlayError, TrackId, Url, media_url, resolve};
+//! Per-login resolver state and one bounded next-song preload.
+use super::{PlayError, Stream, TrackId, Url, media_url, resolve, transfer};
 use futures_util::future::BoxFuture;
 use std::{
     collections::VecDeque,
@@ -7,7 +7,10 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{sync::Mutex, time::Instant};
+use tokio::{
+    sync::{Mutex, watch},
+    time::Instant,
+};
 use zeroize::Zeroizing;
 
 const MAX_LINKS: usize = 8;
@@ -47,6 +50,7 @@ pub(super) fn expired(url: &Url) -> bool {
 
 #[derive(Default)]
 pub(super) struct Links {
+    pub(super) saver: bool,
     recent: VecDeque<Link>,
     pub(super) verified: Option<Installation>,
     pub(super) cooldown: Option<Instant>,
@@ -96,19 +100,61 @@ struct Pending {
     lookup: Lookup,
 }
 
+pub(super) struct Preparation {
+    pub links: Shared,
+    pub lookup: Option<Lookup>,
+    pub stream: Option<Stream>,
+    pub complete: watch::Sender<bool>,
+}
+
 #[derive(Default)]
 pub(in crate::youtube) struct Streams {
     links: Shared,
     target: Option<TrackId>,
     pending: Option<Pending>,
+    revision: u64,
+    complete: Option<watch::Receiver<bool>>,
+    preloading: Option<BoxFuture<'static, Option<Stream>>>,
+    ready: Option<Stream>,
 }
 
 impl Streams {
+    // Drop old prefetch and isolate late replies from the new quality profile.
+    pub(in crate::youtube) async fn quality(&mut self, saver: bool) {
+        let links = {
+            let old = self.links.lock().await;
+            if old.saver == saver {
+                return;
+            }
+            Links {
+                saver,
+                cooldown: old.cooldown,
+                verified: old.verified.clone(),
+                ..Links::default()
+            }
+        };
+        *self = Self {
+            links: Arc::new(Mutex::new(links)),
+            complete: self.complete.take(),
+            revision: self.revision,
+            ..Self::default()
+        };
+    }
+
+    pub(in crate::youtube) fn sync_queue(&mut self, revision: u64) {
+        if self.revision != revision {
+            self.prepare(None);
+            self.revision = revision;
+        }
+    }
+
     pub(in crate::youtube) fn prepare(&mut self, target: Option<TrackId>) {
         if self.target == target {
             return;
         }
         self.target = target.clone();
+        self.ready = None;
+        self.preloading = None;
         let links = self.links.clone();
         self.pending = target.map(|id| {
             let lookup: Lookup = Box::pin(async move {
@@ -136,6 +182,15 @@ impl Streams {
     }
 
     pub(in crate::youtube) async fn advance(&mut self) {
+        self.advance_with(transfer::preload).await;
+    }
+
+    pub(super) async fn advance_with<F>(
+        &mut self,
+        load_prefix: impl FnOnce(Url) -> F + Send + 'static,
+    ) where
+        F: Future<Output = Option<Stream>> + Send + 'static,
+    {
         let Some(work) = &mut self.pending else {
             let at = self
                 .links
@@ -144,11 +199,34 @@ impl Streams {
                 .recent
                 .front()
                 .map(|link| link.until);
-            let Some(at) = at else {
-                return std::future::pending().await;
+            let expire = async {
+                match at {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
             };
-            tokio::time::sleep_until(at).await;
-            self.links.lock().await.purge();
+            // Keep the transfer future across UI events. Replacing the target
+            // drops that future and its socket without leaving a detached task.
+            let load = async {
+                match &mut self.preloading {
+                    Some(work) => work.await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                result = load => {
+                    self.ready = result;
+                    self.preloading = None;
+                }
+                () = expire => {
+                    let mut links = self.links.lock().await;
+                    links.purge();
+                    if self.target.as_ref().is_some_and(|id| links.get(id).is_none()) {
+                        self.ready = None;
+                        self.preloading = None;
+                    }
+                }
+            }
             return;
         };
         if let Some(deadline) = work.delay_until {
@@ -157,11 +235,28 @@ impl Streams {
         }
         // A completed lookup is already in Links. A speculative failure is
         // silent and never prevents an explicit foreground attempt.
-        let _ = (&mut work.lookup).await;
+        let resolved = matches!((&mut work.lookup).await, Ok(Some(_)));
         self.pending = None;
+        if resolved
+            && let (Some(id), Some(mut complete)) = (self.target.clone(), self.complete.clone())
+        {
+            let links = self.links.clone();
+            self.preloading = Some(Box::pin(async move {
+                complete.wait_for(|done| *done).await.ok()?;
+                let url = links.lock().await.get(&id)?;
+                let stream = load_prefix(url).await;
+                if stream.is_none() {
+                    links.lock().await.cooldown = Some(Instant::now() + COOLDOWN);
+                }
+                stream
+            }));
+        }
     }
 
-    pub(super) fn take(&mut self, id: &TrackId) -> (Shared, Option<Lookup>) {
+    pub(super) fn take(&mut self, id: &TrackId) -> Preparation {
+        let (complete, rx) = watch::channel(false);
+        self.complete = Some(rx);
+        self.preloading = None;
         let matches = self.target.take().as_ref() == Some(id);
         let pending = self
             .pending
@@ -169,7 +264,12 @@ impl Streams {
             // A click during the delay needs only the normal foreground attempt.
             .filter(|work| matches && work.delay_until.is_none())
             .map(|work| work.lookup);
-        (self.links.clone(), pending)
+        Preparation {
+            links: self.links.clone(),
+            lookup: pending,
+            stream: self.ready.take().filter(|_| matches),
+            complete,
+        }
     }
 }
 
@@ -243,24 +343,28 @@ mod tests {
         let mut streams = Streams::default();
         let send = pending_lookup(&mut streams).await;
         streams.prepare(Some(track()));
-        let (_, work) = streams.take(&track());
+        let work = streams.take(&track()).lookup;
         let url = link("id=2");
         assert!(send.send(Ok(Some(url.clone()))).is_ok());
         assert_eq!(work.unwrap().await.unwrap(), Some(url));
-        assert!(streams.take(&track()).1.is_none());
+        assert!(streams.take(&track()).lookup.is_none());
         streams.prepare(Some(track()));
         streams.prepare(None);
-        assert!(streams.take(&track()).1.is_none());
+        assert!(streams.take(&track()).lookup.is_none());
         streams.prepare(Some(track()));
         let other = TrackId::parse("bZ03x-_9876".into()).unwrap();
-        assert!(streams.take(&other).1.is_none());
+        assert!(streams.take(&other).lookup.is_none());
     }
 
     #[tokio::test(start_paused = true)]
     async fn failed_handoff_still_allows_the_foreground_lookup() {
         let mut streams = Streams::default();
         let send = pending_lookup(&mut streams).await;
-        let (links, work) = streams.take(&track());
+        let Preparation {
+            links,
+            lookup: work,
+            ..
+        } = streams.take(&track());
         // Satisfy the foreground lookup locally, without running a helper.
         let url = link(&format!("expire={}", now() + 3600));
         links
@@ -277,10 +381,95 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn queue_revision_cancels_audio_even_when_the_next_id_is_unchanged() {
+        let mut streams = Streams::default();
+        let current = streams.take(&track());
+        let next = TrackId::parse("bZ03x-_9876".into()).unwrap();
+        let url = link(&format!("expire={}", now() + 3600));
+        current
+            .links
+            .lock()
+            .await
+            .remember(next.clone(), &url, Zeroizing::new(url.to_string()));
+        streams.prepare(Some(next.clone()));
+        let (started, mut running) = oneshot::channel();
+        let (hold, wait) = oneshot::channel::<()>();
+        streams
+            .advance_with(move |requested| async move {
+                assert_eq!(requested, url);
+                started.send(()).unwrap();
+                wait.await.unwrap();
+                None
+            })
+            .await;
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), streams.advance())
+                .await
+                .is_err()
+        );
+        assert!(matches!(
+            running.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        current.complete.send_replace(true);
+        tokio::select! {
+            _ = streams.advance() => panic!("transfer must wait for reply"),
+            result = running => result.unwrap(),
+        }
+        streams.sync_queue(0);
+        streams.prepare(Some(next.clone()));
+        assert!(!hold.is_closed());
+        streams.sync_queue(1);
+        assert!(hold.is_closed());
+        streams.prepare(Some(next.clone()));
+        assert!(streams.take(&next).stream.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_current_transfer_never_starts_next_audio() {
+        let mut streams = Streams::default();
+        let current = streams.take(&track());
+        let url = link(&format!("expire={}", now() + 3600));
+        current
+            .links
+            .lock()
+            .await
+            .remember(track(), &url, Zeroizing::new(url.to_string()));
+        streams.prepare(Some(track()));
+        streams
+            .advance_with(|_| async { panic!("premature media request") })
+            .await;
+        drop(current);
+        streams.advance().await;
+        assert!(streams.preloading.is_none());
+        assert!(streams.take(&track()).stream.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn early_click_skips_unstarted_preparation() {
         let mut streams = Streams::default();
         streams.prepare(Some(track()));
-        assert!(streams.take(&track()).1.is_none());
+        assert!(streams.take(&track()).lookup.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn quality_change_discards_old_links_and_keeps_cooldown() {
+        let mut streams = Streams::default();
+        let old = streams.links.clone();
+        let cooldown = Some(Instant::now() + COOLDOWN);
+        old.lock().await.cooldown = cooldown;
+        streams.prepare(Some(track()));
+        streams.quality(false).await;
+        assert!(streams.pending.is_some());
+        streams.quality(true).await;
+        assert!(streams.target.is_none() && streams.pending.is_none());
+        let url = link(&format!("expire={}", now() + 3600));
+        old.lock()
+            .await
+            .remember(track(), &url, Zeroizing::new(url.to_string()));
+        let mut links = streams.links.lock().await;
+        assert!(links.saver && links.get(&track()).is_none());
+        assert_eq!(links.cooldown, cooldown);
     }
 
     #[tokio::test(start_paused = true)]
@@ -289,7 +478,7 @@ mod tests {
         streams.links.lock().await.cooldown = Some(Instant::now() + COOLDOWN);
         streams.prepare(Some(track()));
         streams.advance().await;
-        assert!(streams.take(&track()).1.is_none());
+        assert!(streams.take(&track()).lookup.is_none());
         assert!(streams.links.lock().await.recent.is_empty());
     }
 }
