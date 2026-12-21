@@ -200,6 +200,13 @@ impl App {
         map.targets.contains(&hit).then_some((hit.0, pressed))
     }
 
+    pub(crate) fn hovered_button(&self, map: &HitMap) -> Option<Action> {
+        let Feedback::Hover(hit @ (_, Target::Button(action))) = self.pointer.feedback else {
+            return None;
+        };
+        map.targets.contains(&hit).then_some(action)
+    }
+
     pub fn mouse(&mut self, map: &HitMap, event: MouseEvent, ms: u64) -> MouseEffect {
         if !self.config.ui.mouse || self.small() {
             self.pointer = Pointer::default();

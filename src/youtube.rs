@@ -74,6 +74,14 @@ fn private_input(path: &std::path::Path) -> Result<Zeroizing<Vec<u8>>, Error> {
     Ok(bytes)
 }
 
+pub(crate) fn audio_available() -> bool {
+    crate::audio::available() && direct::resolver_available()
+}
+
+pub(crate) fn registered() -> bool {
+    registration(None).is_ok()
+}
+
 fn registration(path: Option<PathBuf>) -> Result<Desktop, Error> {
     #[derive(Deserialize)]
     struct Registration {
@@ -263,9 +271,16 @@ pub struct LoginOptions {
     pub remember: bool,
 }
 
+#[derive(PartialEq, Eq)]
+pub enum Launch {
+    Interactive,
+    CheckClient,
+    CheckAudio,
+}
+
 pub fn login(
     path: Option<PathBuf>,
-    check: bool,
+    launch: Launch,
     json: bool,
     config: &Config,
     options: LoginOptions,
@@ -282,13 +297,13 @@ pub fn login(
         Ok(client) => client,
         Err(e) => return e.report(json),
     };
-    if authorized_audio && (!crate::audio::available() || !direct::resolver_available()) {
+    if launch != Launch::CheckClient && authorized_audio && !audio_available() {
         crate::diagnostics::log::error("audio", "missing_dependency");
         return crate::cli::fail(
             json,
             4,
             "missing_dependency",
-            "Authorized audio needs Linux, trusted mpv and yt-dlp. See docs/authentication.md",
+            "In-app playback needs Linux, trusted mpv and yt-dlp. See docs/authentication.md or choose vibes --youtube --browser-player",
         );
     }
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -297,14 +312,15 @@ pub fn login(
     else {
         return Error::Terminal(Failure::Runtime).report(false);
     };
-    if check {
-        if authorized_audio && let Err(message) = runtime.block_on(direct::preflight()) {
+    if launch != Launch::Interactive {
+        let verify = launch == Launch::CheckAudio;
+        if verify && let Err(message) = runtime.block_on(direct::preflight()) {
             return crate::cli::fail(json, 4, "missing_dependency", message);
         }
         return crate::cli::success(
             json,
-            serde_json::json!({"client":"desktop","playback":if authorized_audio {"private-paths-checked"}else{"external"},"network":"skipped","storage":if remember {"system-keyring"}else{"memory"},"playlist_cache":!no_cache,"scope":scope(comments)}),
-            if authorized_audio {
+            serde_json::json!({"client":"desktop","playback":if verify {"private-paths-checked"} else if authorized_audio {"in-app-unchecked"} else {"external"},"network":"skipped","storage":if remember {"system-keyring"}else{"memory"},"playlist_cache":!no_cache,"scope":scope(comments)}),
+            if verify {
                 "Desktop app file, mpv path and yt-dlp version checked. Google, keyring and playback unverified."
             } else {
                 "Desktop app file looks valid. Google registration unverified. Run vibes login with the same file to sign in."

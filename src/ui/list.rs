@@ -106,7 +106,7 @@ impl Screen<'_> {
             if self.area.height >= 15 {
                 let height = if a.page() >= 7 { 3 } else { 1 };
                 let prompt = Rect::new(left, row + 2, end - left, height);
-                self.search_prompt(prompt, false);
+                self.search_prompt(prompt);
                 self.hit_area(prompt, Target::Button(MusicSearch));
                 self.put(
                     left,
@@ -230,12 +230,9 @@ impl Screen<'_> {
                 self.button(limit, top, refresh, Refresh, p.focus);
                 limit -= 1;
             }
-            let add = if music.is_some() {
-                "[+ Playlist copy]"
-            } else {
-                "[+ Playlist]"
-            };
-            if a.width >= 40
+            let add = "[+ Playlist]";
+            if music.is_none()
+                && a.width >= 40
                 && a.allowed(AddSelection)
                 && limit.saturating_sub(left) > add.len() as u16
             {

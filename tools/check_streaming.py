@@ -66,7 +66,15 @@ def timings(binary, env):
             frames.append(round(demo.frame() / 1000))
             demo.close()
     record("demo.first_frame", frames[5:], 50)
-    # Only the version-only installation check locates the real user helper.
+    # Only these offline resolver checks need the protected user installation.
+    measure("youtube::direct::resolver::tests::prefer_untried_formats", os.environ)
+    output = measure("youtube::direct::worker::tests::reuse_extractor", os.environ)
+    add("resolver.synthetic_init", output, "worker_init_us=", 1)
+    add("resolver.synthetic_warm", output, "worker_warm_us=")
+    rss = re.search(r"worker_warm_kib=(\d+) worker_after_128_kib=(\d+)", output)
+    check(rss, "Missing synthetic resolver memory samples")
+    resolver_rss = dict(warm=int(rss[1]), after_128=int(rss[2]))
+    print("Synthetic resolver RSS (KiB)", resolver_rss)
     output = measure(DIRECT + "resolver_preflight", os.environ)
     add("resolver.probe", output, "probe_us=")
     add("resolver.recheck", output, "recheck_us=")
@@ -86,10 +94,12 @@ def timings(binary, env):
 
     decoders, _ = run(binary, env, DIRECT, "--ignored", "--skip", "resolver_preflight", minimum=4)
     transfers, output = run(binary, env, TRANSFER, "--include-ignored", "--skip", "measurements", minimum=25)
+    add("saved.cold_decoder", output, "saved_us=")
     for container in ("webm", "mp4"):
         add("buffered_1_to_3." + container, output, f"{container} buffered_1_to_3_us=", 1)
     add("refill_to_5", output, "refill_to_5_us=", 1)
     return dict(decoder_tests=decoders, transfer_tests=transfers, samples_us=rows,
+                resolver_rss_kib=resolver_rss,
                 summary_us={name: stats(v) for name, v in rows.items()}, simulated_log=log)
 
 
@@ -99,9 +109,14 @@ def check_refresh_summary():
         return (f"2026-01-01T00:00:00.{ms:03}Z {level} component={component} "
                 f"code={code} version=1\n")
 
+    saved = [marker(0, "switch"), marker(4, "cache_ready"),
+             marker(8, "decoder_ready"), marker(12, "playing")]
+    check(log_summary(saved)["milliseconds"]["switch.cache.playing"] == stats([12]),
+          "Missing cached switch")
     rejected = [marker(0, "start"), marker(20, "link_ready"),
                 marker(30, "link_denied", "WARN", "stream_refresh")]
-    success = [marker(60, "link_ready"), marker(80, "decoder_ready"), marker(85, "playing")]
+    success = [marker(40, "availability_wait"), marker(60, "link_ready"),
+               marker(80, "decoder_ready"), marker(85, "playing")]
     summary = log_summary(rejected + success)
     check(summary["milliseconds"] == {
         "start.refresh.link." + key: stats([value])
@@ -177,6 +192,9 @@ def log_summary(lines):
             case = None
             continue
         stamp, level, component, code = match.groups()
+        # A resolver wait can also belong to a background preload.
+        if level == "TIMING" and code == "availability_wait":
+            continue
         if level != "TIMING":
             failures[f"{component}.{code}"] += 1
             if level == "ERROR":
@@ -203,7 +221,7 @@ def log_summary(lines):
                 else:
                     case = case.split(".")[0] + ".refresh"
                     refresh, stages = elapsed, []
-            elif code in ("intro_ready", "link_ready") and not stages and case != "seek":
+            elif code in ("intro_ready", "link_ready", "cache_ready") and not stages and case != "seek":
                 case += "." + code.removesuffix("_ready")
                 stages.append(elapsed)
             elif code == "decoder_ready" and len(stages) == 1:

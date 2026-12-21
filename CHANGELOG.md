@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### 2026-12-21 · Private YouTube playback
+
+- Reuse the anonymous resolver and try combined formats when audio-only streams are unavailable. Video stays off.
+- Wait for a stream’s reported start time before requesting audio. Skip and Stop cancel the wait.
+- After an HTTP 403, prefer another available audio format or bitrate. If playback stops after a denied link, press Space to retry at the saved position.
+- Skip up to four consecutive unavailable songs. Select a skipped song in Queue to retry. A rate limit stops playback even when switching to a preloaded song.
+- Added an optional [audio cache](docs/authentication.md#optional-audio-cache). It starts off. Private playback needs a new agreement.
+
+### 2026-12-21 · Signed-in menus
+
+- Search now looks like the other Browse entries and opens the same popup as Search in the header and Ctrl+Space.
+- Removed **[+ Playlist copy]** from signed-in lists. Ctrl+A still opens the session playlist picker.
+
+### 2026-12-21 · Playback defaults
+
+- YouTube Music automatically continues into radio after the last playlist song, even when the song ends before the full playlist loads. A failed radio lookup no longer disables radio for later playlists.
+- Play YouTube Music inside vibes after confirming permission. The separate Spotify playback test now asks you to choose a Spotify app or speaker. Add `--browser-player` to either launch command to use browser audio.
+
+### 2026-12-21 · First launch
+
+- Choose a music source on first launch. Reopen the last player automatically or switch with `vibes setup`. Use `vibes --demo` for the offline demo.
+- Use `vibes --youtube` as a shortcut for `vibes login`. The separate Spotify test player accepts `--spotify`. Source selection leaves sign-in permissions and credentials alone.
+
+### 2026-12-21 · Compact playbar
+
+- Repeat and Shuffle now sit to the right of volume. Hover over either icon to see its state and shortcut. They hide together when space is tight. Ctrl+U and Ctrl+X still work.
+- Keep more of the song title visible while loading, playing and pausing in smaller windows.
+- Show `--:--` for an unknown duration in the short playbar. Keep long times readable beside the volume control.
+
 ### 2026-12-21 · Faster YouTube Music switches
 
 - Check the local resolver version in the background after private playback consent. Reuse mpv on manual switches when it confirms the previous song has stopped.

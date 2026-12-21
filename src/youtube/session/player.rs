@@ -13,6 +13,35 @@ use vibes::{
     playback::{Intent, Repeat, Status as AudioStatus, UpdateEffect},
 };
 
+// Stop at the fifth consecutive failure or before looping over the same
+// entries again. A new manual selection starts a new run.
+#[derive(Default)]
+struct Unavailable {
+    next: Option<u64>,
+    count: usize,
+}
+
+impl Unavailable {
+    fn advance(&mut self, player: &mut vibes::playback::Player, before: Intent) -> bool {
+        if self.next != Some(before.generation) {
+            self.count = 0;
+        }
+        self.count += 1;
+        if before.paused
+            || before.stopped
+            || before.seconds != 0
+            || player.repeat == Repeat::One
+            || self.count >= 5.min(player.queue().len())
+            || (player.repeat != Repeat::All && player.current() + 1 >= player.queue().len())
+        {
+            return false;
+        }
+        player.skip(1);
+        self.next = Some(player.intent().generation);
+        true
+    }
+}
+
 impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     pub(super) async fn browse_with(
         &mut self,
@@ -170,6 +199,16 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut related = related::Related::default();
         let mut radio = radio::Radio::default();
         let mut streams = Streams::default();
+        let mut unavailable = Unavailable::default();
+        if self.prepare_allowed
+            && self.config.ui.audio_cache
+            && let Some(cache) = &library.cache
+        {
+            streams.cache = cache.audio().await;
+            if streams.cache.is_none() {
+                app.notice = "Audio cache unavailable. Streaming normally".into();
+            }
+        }
         if self.authorized_audio && !cfg!(test) {
             streams.warm_resolver();
         }
@@ -185,6 +224,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     && cache.checkpoint(false).await.is_err()
                 {
                     library.cache = None;
+                    streams.cache = None;
                     self.cache_failed = true;
                     app.streaming_library(library.browse_session.is_some(), None);
                     app.notice = "Cache write failed. Use vibes cache clear after exit".into();
@@ -193,11 +233,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 if !loading.opening() {
                     refresh.schedule(&app, &library, session);
                 }
-                radio.sync(
-                    &app,
-                    &library,
-                    self.radio_allowed && !loading.extending_queue(&app),
-                );
+                radio.sync(&app, &library, self.radio_allowed, &loading);
                 streams.quality(app.data_saver).await;
             }
             // Completing an intro wakes the loop without dirtying the frame.
@@ -249,7 +285,16 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 if !loading.opening() {
                     loading.preload.sync(&app, &library);
                 }
+                drop(_frame);
                 dirty = false;
+                if let Some(settings) = &mut self.settings
+                    && settings
+                        .player_opened(vibes::config::files::music::MusicSource::YouTube, &mut app)
+                        .await
+                {
+                    dirty = true;
+                    continue;
+                }
             }
             let before = app.player.intent();
             let before_queue = app.player.current();
@@ -274,6 +319,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             // Network futures yield between batches.
             let event = tokio::select! {
                 biased;
+                _=tokio::time::sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)), if app.sleep.is_some()=>{
+                    app.expire_sleep(std::time::Instant::now());
+                    self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
+                    dirty=true;
+                    continue;
+                }
                 result = refresh.next(), if app.layer.is_none() && !loading.opening() => {
                     if let Some(result) = result {
                         refresh.complete(result,&mut library,&mut app,&mut loading.preload)?;
@@ -311,6 +362,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 (config, _) = reload => {
                     app.reconfigure(config);
                     self.config = app.config.clone();
+                    if !self.config.ui.audio_cache { streams.cache = None; }
                     if let Some(guard) = &mut self.guard {guard.capture(self.config.ui.mouse).map_err(|_| Failure::Capture)?;}
                     dirty = true;
                     continue;
@@ -323,22 +375,31 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 }
                 update = update => {
                     let effect = app.player.apply(update);
-                    if effect == UpdateEffect::Ended {
-                        if !before.paused {radio.ended(&app); loading.ended(&app);}
+                    if effect == UpdateEffect::Applied && update.status == AudioStatus::Playing {
+                        unavailable = Unavailable::default();
+                    }
+                    let skipped = effect == UpdateEffect::Applied && update.status.failed()
+                        && update.seek == before.seek
+                        && self.active.as_mut().is_some_and(Active::unavailable)
+                        && unavailable.advance(&mut app.player, before);
+                    if skipped {
+                        app.notice = "Skipped unavailable song. Select it in Queue to retry".into();
+                        crate::diagnostics::log::timing("skip_unavailable");
                         if app.queue_cursor==before_queue {app.queue_cursor=app.player.current();}
                     }
-                    if matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
+                    if effect == UpdateEffect::Ended {
+                        if !before.paused {
+                            radio.ended(&app, before.generation);
+                            loading.ended(&app);
+                        }
+                        if app.queue_cursor==before_queue {app.queue_cursor=app.player.current();}
+                    }
+                    if skipped || matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
                         self.drive(&app,&library,before,&mut streams, effect == UpdateEffect::Ended, &mut start_audio).await?;
                     } else if matches!(app.player.status, AudioStatus::Ended | AudioStatus::Failed(_)) {
                         self.stop_audio().await?;
                     }
                     dirty = true;
-                    continue;
-                }
-                _=tokio::time::sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)), if app.sleep.is_some()=>{
-                    app.expire_sleep(std::time::Instant::now());
-                    self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
-                    dirty=true;
                     continue;
                 }
                 _ = tokio::time::sleep_until(hint.unwrap_or(start)), if hint.is_some() => {
@@ -635,7 +696,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     .choose(
                         "vibes   /   Revoke Google access?",
                         &[
-                            "Clear the playlist cache, revoke access and close vibes?",
+                            "Clear cached lists and audio, revoke access and close vibes?",
                             "This may revoke access for every app in this Google project.",
                             "Closing without revoking leaves the Google grant in place.",
                         ],
@@ -785,5 +846,39 @@ mod tests {
         finish_lyric_read(&mut app, reader).await;
         assert_eq!(app.notice, "Cannot read lyrics. Check .lrc or .txt file");
         assert!(!app.quit);
+    }
+}
+
+#[cfg(test)]
+mod unavailable_tests {
+    use super::*;
+    use vibes::playback::Player;
+
+    #[test]
+    fn unavailable_never_loops_or_discards_queue_entries() {
+        for (len, repeat, skips) in [
+            (1, Repeat::All, 0),
+            (3, Repeat::All, 2),
+            (7, Repeat::All, 4),
+            (2, Repeat::One, 0),
+            (3, Repeat::Off, 2),
+        ] {
+            let mut player = Player::local(&vec![1; len], true);
+            player.repeat = repeat;
+            player.play(0);
+            let mut run = Unavailable::default();
+            for i in 0..=skips {
+                let before = player.intent();
+                assert_eq!(run.advance(&mut player, before), i < skips);
+                assert_eq!(player.queue().len(), len);
+            }
+            player.play(0);
+            player.paused = true;
+            let before = player.intent();
+            assert!(!run.advance(&mut player, before));
+            player.play(0);
+            let before = player.intent();
+            assert_eq!(run.advance(&mut player, before), skips > 0);
+        }
     }
 }

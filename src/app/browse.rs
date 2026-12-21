@@ -198,9 +198,8 @@ impl App {
                 self.music_request(MusicRequest::Shelf { group, index });
             }
             Entry::Playlist(id) => self.push(Route::Collection(Item::Playlist(id))),
-            Entry::Command(MusicSearch) => self.open_music_search(SearchPlacement::Sidebar),
             Entry::Command(action) => {
-                if self.music.is_some() {
+                if self.music.is_some() && action != MusicSearch {
                     self.focus = Pane::List;
                 }
                 self.action(action);

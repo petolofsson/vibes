@@ -99,7 +99,7 @@ impl Screen<'_> {
             self.search_field(b, SearchField::Help(count), text, false);
             return;
         }
-        let (b, accent) = self.search_band(b, false);
+        let (b, accent) = self.search_band(b);
         self.put(b.x + 3, b.y, 4, "Find", accent);
         let mut end = b.right() - 1;
         if b.width >= 42 {

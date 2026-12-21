@@ -9,7 +9,7 @@ use vibes::{
     app::{App, SidebarPins},
     config::{
         Config, InputOptions,
-        files::{Source, pins::Store},
+        files::{Source, music::MusicSource, pins::Store},
     },
 };
 
@@ -48,6 +48,7 @@ struct Reload {
 
 pub struct Settings {
     source: Source,
+    opened: bool,
     pins: Option<(Store, SidebarPins)>,
     input: InputOptions,
     watcher: Option<RecommendedWatcher>,
@@ -69,6 +70,7 @@ impl Settings {
         (
             Self {
                 source,
+                opened: false,
                 pins: None,
                 input,
                 watcher,
@@ -80,6 +82,24 @@ impl Settings {
             },
             unavailable,
         )
+    }
+
+    /// Record the first visible player, never a prompt, a failed launch or a
+    /// transient file queue. Closing an older session must not undo a switch.
+    pub async fn player_opened(&mut self, source: MusicSource, app: &mut App) -> bool {
+        if self.opened || self.source.path().is_none() {
+            return false;
+        }
+        self.opened = true;
+        if !matches!(
+            tokio::task::spawn_blocking(move || source.remember()).await,
+            Ok(Ok(()))
+        ) {
+            crate::diagnostics::log::warn("config", "source_save_failed");
+            app.notice = "Could not remember music source".into();
+            return true;
+        }
+        false
     }
 
     pub async fn restore_pins(&mut self, app: &mut App) {
@@ -146,9 +166,12 @@ impl Settings {
                     let input = self.input;
                     // The user may have run config init after launching the demo.
                     let retry = self.watcher.is_none().then(|| self.sender.clone());
+                    // On macOS, saving last-source can create the directory that
+                    // will eventually hold config.toml. The file is still optional.
+                    let initial = retry.is_some() && !self.manual;
                     self.task = Some(tokio::task::spawn_blocking(move || {
                         let watcher = source.path().zip(retry).and_then(|(path, tx)| watch(path, tx).ok());
-                        Reload { config: source.load(input, false), watcher }
+                        Reload { config: source.load(input, initial), watcher }
                     }));
                 }
                 result = async { self.task.as_mut().expect("select branch enabled only while reloading").await }, if self.task.is_some() => {

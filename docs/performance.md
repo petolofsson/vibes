@@ -187,9 +187,23 @@ The first link was denied 1,052 ms into startup. A replacement took another 1,58
 
 A separate six-minute sample began after these actions. Across 1,432 observations at 250 ms intervals, core RSS peaked at 24.0 MiB, mpv at 73.8 MiB and the simultaneous tree at 167.8 MiB summed RSS or 137.0 MiB PSS. Raw timing and memory logs remain local.
 
+### Resolver reuse and saved audio
+
+**Phase 6.1 · Linux · 2026-12-21.** The [release check](../tools/check_streaming.py) ran with `--seconds 35 --track 12`. The [resolver test](../src/youtube/direct/worker.rs) loads the installed yt-dlp 2026.12.06 module and injects synthetic format metadata before extraction. It selects a WebM audio stream first, then a combined MP4 when the only other format lacks audio. The [saved recording test](../src/youtube/direct/transfer/tests.rs) uses a four-second generated WebM and a fresh silent mpv each time. Any lookup on replay fails the test.
+
+| Path | Trials | Median ms | p95 ms |
+|---|---:|---:|---:|
+| Start resolver process and load module | 1 | 135.399 | — |
+| Reuse resolver for synthetic format selection | 5 | 1.250 | 1.962 |
+| Read saved song and start a fresh decoder | 5 | 42.947 | 45.594 |
+| Immediate skip with 100 ms response delay | 5 | 2.255 | 2.475 |
+| Same skip with preparation disabled | 5 | 105.686 | 106.192 |
+
+The 35-second session made three starts, resumed at byte 61,308 and recorded 14 descriptors at the third start. Peak RSS was 20,220 KiB for the core, 62,396 KiB for mpv and 82,192 KiB for the sampled tree. This session bypasses the resolver. In a separate helper run, RSS went from 59,356 KiB warm to 59,360 KiB after 128 additional synthetic lookups. The [runner](../tools/check_streaming.py) now records those two helper samples separately in `resolver_rss_kib`. Live extraction could have a different memory cost. The numbers cover local processing and positioned playback. They cannot establish a live speedup, time to audible sound or recovery on a particular YouTube song.
+
 ### Automated playback checks
 
-**Phase 6.1 · Linux · 2026-12-20** — Run [check_streaming.py](../tools/check_streaming.py) from the repository root on the same host as the [session runs](#session-memory-and-recovery). It builds the default release with locked, cached dependencies, uses the [PTY demo](../tools/baseline.py), runs the local resolver version check with empty input and exercises the player on loopback with generated audio and silent mpv. It needs no login, external requests or manual inputs. The desktop account, cache and normal settings stay untouched.
+**Phase 6.1 · Linux · 2026-12-20** — Run [check_streaming.py](../tools/check_streaming.py) from the repository root on the same host as the [session runs](#session-memory-and-recovery). It builds the default release with locked, cached dependencies, uses the [PTY demo](../tools/baseline.py), checks the local resolver version with empty input, verifies selection and start times against synthetic metadata and exercises the player on loopback with generated audio and silent mpv. It needs no login, external requests or manual inputs. The desktop account, cache and normal settings stay untouched.
 
 ```sh
 python3 -B tools/check_streaming.py

@@ -32,10 +32,7 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 use vibes::{
-    actions::{
-        Action::{self, *},
-        chord,
-    },
+    actions::Action::{self, *},
     config::Config,
     ui::startup::Stage,
 };
@@ -86,6 +83,7 @@ pub(super) async fn run(
         authorized_audio,
         authorized_audio && config.ui.album_radio,
         !no_cache,
+        config.ui.audio_cache,
     );
     let result = tokio::select! {
         _ = crate::terminal::PANICKED.notified() => Err(Error::Terminal(Failure::Worker)),
@@ -2421,11 +2419,16 @@ mod tests {
             assert_eq!(last.volume.percent(), 83);
             assert!(last.muted && !last.paused);
             let text = rendered(ui.screen.backend());
+            let playing = if width == 80 {
+                "Same title · First channel"
+            } else {
+                "Same title  ·  First channel"
+            };
             assert!(
                 selected(ui.screen.backend(), "Morning")
-                    && text.lines().any(
-                        |row| row.contains('⏸') && row.contains("Same title  ·  First channel")
-                    ),
+                    && text
+                        .lines()
+                        .any(|row| row.contains('⏸') && row.contains(playing)),
                 "{text}"
             );
             assert!(text.contains("00:08") && text.contains("−01:22"), "{text}");

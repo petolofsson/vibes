@@ -28,12 +28,6 @@ use music::{Music, MusicRequest};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchPlacement {
-    Popup,
-    Sidebar,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editor {
     Filter,
     PaneFilter,
@@ -41,7 +35,7 @@ pub enum Editor {
     PlaylistName(Option<u16>),
     Comment(u16),
     LyricFile(u16),
-    MusicSearch(SearchPlacement),
+    MusicSearch,
 }
 #[derive(Debug)]
 pub enum Layer {

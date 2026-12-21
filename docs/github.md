@@ -25,7 +25,7 @@ The owner can share an approved Linux x86_64 build privately without granting re
 
 | Goal | Package and guide |
 | --- | --- |
-| Use the shared terminal player and hear Spotify audio | Manual `vibes-spotify-tui-linux-x86_64.zip` with [INSTALL_SPOTIFY_STREAM.md](../INSTALL_SPOTIFY_STREAM.md). Run `./vibes`, enable browser audio and return to the terminal. |
+| Use the shared terminal player and hear Spotify audio | The [separate source build](../INSTALL_SPOTIFY_STREAM.md) uses Spotify Connect by default. The December 16 `vibes-spotify-tui-linux-x86_64.zip` requires browser audio. Follow the instructions for that build. |
 | Simulate playback or verify read access | Manual [read-only ZIP](../INSTALL_SPOTIFY.md) or the [GitHub checker artifact](spotify-tester.md). The checker cannot start audio. |
 
 The tester uses their own Premium account and app for live checks and enters only the public Client ID locally. Ask for the build ID and outcomes, then ask them to revoke the app after testing. Keep credentials, sign-in links, account details and logs private.

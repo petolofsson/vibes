@@ -17,7 +17,7 @@ Use `vibes --theme azur` for one launch. For a permanent choice, set `theme = "a
 
 ## Install terminal themes
 
-Run `vibes setup` once per user. From this checkout run `cargo run --release -- setup`. Both commands add the 12 files above under `$XDG_CONFIG_HOME` or `~/.config`. Repeating setup fills in missing files and preserves existing ones. Use `vibes setup --check` for a read-only report. Starting the player and previewing a theme leave terminal settings alone.
+Run `vibes setup` once per user. From this checkout run `cargo run --release -- setup`. Both commands add the 12 files above under `$XDG_CONFIG_HOME` or `~/.config`. Repeating setup fills in missing files and preserves existing ones. In a terminal, setup then shows the music source chooser. Press Esc to finish without switching. Use `vibes setup --check` for a read-only report. Starting the player and previewing a theme leave terminal settings alone.
 
 - **Rune** reads `ghostty/themes/`. Choose the same Vibes name in the terminal and interface theme selectors to match both parts of the window.
 - **Ghostty** reads `ghostty/themes/`. Set `theme = Vibes Rosé` in the Ghostty config, substituting any exact name above.
@@ -36,6 +36,8 @@ The [standalone Spotify streaming test](../INSTALL_SPOTIFY_STREAM.md) starts wit
 ## Playback controls
 
 The center button shows the action a click or Space will perform. Each palette uses its green for Play and red for Pause. The symbol changes even with `NO_COLOR`. The header uses the main text color. In [Help](keybindings.md), each theme highlights task headings and shortcuts. An arrow marks the focused pane's group even with `NO_COLOR`.
+
+Repeat and Shuffle sit three spaces after the volume percentage. The default symbols are `⇄` and `⤨`. Active icons use bold text and the playback color. A small 1 marks repeat one. Hover over either icon to see its current state and shortcut. On narrow screens the buttons disappear together and the [shortcuts](keybindings.md) still work.
 
 Set `nerd_font = true` under `[ui]` for [Nerd Font controls](previews/rose-controls.png) if your terminal has a compatible font such as [VibesMono Nerd Font](../assets/fonts/README.md). The entire tinted area is clickable. Glyph size depends on the terminal font.
 

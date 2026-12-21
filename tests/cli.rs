@@ -293,8 +293,8 @@ fn setup_reports_each_live_blocker_separately_from_local_playback() {
             assert!(message.contains("CLI search uses demo data"));
         } else if capability == "playback" {
             let message = item["message"].as_str().unwrap();
-            assert!(message.contains("externally in YouTube Music"));
-            assert!(message.contains("No audio stream is sent to mpv"));
+            assert!(message.contains("In-app playback needs permission"));
+            assert!(message.contains("vibes --youtube --browser-player"));
         }
     }
     let out = run(&["search", "night"], 0);
@@ -414,6 +414,20 @@ fn login_validates_only_a_private_desktop_registration_without_echoing_it() {
     assert_eq!(check(file, 3)["error"]["code"], "client_permissions");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     let checked = check(file, 0);
+    assert_eq!(checked["data"]["playback"], "in-app-unchecked");
+    let browser = json(
+        &[
+            "--youtube",
+            "--browser-player",
+            "--check",
+            "--client-file",
+            file,
+            "--json",
+        ],
+        0,
+    );
+    assert_eq!(browser["data"]["playback"], "external");
+    run(&["login", "--authorized-audio", "--browser-player"], 2);
     assert_eq!(checked["data"]["network"], "skipped");
     assert_eq!(checked["data"]["storage"], "memory");
     let home_check = json(
@@ -509,8 +523,12 @@ fn cache_clear_is_local_scoped_and_repeatable() {
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     let snapshot = dir.join("playlists-v1.json");
+    let audio = dir.join("audio-v1-30");
+    let pending = dir.join("audio-v1.tmp");
     let other = dir.join("other");
     fs::write(&snapshot, "PRIVATE-CANARY").unwrap();
+    fs::write(&audio, "PRIVATE-CANARY").unwrap();
+    fs::write(&pending, "PRIVATE-CANARY").unwrap();
     fs::write(&other, "keep").unwrap();
     for _ in 0..2 {
         let out = Command::new(env!("CARGO_BIN_EXE_vibes"))
@@ -523,6 +541,23 @@ fn cache_clear_is_local_scoped_and_repeatable() {
         assert!(out.stderr.is_empty());
         let response = String::from_utf8(out.stdout).unwrap();
         assert!(!response.contains("PRIVATE-CANARY"));
-        assert!(!snapshot.exists() && other.exists());
+        assert!(!snapshot.exists() && !audio.exists() && !pending.exists() && other.exists());
+    }
+}
+
+#[test]
+fn source_shortcuts_keep_login_checks_offline_and_spotify_separate() {
+    assert_eq!(
+        json(&["--youtube", "--check", "--read-only", "--json"], 3),
+        json(&["login", "--check", "--read-only", "--json"], 3)
+    );
+    let spotify = json(&["--spotify", "--json"], 4);
+    assert_eq!(spotify["error"]["code"], "spotify_unavailable");
+    for args in [
+        ["--demo", "--youtube", "--json"],
+        ["--spotify", "--demo", "--json"],
+        ["--spotify", "--youtube", "--json"],
+    ] {
+        assert_eq!(json(&args, 2)["error"]["code"], "invalid_input");
     }
 }

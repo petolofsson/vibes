@@ -1,5 +1,5 @@
 //! Shared pane layout and visibility, evaluated after each resize.
-use super::{App, Editor, Layer, Pane, SearchPlacement, mouse};
+use super::{App, Editor, Layer, Pane, mouse};
 use ratatui::layout::{Margin, Rect};
 
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
@@ -62,13 +62,6 @@ impl App {
             && !self.titles_only()
             && !matches!(self.layer, Some(Layer::Help(_)))
             && (self.focus == Pane::Browse || self.pinned_browse_fits() && self.pins.browse)
-    }
-
-    pub(crate) fn inline_search(&self) -> Option<&str> {
-        match &self.layer {
-            Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Sidebar), text, _)) => Some(text),
-            _ => None,
-        }
     }
 
     pub(crate) fn minimal(&self) -> bool {

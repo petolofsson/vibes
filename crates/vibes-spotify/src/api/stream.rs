@@ -206,6 +206,7 @@ mod tests {
         for scope in [
             SCOPE,
             STREAM_SCOPE,
+            connect::CONNECT_SCOPE,
             "streaming",
             "streaming user-modify-playback-state user-read-email user-read-private",
         ] {
@@ -220,6 +221,10 @@ mod tests {
             assert_eq!(
                 Session::accept_scopes(&raw, Instant::now(), STREAM_SCOPE).is_ok(),
                 scope == STREAM_SCOPE
+            );
+            assert_eq!(
+                Session::accept_scopes(&raw, Instant::now(), connect::CONNECT_SCOPE).is_ok(),
+                scope == connect::CONNECT_SCOPE
             );
         }
     }

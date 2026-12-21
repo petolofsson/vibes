@@ -2,26 +2,24 @@
 
 ## Next session
 
-**2026-12-21 · Linux.** Stay on `review/phase-6-1-spotify-tui` in Phase 6.1. Check `git status -sb` and preserve the working tree, including the unrelated subtitle file. Read [Brief 75](BRIEF.md), [latest results](ROADMAP.md) and [plan](plan.md). Keep the design, controls and resource goals. Crossfade, visual changes, integrations and provider extraction remain deferred.
+**2026-12-21 · Linux · `review/phase-6-1-spotify-tui`.** Read [AGENTS.md](AGENTS.md) and this handoff first. Check `git status -sb` and preserve the unrelated untracked subtitle. Review [Brief 80](BRIEF.md), [latest results](ROADMAP.md), [plan](plan.md) and relevant [decisions](docs/decisions/). Consult Brainy with project `cadence` for owner decisions.
 
-The owner completed the [live playback check](docs/performance.md#live-playback-timings). All 11 initial actions reached Playing. Two prepared switches took 7–8 ms. Two slower switches spent over a second waiting for link lookup and decoder shutdown. The first song recovered from a denied link in 2.87 seconds. The earlier unlogged error remains unidentified.
+**Focus on UI and release readiness.** Start with sign-in, empty playlists, no search results and a failed song. Make the next action and the way back clear at 80×24 and 40×10. Check keyboard, mouse, plain text and no color. Run `python3 -B tools/check_welcome.py` against the Linux release with trusted mpv and system yt-dlp. Continue through [T01–T08](docs/acceptance.md) and record release gaps. Defer Spotify tuning, provider extraction, crossfade and integrations. Phase 7 and publishing need separate approval.
 
-**Next, separate link lookup from decoder shutdown in the timing report.** These steps run concurrently. Measure each before deciding where to optimize. Keep the 600 ms spacing between background starts and the 15 ms allowance for in-flight headers. The owner wants automated measurements without manual song changes or stopwatch tests.
+**Leave running players alone.** The owner requested a restart on December 21. The updated release launched with `--youtube`. The owner deferred thorough listening. Wait for an explicit request before another restart or live test. For hands-on review use `./target/release/vibes --youtube` with real in-app streaming. Reserve demos for automated checks. Leave sign-in, browser consent and account actions to the owner. Preserve settings, caches, credentials and installed helpers. Replacing a remembered grant requires separate approval.
+
+**Keep the approved controls.** Setup remembers the last source. Browse, the header and Ctrl+Space open one Search popup. Signed-in lists use Ctrl+A for the playlist picker. [Repeat and Shuffle](docs/decisions/0004-layout.md#phase-61--repeat-and-shuffle--2026-12-21) sit after volume, show their state on hover and hide together when space is tight. Verify terminal fonts and corners when reviewing resize behavior.
+
+**Playback defaults.** Private YouTube audio needs a fresh agreement. The [audio cache](docs/authentication.md#optional-audio-cache) is off by default. With repeat off, radio follows a natural playlist end. The separate `./target/release/examples/spotify_stream --spotify` test chooses a Connect device. Append `--browser-player` for browser audio. The old Spotify ZIP remains browser-only.
 
 ## Run the test
 
-On the Linux host run the [release suite](docs/performance.md#automated-playback-checks) from the repository root. It needs cached dependencies, loopback, the reviewed local resolver, FFmpeg and mpv. It uses generated audio and no credentials. Check the exit status before using `target/phase61/streaming.json`. A failed run leaves the previous report intact.
+Run `python3 -B tools/check_streaming.py` from the repository root on Linux. The [release suite](docs/performance.md#automated-playback-checks) uses generated audio, loopback, the reviewed local resolver, FFmpeg and mpv without credentials. Use `target/phase61/streaming.json` only after a successful exit. A failure leaves the previous report intact.
 
-```sh
-python3 -B tools/check_streaming.py
-```
-
-Use `python3 -B tools/check_streaming.py --live-log` to summarize an existing [timing log](docs/troubleshooting.md#reading-signed-in-player-errors). The summary includes earlier sessions in the same file. Collect [live counters](tools/sample_player.py) only during authorized listening. Keep raw logs and live samples private.
-
-Preserve settings, cache, credentials and installed helpers. Leave browser consent, sign-in and live account actions to the owner. Never replace a remembered grant without separate approval. The [timing config](examples/playback-timing.toml) can be selected in place of `--no-config` for authorized listening.
+During authorized listening, use [process counters](tools/sample_player.py) and the [timing configuration](examples/playback-timing.toml) in place of `--no-config`. Run `python3 -B tools/check_streaming.py --live-log` to summarize existing [timing records](docs/troubleshooting.md#reading-signed-in-player-errors). The file can span sessions. Keep raw logs, samples, links and account data private.
 
 ## Open checks
 
-- **Memory.** The [eight-hour run](docs/performance.md#eight-hour-playback-check) passed on the earlier build. The updated release passed a 905-second queue wrap and peaked at 24.0 MiB core RSS during a separate six-minute live sample. A [30-minute recording](docs/performance.md#session-memory-and-recovery) exceeded the 40 MiB target even without intros. Review offline playback and rewind before changing the current song’s 128 MiB limit.
-- **Live coverage.** First audible sound, actual connection loss and remembered renewal remain unverified. Renewal requires separate authorization.
-- **Other risks.** Earlier unexpected exits and the [For You error](docs/troubleshooting.md#for-you-session-errors) remain unexplained. See [remaining checks](plan.md#remaining-checks) for library, interface, provider and platform work. Phase 7 needs owner approval.
+- **Live playback.** Revisit the denied song and redirects, cold start, switches, immediate skips, seeks, radio and a real disconnect. Verify queue and position. Report time to Playing separately from audible output. The [11 live actions](docs/performance.md#live-playback-timings) predate resolver reuse. Verify Connect separately. Remembered renewal needs separate authorization.
+- **Memory.** The [eight-hour run](docs/performance.md#eight-hour-playback-check), 905-second queue wrap and six-minute live sample predate the new resolver. Measure it separately from core and mpv. The [30-minute recording](docs/performance.md#session-memory-and-recovery) exceeded the 40 MiB core target. Assess offline playback and rewind before changing retention.
+- **Other risks.** Earlier unexpected exits and the [For You error](docs/troubleshooting.md#for-you-session-errors) remain unexplained. See [remaining checks](plan.md#remaining-checks).

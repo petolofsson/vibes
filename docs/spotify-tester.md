@@ -1,6 +1,6 @@
 # Private Spotify check for Linux x86_64
 
-This guide covers the read-only GitHub preview. For the shared terminal player and browser audio, use the [Spotify TUI package and guide](../INSTALL_SPOTIFY_STREAM.md).
+This guide covers the read-only GitHub preview. For the shared terminal player with Spotify Connect or browser audio, see the [Spotify TUI guide](../INSTALL_SPOTIFY_STREAM.md).
 
 Use this standalone preview in a private terminal at least 80 columns wide and 24 rows tall. You need a browser on the same machine. No Rust installation or GitHub account is required. This is an unsigned test build. Obtain the expected SHA-256 from the owner through a trusted channel.
 

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Private Spotify read checks and browser playback test for vibes"
+description = "Private Spotify read checks and Connect and browser playback tests for vibes"
 
 [dependencies]
 base64.workspace = true
@@ -16,10 +16,7 @@ url.workspace = true
 zeroize.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "sync"] }
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["rt", "macros"] }
+tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "sync", "macros"] }
 
 [lints]
 workspace = true

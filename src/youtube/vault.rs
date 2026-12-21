@@ -81,9 +81,16 @@ pub(super) fn binding(
     audio: bool,
     radio: bool,
     cache_enabled: bool,
+    audio_cache: bool,
 ) -> String {
     let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-    let revision = if audio { "v4" } else { "v2" };
+    let revision = if audio && cache_enabled && audio_cache {
+        "v5-saved"
+    } else if audio {
+        "v5"
+    } else {
+        "v2"
+    };
     let consent = format!("{revision}/{scope}/{audio}/{radio}/{cache_enabled}/{desktop}");
     URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
 }
@@ -267,16 +274,17 @@ esac
             client_secret: None,
         };
         let scope = super::super::SCOPE;
-        let approved = binding(&client, scope, true, true, true);
+        let approved = binding(&client, scope, true, true, true, false);
+        assert_ne!(approved, binding(&client, scope, true, true, true, true));
         let old = |audio: bool, radio: bool| {
             let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-            let revision = if audio { "v3" } else { "v2" };
+            let revision = if audio { "v4" } else { "v2" };
             let consent = format!("{revision}/{scope}/{audio}/{radio}/true/{desktop}");
             URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
         };
         assert_ne!(approved, old(true, true));
         assert_eq!(
-            binding(&client, scope, false, false, true),
+            binding(&client, scope, false, false, true, false),
             old(false, false)
         );
         for (audio, radio, cache) in [
@@ -284,7 +292,10 @@ esac
             (true, false, true),
             (true, true, false),
         ] {
-            assert_ne!(approved, binding(&client, scope, audio, radio, cache));
+            assert_ne!(
+                approved,
+                binding(&client, scope, audio, radio, cache, false)
+            );
         }
     }
 
@@ -300,6 +311,7 @@ esac
                 false,
                 false,
                 true,
+                false,
             )
         };
         let id = key("one", super::super::SCOPE);

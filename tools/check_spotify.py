@@ -23,6 +23,12 @@ def check(root, action, binary):
     old = termios.tcgetattr(tty)
     env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), BROWSER="CANARY", NO_COLOR="1")
     args = [binary] if action == "demo" else [binary, "--check-live"]
+    streaming = action in ("connect", "browser")
+    accept = b"\r" if streaming else OPEN
+    if streaming:
+        args = [binary, "--spotify"]
+        if action == "browser":
+            args.append("--browser-player")
     proc = spawn_pty(args, tty, env)
     # This path uses only single-cell characters. Ratatui changes individual
     # cells even within words. Reconstruct changed rows across draws.
@@ -76,21 +82,29 @@ def check(root, action, binary):
             frame(expect="public Client ID")
             frame(b"\x1b[200~CANARY\r\x1b[201~", "Check the input")
             frame(b"\x1b[200~"+CLIENT+b"\x1b[201~", "32 / 32 characters")
-            consent = frame(b"\r", "F4 Agree and continue")
-            assert "playlist-read-private user-read-playback-state" in consent
+            consent = frame(b"\r", "Agree and continue")
+            scopes = "playlist-read-private user-read-playback-state"
+            if action == "connect":
+                scopes = "playlist-read-private user-modify-playback-state user-read-playback-state"
+                assert "Spotify Connect" in consent and "sign-in only" in consent
+            elif action == "browser":
+                scopes = "playlist-read-private streaming user-modify-playback-state user-read-email user-read-private"
+                assert "Web Playback SDK" in consent
+            else:
+                assert "F4 Agree and continue" in consent and scopes in consent
             frame(b"\x1b[200~"+OPEN+b"\r\x1b[201~")
             # The detached PTY has no foreground group. Deliver the key
             # before SIGWINCH to exercise the stale-frame guard.
             termios.tcsetwinsize(tty, (10, 48))
-            frame(OPEN, "Resize to")
-            frame(OPEN)
+            frame(accept, "Resize to")
+            frame(accept)
             resize(24, 80)
             frame(expect="Agree and continue")
             assert b"http://127" not in history
             if action == "cancel":
                 os.write(master, b"\x1bOR")
             else:
-                view = frame(OPEN, "http://127.0.0.1")
+                view = frame(accept, "http://127.0.0.1")
                 link = re.search(r"http://127\.0\.0\.1:(\d+)(/[\w-]{43})", view)
                 assert link
                 port = int(link[1])
@@ -100,7 +114,7 @@ def check(root, action, binary):
                 assert (url.scheme, url.netloc, url.path) == ("https", "accounts.spotify.com", "/authorize")
                 query = parse_qs(url.query)
                 assert query["client_id"] == [CLIENT.decode()]
-                assert query["scope"] == ["playlist-read-private user-read-playback-state"]
+                assert query["scope"] == [scopes]
                 assert query["redirect_uri"] == [f"http://127.0.0.1:{port}/callback"]
                 assert query["code_challenge_method"] == ["S256"]
                 assert "client_secret" not in query and "code_verifier" not in query
@@ -110,7 +124,7 @@ def check(root, action, binary):
                 assert get(port, link[2])[0] == 400
                 assert get(port, "/callback?error=access_denied&state=wrong")[0] == 400
                 assert get(port, denied + "&state=wrong")[0] == 400
-                if action == "deny":
+                if action == "deny" or streaming:
                     assert get(port, denied)[0] == 200
                     code = 4
                 else:
@@ -138,6 +152,7 @@ def check(root, action, binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/release/examples/spotify"))
+    parser.add_argument("--stream-binary", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as home:
         root = Path(home).resolve()
@@ -148,6 +163,9 @@ if __name__ == "__main__":
         config.write_text(settings)
         for case in ("demo", "cancel", "deny", "interrupt"):
             check(root, case, args.binary)
+        if args.stream_binary:
+            for case in ("connect", "browser"):
+                check(root, case, args.stream_binary)
         assert [p for p in root.rglob("*") if p.is_file()] == [config]
         assert config.read_text() == settings
     print("Spotify PTY passed. Simulation, consent, resize, denial, interrupt and cleanup verified.")

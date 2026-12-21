@@ -41,7 +41,7 @@ def check_broken_display(root, binary):
             for tty in (stdin, stdout):
                 termios.tcsetwinsize(tty, (24, 80))
             initial = termios.tcgetattr(stdin)
-            process = subprocess.Popen([binary, "--plain", mode], env=env, stdin=stdin,
+            process = subprocess.Popen([binary, "--plain", mode] + (["--browser-player"] if mode == "login" else []), env=env, stdin=stdin,
                                        stdout=stdout, stderr=subprocess.DEVNULL, start_new_session=True)
             try:
                 frame = bytearray()
@@ -76,7 +76,7 @@ def check_graphics_resize(root, binary):
         env.pop(key, None)
     master, tty = pty.openpty()
     termios.tcsetwinsize(tty, (35, 127))
-    process = spawn_pty([binary, "login"], tty, env)
+    process = spawn_pty([binary, "login", "--browser-player"], tty, env)
     try:
         for index, width in enumerate((127, 93, 94, 127)):
             if index:
@@ -114,7 +114,7 @@ def exercise(root, action, binary, manual):
     termios.tcsetwinsize(tty, (24, 80))
     original = termios.tcgetattr(tty)
     comments = action != "read-only"
-    args = [binary, "--plain", "login"]
+    args = [binary, "--plain", "login", "--browser-player"]
     if not comments:
         args.append("--read-only")
     elif action == "comments":

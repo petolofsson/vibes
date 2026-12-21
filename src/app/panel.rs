@@ -230,7 +230,12 @@ impl App {
     pub fn expire_sleep(&mut self, now: Instant) {
         if self.sleep.is_some_and(|t| t <= now) {
             self.sleep = None;
-            self.player.paused = true;
+            if self.music.is_some() && self.player.intent().stopped {
+                // Invalidate a pending playlist or radio resume after the last song.
+                self.player.stop();
+            } else {
+                self.player.paused = true;
+            }
             self.notice = "Sleep timer finished".into();
         }
     }

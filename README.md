@@ -2,7 +2,7 @@
 
 # vibes
 
-A keyboard-first terminal music player with left-hand controls and an optional right-hand Vim layout. Play local audio on Linux with `vibes play`. Running `vibes` alone opens the offline demo, which uses original fixtures and a simulated clock. The demo needs no account, audio device, mpv or API keys. Use [the signed-in player](#try-the-signed-in-player) for the private YouTube Music preview. [Provider access](docs/feasibility.md#reference-playback) remains a release gate. Spotify is planned as an alternative to YouTube Music [after 1.0](ROADMAP.md#music-services-in-scope).
+A keyboard-first terminal music player with left-hand controls and an optional right-hand Vim layout. Run `vibes` to choose a music source. Next time it reopens the last source you used. Run `vibes setup` to change it. Use [the signed-in player](#try-the-signed-in-player) for the private YouTube Music preview. [Provider access](docs/feasibility.md#reference-playback) remains a release gate. Spotify is planned as an alternative to YouTube Music [after 1.0](ROADMAP.md#music-services-in-scope).
 
 Vibes Rosé is the default of [six themes](docs/previews/collection.png). Run `vibes setup` to [install matching themes](docs/themes.md#install-terminal-themes) for Rune, Ghostty and Alacritty. Choose the matching preset in your terminal when you want to use it.
 
@@ -21,6 +21,17 @@ With Rust 1.96 and a C toolchain, choose a Linux build.
 
 Both commands build `target/release/vibes`. Build on your target distribution or check [Linux image compatibility](docs/phase-6.md#linux-images) before copying it. Local audio requires [a trusted mpv installation](docs/dependencies.md#phase-2-local-audio--2026-12-12).
 
+### Choose your music source
+
+Run `./target/release/vibes` after building. Move with the arrows and press Enter, or click a row. Esc exits setup. The [source preference](docs/configuration.md#music-source) changes once the player opens. Use `--no-config` to skip it for one session.
+
+| Command | What opens |
+|---|---|
+| `vibes --youtube` | YouTube sign-in, equivalent to `vibes login`. Play inside vibes on Linux after confirming permission. |
+| `vibes play --library <file>` | Import a local song on Linux. Use `vibes play --library` to reopen the paused queue. |
+| `vibes --demo` | Silent offline demo with original tracks and a simulated clock. No account, audio device, mpv or API keys needed. |
+| `vibes --spotify` | Spotify in the [separate test build](#try-the-separate-spotify-experiment). The standard build explains where to run it. |
+
 ### Music and playlists
 
 - Open **Playlists** in the main view from Browse or the header. Use `/` to filter, move with arrows or the wheel and press Enter to open the selection.
@@ -37,7 +48,7 @@ If the player exits unexpectedly, [check the private crash and error log](docs/t
 
 ### Try the separate Spotify experiment
 
-For the [private streaming test](INSTALL_SPOTIFY_STREAM.md), run `cargo run --locked --example spotify_stream` from source or `./vibes` in the Spotify TUI ZIP. Sign in with a Premium account, click **Enable audio** in the browser and return to the terminal. Leave the tab open for audio. The [tester reported success](docs/phase-6.md#spotify-terminal-player) with this build.
+For the [private Spotify test](INSTALL_SPOTIFY_STREAM.md), run `cargo run --locked --example spotify_stream -- --spotify`. Sign in with Premium, close the sign-in tab and choose a Spotify app or speaker. Control it from the terminal. Add `--browser-player` only for browser audio. The [older tester ZIP](docs/phase-6.md#spotify-terminal-player) only supports browser audio.
 
 For an offline simulation or a read-only account check, use the [separate checker](docs/spotify.md#try-it-without-an-account). The standard vibes executable has no Spotify dependency.
 
@@ -47,26 +58,30 @@ Follow the [developer registration guide](docs/authentication.md) once. Run `vib
 
 Login requests [public comment access](docs/authentication.md#public-comments) by default. Review the broader Google permission before accepting. Add `--read-only` for private session notes instead. **Submit › publishes immediately** under the displayed YouTube channel. Esc cancels a draft.
 
-- `vibes login` opens selected songs in YouTube Music in your browser. The browser uses its own account and queue.
-- `vibes login --authorized-audio` plays audio inside vibes on Linux. Use this [private preview](docs/authentication.md#private-audio-preview) only with permission for this access method and media.
+- `vibes --youtube` and `vibes login` play inside vibes on Linux with mpv and yt-dlp. Use this [private preview](docs/authentication.md#private-audio-preview) only with permission for this access method and media. The existing `--authorized-audio` option still works.
+- For browser playback only, use `vibes --youtube --browser-player`. The browser uses its own account and queue. Playback errors never open the browser automatically.
 
-To [stay signed in](docs/authentication.md#remember-a-sign-in) for up to seven days, add `--remember` on each launch, for example `vibes login --authorized-audio --remember`. Agree once. On later launches, vibes validates the saved grant before showing sign-in. If it is valid and your permissions and settings match, you go straight to Playlists. Linux uses Secret Service through `/usr/bin/secret-tool`. The macOS Keychain path awaits native testing. Remembered sessions renew during use after a channel check. If you approved private audio before queue-wide preloading, sign in again once. Browser playback keeps its previous agreement. Ordinary sessions last up to one hour. Run `vibes logout` to forget the saved grant locally.
+To [stay signed in](docs/authentication.md#remember-a-sign-in) for up to seven days, add `--remember` on each launch, for example `vibes login --authorized-audio --remember`. Agree once. On later launches, vibes validates the saved grant before showing sign-in. If it is valid and your permissions and settings match, you go straight to Playlists. Linux uses Secret Service through `/usr/bin/secret-tool`. The macOS Keychain path awaits native testing. Remembered sessions renew during use after a channel check. If you previously approved private audio, review the updated agreement and sign in again once. Browser playback keeps its previous agreement. Ordinary sessions last up to one hour. Run `vibes logout` to forget the saved grant locally.
 
 For [signed-in Music Browse](docs/authentication.md#personalized-music-home), the private preview accepts `--music-home <FILE>` with your own existing ytmusicapi browser session. This requires provider permission and carries an unknown risk of account suspension. Each login asks whether to use that session for manual Browse requests. **For You** replaces Home after the file check. The status line confirms successful channel verification. The remembered Google sign-in alone keeps Browse public.
 
 Sign-in opens **Playlists** with the lists owned by your channel. Return to this list with **Playlists** in the header or Browse. Click **↻** on **Your playlists** to reload the collection. Click **↻** inside a playlist to refetch its songs without changing playback or losing session additions. Highlight an uncached playlist for 450 ms and vibes can preload the first 50 entries. Enter reuses that request. You can play and filter the first songs while the rest arrive in the same scrollable list. Esc cancels an opening request.
 
-After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. The cache excludes audio and credentials. Identical [music searches](docs/navigation.md#youtube-preview) reuse results for five minutes in the current session.
+After a fresh channel check, vibes restores your [saved playlists](docs/authentication.md#playlist-cache) and the songs in lists you opened. It checks for changes in the background. Playlist snapshots last up to seven days. Public Home, Explore and Charts sections can be reused across sessions for up to 24 hours. Use `vibes login --no-cache` to skip it or `vibes cache clear` to delete it locally. Credentials stay separate. [Audio caching](docs/authentication.md#optional-audio-cache) is off by default. Identical [music searches](docs/navigation.md#youtube-preview) reuse results for five minutes in the current session.
 
 Open **F10 → Settings** in the authorized player to save the queue or record up to 200 plays on this device. Both options start off and expire with the playlist cache. Restored playback starts paused. **F10 → Liked Songs** requires signed-in Music Browse. See [streaming library](docs/authentication.md#streaming-library) for details.
 
-In-app playback starts as soon as the decoder is ready. The rest of the song loads into memory in the background, even while paused. If the connection drops, playback can continue as far as the buffer allows. Once the current song is fully buffered, vibes plays it from RAM and preloads about 15 seconds per queued song, next song first. Intros share an 8 MiB limit. A skip can reuse an intro even while it loads. Changing the queue discards the intros. Songs that need a fresh link can take longer to start. See [playback diagnostics](docs/troubleshooting.md#reading-signed-in-player-errors) to check where a delay occurs. Audio never goes to disk. With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
+In-app playback starts as soon as the decoder is ready. The rest of the song loads into memory in the background, even while paused. If the connection drops, playback can continue as far as the buffer allows. Once the current song is fully buffered, vibes plays it from RAM and preloads about 15 seconds per queued song, next song first. Intros share an 8 MiB limit. A skip can reuse an intro even while it loads. Changing the queue discards the intros. Songs that need a fresh link can take longer to start. See [playback diagnostics](docs/troubleshooting.md#reading-signed-in-player-errors) to check where a delay occurs.
+
+The private player reuses yt-dlp across songs. It can use the audio from a combined stream with video disabled. If a song is unavailable before playback, vibes can skip up to four in a row. Select a skipped song in Queue to retry. If playback stops after a denied link, press Space to retry at the saved position. A rate limit stops playback. Wait before retrying.
+
+With repeat off and the [catalog helper](docs/authentication.md#youtube-music-catalog) installed, vibes prepares related songs as the queue runs low. Set `album_radio = false` under `[ui]` to stop at the last song.
 
 1. Select a playlist and press **Enter** to see its songs in the main view. Scroll with the wheel or arrow keys, or click the scrollbar. Use `/` to filter the focused list locally.
 2. Select a song and press **Enter** to play. The optional `artist` shortcut shows the uploader and description. Mixed playlists may include non-music entries.
 3. For in-app playback, **Space** pauses or resumes, `⇧Q` and `⇧E` move through the queue, and each wheel notch over volume moves one of 30 steps (about 2 dB). At 0% the player is silent. Click the progress line or drag the dot and release to jump. Long jumps can take a moment while audio loads. With external playback, Linux desktop controls require a matching browser player. Open the link manually if prompted.
 4. Open Browse with the left arrow on the frame or press `a` from the main list. Expand **Home**, **Explore** or **Charts**. By default the sections come from the public YouTube Music catalog and can vary by region and date. Choose a section to see its results, then open a collection or select a song. Click **↻** at the right of the main view header to refresh the open section or collection.
-5. Press **Ctrl+Space** or click **Search** in the header to open the popup. To type directly in Browse, select its **Search** field. Press Enter to search YouTube Music, including live recordings. Esc cancels. **Top Picks** uses a song or the current Home feed. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **↻** for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
+5. Press **Ctrl+Space** or choose **Search** in Browse or the header to open the search popup. Press Enter to search YouTube Music, including live recordings. Esc cancels. **Top Picks** uses a song or the current Home feed. **Radio** needs a song. **Discovery** looks for trending songs or new releases. These three views reopen from memory until you sign out or the session expires. Click **↻** for new results. These [private catalog previews](docs/authentication.md#youtube-music-catalog) require provider permission and ytmusicapi 1.12.4. Choose a result to play.
 6. Click the right edge arrow to hide or restore the last tab. For in-app playback, select **Queue** in Info or press `z`. **Lyrics** uses the [catalog helper](docs/authentication.md#youtube-music-catalog) for timed or plain lyrics with permission. You can also load a local `.lrc` or `.txt` file. **Related** gets recommendations for the current song with catalog permission. Choose **+ Queue** to add a song. In **Queue**, select another track to move it next or remove it. In **Comments**, press Enter to read a public thread and its replies unless you used `--read-only`.
 7. Use **Esc** to return to the previous selection and Ctrl+C then Enter to end the session. In-app audio stops on exit. External playback can continue.
 

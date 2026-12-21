@@ -1,4 +1,4 @@
-//! The shared vibes player with Spotify catalog and browser audio for the private test.
+//! The shared vibes player with Spotify catalog and Connect or browser audio for the private test.
 #![forbid(unsafe_code)]
 #[path = "spotify/runner.rs"]
 mod runner;
@@ -7,27 +7,59 @@ mod terminal;
 use runner::{Result, Stop};
 use terminal::{Page, Ui};
 use vibes::actions::Action::*;
-use vibes_spotify::{Attempt, StreamTest};
+use vibes_spotify::{Attempt, Connect, StreamTest};
 #[path = "spotify/library.rs"]
 mod library;
 #[path = "spotify/player.rs"]
 mod player;
 
-fn main() -> std::process::ExitCode {
-    if std::env::args_os().len() != 1 {
-        if std::env::args_os().skip(1).eq(["--help"]) {
-            println!(
-                "vibes • Spotify terminal player with browser audio. Run without arguments in a terminal. Requires Premium and browser consent."
-            );
-            return std::process::ExitCode::SUCCESS;
-        }
-        eprintln!("Run without arguments. Never supply credentials on the command line.");
-        return 2.into();
-    }
-    runner::run(true, true, run)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Connect,
+    Browser,
 }
 
-fn consent() -> Page {
+fn mode(args: &[&str]) -> Option<Mode> {
+    match args {
+        [] | ["--spotify"] => Some(Mode::Connect),
+        ["--browser-player"] | ["--spotify", "--browser-player"] => Some(Mode::Browser),
+        _ => None,
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap_or("")).collect();
+    if args == ["--help"] {
+        println!(
+            "vibes --spotify    Choose a Spotify Connect device (Premium).\nvibes --spotify --browser-player    Use the browser for audio.\nBoth use a browser for sign-in."
+        );
+        return std::process::ExitCode::SUCCESS;
+    }
+    let Some(mode) = mode(&args) else {
+        eprintln!("Run vibes --spotify. Never supply credentials on the command line.");
+        return 2.into();
+    };
+    runner::run(true, true, async move |ui| run(ui, mode).await)
+}
+
+fn consent(mode: Mode) -> Page {
+    if mode == Mode::Connect {
+        return Page::new(
+            "vibes  /  Spotify Connect",
+            &[
+                "Play on a Spotify app or speaker you choose.",
+                "Use your own Premium account. Browser for sign-in only.",
+                "playlist-read-private lets vibes display your playlists.",
+                "user-read-playback-state reads devices and current playback.",
+                "user-modify-playback-state controls your chosen device.",
+                "Starting music can interrupt playback on another device.",
+                "Search terms go to Spotify. No saved sign-in. Ten-minute test.",
+                "Pause before quitting. Your device may keep playing.",
+            ],
+            &[(Open, "Agree and continue"), (Cancel, "Cancel")],
+        );
+    }
     Page::new(
         "vibes  /  Spotify streaming",
         &[
@@ -44,12 +76,12 @@ fn consent() -> Page {
     )
 }
 
-async fn run(ui: &mut Ui) -> Result<()> {
+async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
     ui.config.ui.follow_terminal = true;
     let Some(id) = ui.edit(true).await? else {
         return Ok(());
     };
-    let prompt = consent();
+    let prompt = consent(mode);
     loop {
         match ui.action(&prompt).await? {
             Open => break,
@@ -59,6 +91,25 @@ async fn run(ui: &mut Ui) -> Result<()> {
     }
     let attempt = Attempt::start().await?;
     let link = attempt.link();
+    if mode == Mode::Connect {
+        let session = ui
+            .wait(
+                Page::new(
+                    "vibes  /  Spotify Connect",
+                    &[
+                        "Open this private link on this computer within two minutes.",
+                        "Close the tab after sign-in and return here to choose a device.",
+                        "",
+                        &link,
+                    ],
+                    &[(Cancel, "Cancel")],
+                ),
+                Connect::sign_in(attempt, &id),
+            )
+            .await?;
+        drop(id);
+        return choose(ui, session).await;
+    }
     let mut test = ui
         .wait(
             Page::new(
@@ -92,18 +143,109 @@ async fn run(ui: &mut Ui) -> Result<()> {
         }
     })
     .await?;
-    player::run(ui, test).await
+    let catalog = test.take_catalog().ok_or(Stop::Close)?;
+    player::run(ui, catalog, player::Output::Browser(test)).await
+}
+
+fn picker(devices: &[String], index: usize) -> Page {
+    let title = "vibes  /  Spotify Connect";
+    if devices.is_empty() {
+        return Page::new(
+            title,
+            &[
+                "No available device. Open Spotify on a phone or computer.",
+                "Check Spotify Connect and try again.",
+                "For browser audio, restart with vibes --spotify --browser-player.",
+            ],
+            &[(Open, "Refresh"), (Cancel, "Cancel")],
+        );
+    }
+    let mut page = Page::new(
+        title,
+        &[
+            "Choose your Spotify app or speaker. Check its volume first.",
+            "Music starts only when you play a song.",
+        ],
+        &[
+            (Up, "Up"),
+            (Down, "Down"),
+            (Open, "Select"),
+            (Cancel, "Cancel"),
+        ],
+    );
+    let first = index.saturating_sub(5);
+    for (i, label) in devices.iter().enumerate().skip(first).take(6) {
+        let label = vibes::clean(label);
+        let short: String = label.chars().take(30).collect();
+        page.row(&format!("{}. {}", i + 1, short), i == index);
+    }
+    page.row("Refresh devices", index == devices.len());
+    page
+}
+
+async fn choose(ui: &mut Ui, mut session: Connect) -> Result<()> {
+    loop {
+        let devices = ui
+            .wait(
+                Page::new(
+                    "vibes  /  Spotify Connect",
+                    &["Finding your devices..."],
+                    &[(Cancel, "Cancel")],
+                ),
+                session.devices(),
+            )
+            .await?;
+        let mut index = 0;
+        loop {
+            let page = picker(&devices, index);
+            let action = tokio::time::timeout_at(session.expires(), ui.action(&page))
+                .await
+                .map_err(|_| vibes_spotify::EXPIRED)??;
+            match action {
+                Open if index == devices.len() => break,
+                Open => {
+                    let (catalog, remote) = session.select(index)?;
+                    return player::run(ui, catalog, player::Output::Device(remote)).await;
+                }
+                Down | Focus => index = (index + 1) % (devices.len() + 1),
+                Up | PrevFocus => index = (index + devices.len()) % (devices.len() + 1),
+                Cancel => return Ok(()),
+                _ => (),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn browser_requires_explicit_request() {
+        assert!(matches!(mode(&[]), Some(Mode::Connect)));
+        assert!(matches!(mode(&["--spotify"]), Some(Mode::Connect)));
+        assert!(matches!(
+            mode(&["--spotify", "--browser-player"]),
+            Some(Mode::Browser)
+        ));
+        assert!(mode(&["--spotify", "--unknown"]).is_none());
+    }
+    #[test]
     fn require_visible_consent() {
-        let page = consent();
-        for (w, h, ok) in [(40, 10, false), (80, 24, true), (120, 35, true)] {
-            let mut b = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, w, h));
-            assert_eq!(page.draw(&mut b, &Default::default(), false), ok);
+        for page in [
+            consent(Mode::Connect),
+            consent(Mode::Browser),
+            picker(&[], 0),
+            picker(&vec!["Office".into(); 8], 7),
+        ] {
+            for (w, h, ok) in [(40, 10, false), (80, 24, true), (120, 35, true)] {
+                let mut b = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, w, h));
+                assert_eq!(
+                    page.draw(&mut b, &Default::default(), false),
+                    ok,
+                    "{}",
+                    page.title
+                );
+            }
         }
     }
 }

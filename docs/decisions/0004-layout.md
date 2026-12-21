@@ -309,3 +309,15 @@ Provide mouse selection without reinstating Shift+V. A queue drop uses the exist
 ## Phase 6.1 · Song menu and settings · 2026-12-17
 
 Use a single configurable F10 shortcut and a header button where space permits. Right-click selects the row before opening the same menu. Group less frequent operations here to limit default shortcuts. Keep `v` for title order. Offer additional sort fields when the list supplies their values. Keep settings specific to the current source and reserve saved collections and history for explicit [local library](../local-library.md) sessions.
+
+## Phase 6.1 · Repeat and shuffle · 2026-12-21
+
+The owner approved [layout E](../previews/playback-modes/index.html#E) with responsive sizing. This updates C3b and the compact placement beside Next. Leave three blank cells after the volume percentage, then show Repeat and Shuffle in fixed two-cell buttons. Toggling either keeps the track and volume in place. The owner requested no dots beside active icons. Use the playback color and bold weight. Show the current state and configured shortcut on hover, above the controls when there is a blank row or in the footer when space permits.
+
+Reserve space for the transport, volume and any inline clock first. Hide both buttons in Minimal or when showing them would leave fewer than 20 cells for the track and playlist action. Keep the shortcuts and playback state across resizes.
+
+## Phase 6.1 · Signed-in menus · 2026-12-21
+
+The owner replaced the December 14 inline Search field with an ordinary Browse row styled like Playlists. Route the row, the header link and the shortcut through the same Search action and provider-aware popup. Preserve Browse focus on cancel and the draft across resizes.
+
+Remove the confusing **[+ Playlist copy]** button from signed-in lists. Keep the session-only explanation in the picker, accessible through Ctrl+A and the playbar. Leave the local and demo playlist buttons in place.

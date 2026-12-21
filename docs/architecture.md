@@ -70,7 +70,7 @@ In the [private audio preview](authentication.md#private-audio-preview), choosin
 
 The [audio transfer](../src/youtube/direct/transfer.rs) requests up to 10 MiB at a time through one credential-free client per opened stream. For a committed track it reserves the declared encoded length, capped at 128 MiB, and reports progress in roughly five percent increments during startup. Short reads, stalls or temporary server failures share three delayed retries per attempt. A stale link or failed continuation can trigger one fresh lookup after dropping the partial buffer.
 
-The [worker](../src/youtube/direct.rs) concurrently fills one growing buffer and feeds its verified bytes to the decoder. A pause or full pipe leaves the transfer free to finish. A backward seek can feed a fresh pipe from the same buffer. On failure, drain available audio and withhold the decoder’s end event. Queue advance requires both transfer success and natural completion. Pause, volume and position come from the latest command. Cancellation drops network work and the buffer. A terminal error stops playback. Google account expiry closes the session separately.
+The [worker](../src/youtube/direct.rs) concurrently fills one growing buffer and feeds its verified bytes to the decoder. A pause or full pipe leaves the transfer free to finish. A backward seek can feed a fresh pipe from the same buffer. On failure, drain available audio and withhold the decoder’s end event. Natural advance requires both transfer success and decoder completion. The session can separately skip a confirmed unavailable start within the existing queue. This path never synthesizes an end event or triggers radio. Pause, volume and position come from the latest command. Cancellation drops network work and the buffer. A terminal transfer error stops playback. A [per-login resolver](../src/youtube/direct/worker.rs) reuses the extractor between successful lookups. A [saved recording](../src/youtube/cache/audio.rs) can bypass resolution and use the same buffered decoder after a validated cache read. Google account expiry closes the session separately.
 
 ## Phase 5 local desktop
 
@@ -150,12 +150,14 @@ stateDiagram-v2
     Resolving --> Failed: unavailable
     Recovering --> Resolving: retry budget available
     Recovering --> Failed: exhausted
-    Failed --> Resolving: explicit retry or skip
+    Failed --> Resolving: retry or skip
     Playing --> Idle: queue ends
     Idle --> [*]: quit
 ```
 
 The diagram shows main transitions. Stop or shutdown invalidates the playback generation from every state. Suspend checkpoints and pauses, resume revalidates the device and entitlement. A user pause during recovery always wins.
+
+In private YouTube playback, a song that is unavailable before it starts can advance to the next queue entry up to four times in succession. A confirmed Playing event resets the count. Keep skipped entries for manual retry. A pause, Repeat One, a failed seek, a partial transfer, a decoder error or a rate limit prevents automatic skipping. A failed start cannot trigger radio. See [private audio recovery](authentication.md#private-audio-preview).
 
 - Separate `TrackId` from `EntryId`. Keep canonical order and a shuffled permutation of entry IDs. Append adds at tail, Play next inserts after current in both orders. Shuffle preserves current and played prefix. Move changes the active order only while shuffled. Removing an ID removes it from both. Disabling shuffle restores canonical order with committed additions and deletions. Undo uses neighbor IDs and a revision check. A stale undo explains the conflict.
 - Removing the current entry selects the next valid entry paused. Repeat-one applies to natural end only, repeat-all wraps. An explicit skip overrides repeat-one. Jump to current matches the exact occurrence. Never spin through an unavailable playlist. Offer skip, retry or stop.

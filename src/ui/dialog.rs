@@ -151,7 +151,7 @@ impl Screen<'_> {
             }
             Layer::Edit(kind, text, _) => {
                 header.push(match kind {
-                    Editor::MusicSearch(_) => Header::Search(SearchField::Catalog, text),
+                    Editor::MusicSearch => Header::Search(SearchField::Catalog, text),
                     Editor::PaneFilter => Header::Search(SearchField::Filter(None), text),
                     _ => {
                         let tail = input_tail(text, self.area.width.min(64).saturating_sub(10));
@@ -167,8 +167,8 @@ impl Screen<'_> {
                     Editor::PlaylistName(Some(_)) => "RENAME PLAYLIST",
                     Editor::PlaylistName(None) => "NEW LOCAL PLAYLIST",
                     Editor::Destination => unreachable!("shared playlist picker"),
-                    Editor::MusicSearch(_) if a.is_spotify() => "SEARCH   /   Spotify",
-                    Editor::MusicSearch(_) => "SEARCH   /   YouTube Music",
+                    Editor::MusicSearch if a.is_spotify() => "SEARCH   /   Spotify",
+                    Editor::MusicSearch => "SEARCH   /   YouTube Music",
                     Editor::LyricFile(_) => "LYRICS   /   local .lrc or .txt path",
                     Editor::Comment(_) if a.public_comments() => {
                         title = format!("PUBLIC COMMENT   /   {} cancel", self.keycap(Cancel));

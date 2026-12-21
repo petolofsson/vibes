@@ -2,7 +2,7 @@
 
 ## Phase 6.1 terminal player
 
-For **streaming**, follow the [Spotify TUI guide](../INSTALL_SPOTIFY_STREAM.md). Run `./vibes` in the extracted TUI package or `cargo run --locked --example spotify_stream` from source. Sign in, click **Enable audio** in the browser and return to the terminal. Leave the tab open for playback. The tester [reported success](phase-6.md#spotify-terminal-player) on 2026-12-16.
+For the [private playback test](../INSTALL_SPOTIFY_STREAM.md), run `cargo run --locked --example spotify_stream -- --spotify`. Sign in with Premium, close the sign-in tab and choose a [Connect device](https://developer.spotify.com/personal/documentation/web-api/reference/get-a-users-available-devices). The terminal sends [playback commands](https://developer.spotify.com/personal/documentation/web-api/reference/start-a-users-playback) to that device. If needed, append `--browser-player` and leave the playback tab open. The [December 16 tester result](phase-6.md#spotify-terminal-player) applies only to browser playback.
 
 The terminal uses the shared layout, input and queue. Search loads up to ten results per category. Other lists load up to 200 entries. Edits apply to session copies of playlists. Click **↻** to fetch the open playlist again and keep your session additions. Lyrics, radio, discovery and related tracks are unavailable. The test ends after ten minutes. See the [security boundaries](../SECURITY.md#phase-61--private-spotify-playback-test).
 

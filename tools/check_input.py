@@ -2,6 +2,7 @@
 import os
 import pty
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -62,7 +63,7 @@ def check(width, height, no_mouse, root, late_init=False):
             os.write(master, keys)
         data = bytearray()
         # Ratatui sends cell differences, even in the middle of a single word.
-        # All fixtures used here are ASCII and the terminal stays at a fixed size.
+        # All fixtures used here are ASCII.
         x = y = 0
         for _ in range(12):
             update = drain(master, 0.1)
@@ -71,6 +72,13 @@ def check(width, height, no_mouse, root, late_init=False):
             if expected in b"\n".join(screen):
                 return data
         raise AssertionError(f"Missing {expected!r} in {screen!r}")
+
+    def resize(cols, rows, expected):
+        screen[:] = [bytearray(b" " * cols) for _ in range(rows)]
+        termios.tcsetwinsize(tty, (rows, cols))
+        # The isolated child has no controlling terminal to forward SIGWINCH.
+        proc.send_signal(signal.SIGWINCH)
+        send(expected=expected)
 
     def position(label):
         for row, line in enumerate(screen, 1):
@@ -134,7 +142,7 @@ def check(width, height, no_mouse, root, late_init=False):
         gap = b" " * (step - 1)
         paused = b"<" + gap + b">" + gap + b">"
         send(mouse(0, *position(b"80%")))
-        assert b"########--  80%" in screen[-5] and b"II " in screen[-5]
+        assert b"########--  80%   RP SH" in screen[-5] and b"II " in screen[-5]
         send(mouse(64, *position(b"########--")) * 3, b"80%" if no_mouse else b"########.-  83%")
         send(mouse(65, *position(b"%")), b"########--  80%")
         if no_mouse:
@@ -159,8 +167,9 @@ def check(width, height, no_mouse, root, late_init=False):
             assert b"-00:01" in screen[-7]
             send(b"A", b"04:12")
             send(b"D", b"04:17")
-            send(mouse(0, 6 + 2 * step, height - 4), b"Snow in May  /")
-            send(mouse(0, 6, height - 4), b"Window Seat  /")
+            separator = b"  /" if width == 120 else b" /"
+            send(mouse(0, 6 + 2 * step, height - 4), b"Snow in May" + separator)
+            send(mouse(0, 6, height - 4), b"Window Seat" + separator)
             send(mouse(65, 36, 8), b"02 / 24")
             send(mouse(0, *position(b"[+ Playlist]")), b"ADD TO PLAYLIST")
             send(b"\x1b", b"WASD")
@@ -183,9 +192,21 @@ def check(width, height, no_mouse, root, late_init=False):
             send(b"/east\r", b"01 / 01")
             send(b"\x0e", b"02 / 24")
             send(b"u", b"Queue edit undone")
-            repeat = position(b"Repeat" if width == 120 else b"RP")
+            repeat = position(b"RP")
             for mode in [b"Repeat All", b"Repeat One", b"Repeat Off"]:
                 send(click(*repeat), mode)
+            shuffle = position(b"SH")
+            send(click(*shuffle), b"Shuffle on")
+            assert b"80%   RP S*" in screen[-5]
+            resize(40, 10, b"80%")
+            assert b"RP" not in b"".join(screen) and b"S*" not in b"".join(screen)
+            send(b"\x15", b"Repeat All")
+            resize(80, 23, b"VOL 80%   RA S*")
+            resize(width, height, b"80%   RA S*")
+            send(click(*repeat), b"80%   R1 S*")
+            send(click(*repeat), b"80%   RP S*")
+            send(click(*shuffle), b"Shuffle off")
+            assert b"80%   RP SH" in screen[-5]
         send(b"?", b"Keybindings")
         send(b"\x1b", b"WASD")
         send(b"/", b"Filter | Type to filter")

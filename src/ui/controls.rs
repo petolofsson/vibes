@@ -30,7 +30,28 @@ impl Screen<'_> {
         self.put(x, y, len, key, self.p.text.bold());
         self.put(x + len + 1, y, label.len() as u16, label, self.p.soft);
     }
-    fn shortcuts(&mut self, y: u16) {
+    fn mode_hint(&self) -> Option<String> {
+        use crate::playback::Repeat as Mode;
+        let action = self.app.hovered_button(self.hits)?;
+        let label = match action {
+            Repeat => match self.app.player.repeat {
+                Mode::Off => "Repeat off",
+                Mode::All => "Repeat all",
+                Mode::One => "Repeat one",
+            },
+            Shuffle if self.app.player.shuffled() => "Shuffle on",
+            Shuffle => "Shuffle off",
+            _ => return None,
+        };
+        let key = self.keycap(action);
+        Some(if key.is_empty() {
+            label.into()
+        } else {
+            format!("{label}  {key}")
+        })
+    }
+
+    fn shortcuts(&mut self, y: u16, mode_hint: Option<&str>) {
         let app = self.app;
         if let Some(layer) = &app.layer {
             if app.pane_edit_suspended(layer) {
@@ -79,7 +100,7 @@ impl Screen<'_> {
                 );
                 return;
             }
-            if matches!(layer, Layer::Edit(Editor::MusicSearch(_), ..)) {
+            if matches!(layer, Layer::Edit(Editor::MusicSearch, ..)) {
                 self.hints(
                     1,
                     y,
@@ -132,7 +153,12 @@ impl Screen<'_> {
         let quit = self.keycap(Quit);
         let right = self.area.width.saturating_sub(quit.width() as u16 + 6);
         self.hints(right, y, self.area.width, &[(Quit, "quit")]);
-        let end = right.saturating_sub(2);
+        let mut end = right.saturating_sub(2);
+        if let Some(hint) = mode_hint {
+            let x = end.saturating_sub(hint.width() as u16);
+            self.put(x, y, end - x, hint, self.p.text.bold());
+            end = x.saturating_sub(2);
+        }
         if app.titles_only() {
             self.hints(1, y, end, &[(Open, "select"), (Help, "help")]);
             return;
@@ -188,9 +214,24 @@ impl Screen<'_> {
         }
     }
 
-    pub(super) fn playbar_hints(&mut self) {
+    pub(super) fn playbar_hints(&mut self, content: Rect) {
         let a = self.app;
         let p = self.p;
+        let mut hint = if a.layer.is_none() {
+            self.mode_hint()
+        } else {
+            None
+        };
+        if a.expanded_playbar()
+            && let Some(label) = hint.take()
+        {
+            // The blank row between the timeline and controls keeps the
+            // tooltip close to its button without covering the song or time.
+            let right = content.right();
+            let x = right.saturating_sub(label.width() as u16);
+            let y = content.bottom() - 2;
+            self.put(x, y, right - x, label, p.text.bold());
+        }
         if let Status::Failed(reason) = a.player.status
             && a.layer.is_none()
             && !a.prefix.active()
@@ -313,8 +354,15 @@ impl Screen<'_> {
             a.notice.clone()
         };
         if status.is_empty() {
-            self.shortcuts(self.area.height - 1);
+            self.shortcuts(self.area.height - 1, hint.as_deref());
         } else {
+            if let Some(label) = hint
+                && status.width() + label.width() + 5 <= usize::from(self.area.width)
+            {
+                let width = label.width() as u16;
+                let x = self.area.width - 1 - width;
+                self.put(x, self.area.height - 1, width, label, p.text.bold());
+            }
             self.put(
                 1,
                 self.area.height - 1,

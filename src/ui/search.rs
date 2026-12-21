@@ -13,20 +13,18 @@ pub(super) enum SearchField {
 
 impl Screen<'_> {
     /// Return the text row inside the outline, or the whole field in compact mode.
-    pub(super) fn search_band(&mut self, mut b: Rect, selected: bool) -> (Rect, Style) {
+    pub(super) fn search_band(&mut self, mut b: Rect) -> (Rect, Style) {
         if b.height == 3 {
             self.clear(b.x, b.y, b.width, b.height, self.p.panel);
             self.frame(b.x, b.y, b.width, b.height);
             b = b.inner(ratatui::layout::Margin::new(1, 1));
         }
         let mut band = self.p.panel;
-        if selected {
-            band = self.p.select;
-        } else if let Some(bg) = surface::tint(band.bg, self.p.bar.bg, 3) {
+        if let Some(bg) = surface::tint(band.bg, self.p.bar.bg, 3) {
             band = band.bg(bg);
         }
         self.clear(b.x, b.y, b.width, 1, band);
-        let accent = if selected { band } else { self.p.focus };
+        let accent = self.p.focus;
         let icon = if self.app.config.ui.nerd_font {
             "\u{f002}"
         } else {
@@ -51,11 +49,8 @@ impl Screen<'_> {
         }
     }
 
-    pub(super) fn search_prompt(&mut self, b: Rect, selected: bool) {
-        let (b, accent) = self.search_band(b, selected);
-        if selected {
-            self.row_cursor(b.x, b.y);
-        }
+    pub(super) fn search_prompt(&mut self, b: Rect) {
+        let (b, accent) = self.search_band(b);
         self.clipped(
             b.x + 3,
             b.y,
@@ -65,7 +60,6 @@ impl Screen<'_> {
         );
         let key = self.keycap(MusicSearch);
         let w = key.width() as u16 + 2;
-        let style = if selected { accent } else { self.p.soft };
         let mut end = b.right() - u16::from(b.width > 10 + w);
         if !key.is_empty() && b.width >= 10 + w {
             self.search_key(end - w, b.y, &key);
@@ -73,7 +67,7 @@ impl Screen<'_> {
         }
         let room = end.saturating_sub(b.x + 10);
         if room >= CATALOG_HINT.width() as u16 {
-            self.put(b.x + 10, b.y, room, CATALOG_HINT, style);
+            self.put(b.x + 10, b.y, room, CATALOG_HINT, self.p.soft);
         }
     }
 
@@ -84,7 +78,7 @@ impl Screen<'_> {
             SearchField::Help(count) => ("Find", self.find_hint(), Some(count)),
             SearchField::Playlist(count) => ("Filter", "Playlist name", Some(count)),
         };
-        let (b, accent) = self.search_band(b, false);
+        let (b, accent) = self.search_band(b);
         let mut left = b.x + 3;
         let mut right = b.right() - u16::from(b.width > 14);
         // Dialogs already have a close button in their title bar.

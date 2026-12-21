@@ -15,13 +15,13 @@ The [signed-in session](authentication.md) opens Playlists. The header keeps Pla
 
 From the main list, press `a` or use the left edge arrow to reach Browse. Expand Home, Explore or Charts and choose a section. With [signed-in Browse](authentication.md#personalized-music-home), For You replaces Home. Check the bottom status line for channel verification after a fresh load. Click **↻** at the right of the main view header to reload the open section, collection or mix. Refresh keeps the same parent list and leaves playback alone. Under **Mixes**, Top Picks, Radio and Discovery reuse their last successful results in the session.
 
-Click the **Search** field above Browse or select it with Enter to type directly in the sidebar. Ctrl+Space and **Search** in the header always open the popup. Enter submits your query. Esc cancels and restores your position. Long queries scroll within the field.
+Choose **Search** in Browse or the header, or press Ctrl+Space. All three open the same search popup. Enter submits your query. Esc cancels and restores your position. Long queries scroll within the field.
 
 [All](previews/search/index.html#A) shows the first supported match once, followed by up to three more songs and two entries per collection type. Select a section heading or tab to see all loaded results of that type. Left and Right cycle through the available tabs. Short windows put the section label beside the first item. The narrowest view shows the current category between arrows.
 
 Counts include the top match and reflect the current local filter. YouTube Music can return fewer songs in a mixed response than in a song search. Press `/` to filter all loaded results, including those outside the overview. Enter opens an album, artist or playlist without changing playback. Esc returns to your selection, then to All. Search playlists stay separate from your owned playlists.
 
-Enter on a song opens YouTube Music in the browser by default. Esc closes the external player view and leaves the browser running. The opt-in Linux audio preview plays in the main view. Press `d` from the main list to focus Info. Press `a` to return to the list. Choose Lyrics, Comments, Related or Queue. Press `z` to reach Queue during in-app playback.
+After confirming permission on Linux, press Enter on a song to play in the main view. Only `vibes --youtube --browser-player` opens songs in YouTube Music in a browser. In that mode Esc closes the external player view and leaves the browser running. Press `d` from the main list to focus Info. Press `a` to return to the list. Choose Lyrics, Comments, Related or Queue. Press `z` to reach Queue during in-app playback.
 
 ## State and layout
 
@@ -49,7 +49,7 @@ A context pane can be open while the list holds focus. Help lists the active sho
 ### Add to a playlist
 
 - **Ctrl+A** or **[+]** beside the playbar title opens the picker for the playing or paused song. You can keep browsing another album. Your marks stay intact. If playback advances, **Was playing** identifies the original song. With no current song, Ctrl+A uses the main list selection.
-- The main list’s **[+ Playlist]** button uses the highlighted song or your marks, including the scope you chose in the footer. When signed in, the button reads **[+ Playlist copy]**.
+- In the demo and local player, **[+ Playlist]** opens the picker for the highlighted song or your marks, including the scope you chose in the footer.
 
 Press **Tab** or click the source label on the right to switch when the two choices differ. The highlighted destination and any `/` filter stay in place. Press **Enter** or click a playlist to add the displayed songs. Esc cancels. The queue stays intact.
 

@@ -1,5 +1,6 @@
 //! One replaceable metadata snapshot. A fresh channel lookup precedes every
 //! open. A private directory lock prevents competing writers or a partial clear.
+pub(super) mod audio;
 pub(super) mod listening;
 use super::{
     api::{PlaylistId, Row, Source, valid_entry},
@@ -100,6 +101,7 @@ pub(crate) fn clear(path: &Path) -> io::Result<()> {
         other => other?,
     };
     remove(&dir.0, TEMP)?;
+    audio::clear(&dir.0)?;
     remove(&dir.0, FILE)
 }
 
@@ -269,6 +271,7 @@ impl Cache {
         let mut data = match Snapshot::read(&dir.0)? {
             Some(data) if data.valid(owner, created) => data,
             _ => {
+                audio::clear(&dir.0)?;
                 remove(&dir.0, FILE)?;
                 Snapshot {
                     owner,
@@ -428,7 +431,7 @@ mod tests {
         {"id":"B","snippet":{"title":"Last","resourceId":{"kind":"youtube#video","videoId":"bZ03x-_9876"}}}
     ]}"#;
 
-    fn fixture() -> (tempfile::TempDir, PathBuf, Cache) {
+    pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, Cache) {
         let home = tempfile::tempdir().unwrap();
         let path = home
             .path()

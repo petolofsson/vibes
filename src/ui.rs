@@ -1,6 +1,7 @@
 //! Render a projection only. Never fetch data, change selection or advance time here.
 mod logo;
 pub mod startup;
+pub mod welcome;
 
 mod context;
 mod controls;
@@ -227,7 +228,9 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
             s.put(w - 1, stack.tabs, 1, s.glyph("+", "┤"), p.rule);
         }
     }
-    let browse = browse_width.map(|width| s.left_sidebar(1, width));
+    if let Some(width) = browse_width {
+        s.left_sidebar(1, width);
+    }
     if !help {
         s.main_view(start, end - start);
     }
@@ -251,8 +254,6 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
             } else {
                 s.private_note(text);
             }
-        } else if let (Some(field), Some(text)) = (browse, app.inline_search()) {
-            s.browse_search(field, text);
         } else {
             s.dialog(layer)
         }

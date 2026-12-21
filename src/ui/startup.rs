@@ -102,11 +102,13 @@ impl Controls {
 }
 
 impl Access {
-    fn summary(&self, radio: bool) -> [[&'static str; 3]; 3] {
+    fn summary(&self, radio: bool, audio_cache: bool) -> [[&'static str; 3]; 3] {
         let library = [
             "Your library",
             "Highlighting owned playlists preloads up to 50 songs.",
-            if self.cache {
+            if self.private_audio && self.cache && audio_cache {
+                "Save audio & lists 7 days. Public Browse 24h."
+            } else if self.cache {
                 "Playlists 7 days, public Browse 24h. Filters stay local."
             } else {
                 "Cache off. Metadata and filters stay in this session."
@@ -114,7 +116,7 @@ impl Access {
         ];
         let music = if self.private_audio {
             [
-                "Playback, lyrics & catalog · ~15s intros from queued songs",
+                "In-app audio & lyrics / ~15s intros from queued songs",
                 "Unofficial tools get song links, searches and song IDs.",
                 if radio {
                     "Radio uses up to 5 recent song IDs when the queue ends."
@@ -152,7 +154,7 @@ impl Access {
     }
 }
 
-fn artwork(buf: &mut Buffer, rect: Rect, p: Palette) {
+pub(super) fn artwork(buf: &mut Buffer, rect: Rect, p: Palette) {
     let bars = if rect.height >= 18 && rect.width >= 41 {
         logo::FULL
     } else if rect.height >= 17 {
@@ -363,7 +365,7 @@ pub fn draw(
     let arrow = if plain { ">" } else { "›" };
     buf.set_string(col, heading, "Sign in to YouTube Music", p.text.bold());
     for (i, [name, a, b]) in access
-        .summary(config.ui.album_radio)
+        .summary(config.ui.album_radio, config.ui.audio_cache)
         .into_iter()
         .enumerate()
     {
@@ -552,7 +554,13 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 "The usual YouTube API terms restrict separate audio playback.",
                 "yt-dlp and YouTube get song requests across your queue.",
                 "Stream links stay briefly in memory. mpv stops on sign-out.",
-                "Playback advances through the queue. Failed songs stop it.",
+                "Up to 4 unavailable songs can be skipped. Retry in Queue.",
+                "Some streams include video data. Video stays off.",
+                if access.cache && config.ui.audio_cache {
+                    "Store permitted audio locally for 7 days, up to 1 GiB."
+                } else {
+                    "Audio stays in memory. No songs saved to disk."
+                },
                 "After this song loads, queue intros use up to 8 MiB RAM.",
                 "Unofficial ytmusicapi sends searches and song IDs to YouTube",
                 "Music for search, Top Picks, radio, lyrics and Related.",
@@ -564,7 +572,7 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 },
                 "Set ui.album_radio = false to stop at the end of the queue.",
                 "Signed-in Browse asks separately. Audio stays anonymous.",
-                "Use standard vibes login for the browser player.",
+                "For browser audio use vibes --youtube --browser-player.",
             ],
         ),
         1 => (
@@ -605,6 +613,26 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_details_show_effective_cache_policy_at_80_columns() {
+        let mut config = Config::default();
+        assert!(!config.ui.audio_cache);
+        for (requested, cache) in [(false, true), (true, false), (true, true)] {
+            config.ui.audio_cache = requested;
+            let access = Access {
+                private_audio: true,
+                comments: true,
+                cache,
+                remember: false,
+            };
+            let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
+            assert!(details(&mut buf, &config, false, access, 1));
+            let text: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+            assert_eq!(text.contains("Store permitted audio"), requested && cache);
+            assert_eq!(text.contains("No songs saved"), !(requested && cache));
+        }
+    }
 
     #[test]
     fn text_only_buttons_keep_the_panel_background() {

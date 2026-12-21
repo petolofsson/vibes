@@ -18,7 +18,27 @@ use vibes::{
     },
     playback::{Intent, Status, Update},
 };
-use vibes_spotify::{Command, Record, Report, State, StreamTest};
+use vibes_spotify::{Catalog, Command, Record, Remote, Report, State, StreamTest};
+
+pub enum Output {
+    Device(Remote),
+    Browser(StreamTest),
+}
+
+impl Output {
+    fn expires(&self) -> Instant {
+        match self {
+            Self::Device(device) => device.expires(),
+            Self::Browser(tab) => tab.expires(),
+        }
+    }
+    async fn receive(&mut self) -> std::result::Result<Report, vibes_spotify::Error> {
+        match self {
+            Self::Device(device) => device.receive().await,
+            Self::Browser(tab) => tab.receive().await,
+        }
+    }
+}
 
 type Fetch<'a> =
     Pin<Box<dyn Future<Output = std::result::Result<Vec<Record>, vibes_spotify::Error>> + 'a>>;
@@ -64,7 +84,7 @@ fn feedback(app: &mut App, report: Report, seq: u64) {
         State::Paused => Status::Paused,
         State::Ended => Status::Ended,
         State::Failed => {
-            app.notice = "Playback failed. Check the browser tab.".into();
+            app.notice = "Playback failed. Check your Spotify player.".into();
             Status::Failed("Spotify playback failed")
         }
     };
@@ -82,10 +102,14 @@ fn feedback(app: &mut App, report: Report, seq: u64) {
     }
 }
 
-pub async fn run(ui: &mut Ui, mut stream: StreamTest) -> Result<()> {
-    let catalog = stream.take_catalog().ok_or(Stop::Close)?;
+pub async fn run(ui: &mut Ui, catalog: Catalog, mut stream: Output) -> Result<()> {
     let mut library = Library::default();
     let mut app = App::spotify(ui.config.clone());
+    if let Output::Device(device) = &stream
+        && let Some(level) = device.volume()
+    {
+        app.player.set_volume(level);
+    }
     if app.config.ui.mouse {
         execute!(stdout(), EnableMouseCapture)?;
     }
@@ -114,14 +138,23 @@ pub async fn run(ui: &mut Ui, mut stream: StreamTest) -> Result<()> {
             app.resize(area.width, area.height);
             vibes::ui::render_into(frame.buffer_mut(), &app, ui.mono, &mut hits);
         })?;
-        let before = app.player.intent();
+        let mut before = app.player.intent();
         let wake = app
             .prefix
             .wake()
             .map_or(stream.expires(), |ms| start + Duration::from_millis(ms));
         let ms = || start.elapsed().as_millis() as u64;
         tokio::select! {
-            result = stream.receive() => feedback(&mut app, result?, seq),
+            result = stream.receive() => {
+                let report = result?;
+                if matches!(stream, Output::Device(_)) && seq != 0 && report.seq == seq
+                    && matches!(report.state, State::Paused | State::Playing) {
+                    // Reflect changes made on the device without echoing them.
+                    app.player.paused = report.state == State::Paused;
+                    before.paused = app.player.paused;
+                }
+                feedback(&mut app, report, seq);
+            }
             _ = sleep_until(app.sleep.map(Instant::from_std).unwrap_or(start)),if app.sleep.is_some()=>app.expire_sleep(std::time::Instant::now()),
             _ = sleep_until(wake) => { let _ = app.on_time(ms()); }
             rows = async {
@@ -161,9 +194,22 @@ pub async fn run(ui: &mut Ui, mut stream: StreamTest) -> Result<()> {
             pending = None;
             app.set_music_loading(None);
         }
+        let after = app.player.intent();
+        let volume_changed = before.volume != after.volume || before.muted != after.muted;
+        if volume_changed
+            && let Output::Device(device) = &stream
+            && !device.adjustable()
+        {
+            app.player.set_volume(before.volume.percent());
+            app.player.muted = before.muted;
+            app.notice = "Change the volume on your Spotify device.".into();
+        }
         if let Some(cmd) = command(&library, before, app.player.intent(), seq + 1) {
             seq += 1;
-            stream.send(cmd).await?;
+            match &mut stream {
+                Output::Device(device) => device.send(cmd, volume_changed)?,
+                Output::Browser(tab) => tab.send(cmd).await?,
+            }
         }
     }
     Ok(())
@@ -382,6 +428,20 @@ mod tests {
         assert!(app.notice.contains("Added 1"));
         key(&mut app, Char('z'), plain);
         assert_eq!(app.focus, Pane::Queue);
+        assert!(draw(&mut app, 55, 36).contains("Track two"));
+        feedback(
+            &mut app,
+            Report {
+                seq: 4,
+                state: State::Failed,
+                ..report
+            },
+            4,
+        );
+        assert!(app.player.paused);
+        assert!(app.player.status.failed());
+        assert_eq!(app.player.queue().len(), 2);
+        assert_eq!(app.player.current(), 1);
         assert!(draw(&mut app, 55, 36).contains("Track two"));
         draw(&mut app, 120, 18);
         draw(&mut app, 150, 40);

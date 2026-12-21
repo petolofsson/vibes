@@ -1,5 +1,6 @@
 //! Short-lived grants. The read-only session never exposes playback capabilities.
 pub mod catalog;
+pub mod connect;
 pub mod stream;
 use super::{Error, Result, oauth::Grant};
 use reqwest::{Client, RequestBuilder, StatusCode, header::CONTENT_TYPE};
@@ -13,6 +14,7 @@ use url::form_urlencoded::Serializer;
 use zeroize::Zeroizing;
 
 pub const SCOPE: &str = "playlist-read-private user-read-playback-state";
+const INACTIVE: &str = "No active device";
 const NETWORK: Error = Error("Could not reach Spotify securely. Check the connection.");
 const BAD: Error = Error("Unexpected Spotify response. Session closed.");
 const AUTH: Error = Error("Authorization failed. Check the Client ID and sign in again.");
@@ -121,7 +123,7 @@ fn playback(data: &[u8]) -> Result<&'static str> {
                 "Paused"
             }
         }
-        _ => "No active device",
+        _ => INACTIVE,
     })
 }
 
@@ -130,6 +132,7 @@ enum Request<'a> {
     Read(Check, &'a str),
     Entry(&'a str, &'a str),
     Catalog(&'a str, &'a str),
+    Control(connect::Control<'a>, &'a str, &'a str),
 }
 
 enum Reply {
@@ -175,6 +178,7 @@ impl Request<'_> {
                 (format!("playlists/{id}/items?limit=1"), token)
             }
             Self::Entry(..) => return Err(BAD),
+            Self::Control(action, device, token) => return action.build(client, device, token),
             Self::Catalog(path, token) => (path.to_string(), token),
         };
         Ok(client
@@ -185,10 +189,12 @@ impl Request<'_> {
     fn status(&self, status: StatusCode) -> Result<Option<&'static str>> {
         use StatusCode as S;
         match (self, status) {
+            (Self::Control(..), S::NO_CONTENT) => Ok(None),
+            (Self::Control(..), S::NOT_FOUND) => Err(connect::UNAVAILABLE),
             (_, S::OK) => Ok(None),
             (_, S::TOO_MANY_REQUESTS) => Err(LIMITED),
             (_, S::UNAUTHORIZED) | (Self::Exchange(..), S::BAD_REQUEST | S::FORBIDDEN) => Err(AUTH),
-            (Self::Read(Check::Playback, _), S::NO_CONTENT) => Ok(Some("No active device")),
+            (Self::Read(Check::Playback, _), S::NO_CONTENT) => Ok(Some(INACTIVE)),
             (Self::Entry(..), S::NOT_FOUND | S::FORBIDDEN) => {
                 Ok(Some("List OK, first entry inaccessible"))
             }

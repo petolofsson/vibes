@@ -96,4 +96,6 @@ In Reduced, A temporarily replaces Info with Browse. D returns to the list and r
 
 When space is tight, adjacent frames share a border and the timeline can sit on the playbar’s top edge. Adding height can reduce the reading area when controls return. At 64×23 each pane has seven rows. At 64×24 the full playbar and margins return, leaving four rows each.
 
+The current [playbar](docs/decisions/0004-layout.md#phase-61--repeat-and-shuffle--2026-12-21) groups Repeat and Shuffle three cells after volume. When space runs out, both icons disappear together. Ctrl+U and Ctrl+X still work. Widen the terminal to see the current states and hover for shortcuts. Earlier previews show the layout before this change.
+
 The demo, local playback and YouTube Music use the same [layout rules](src/app/visibility.rs). Browser playback keeps its external player control. See the [terminal snapshots](tests/snapshots) and [sidebar preferences](docs/configuration.md#sidebar-preferences).

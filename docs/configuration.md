@@ -13,6 +13,14 @@ Run `vibes config init` for the left-hand defaults or `vibes --keymap vim config
 
 Use `vibes --config PATH` to select one file explicitly. For example, try `vibes --config examples/shortcuts.toml` from this checkout. Add `config check` to validate the effective settings without opening the player. `vibes --no-config` runs with built-in settings for one session.
 
+### Music source
+
+On first launch, `vibes` shows YouTube Music, Local music and Demo. The Spotify shortcut is for the separate test build. Use `vibes setup` to reopen the chooser with your previous source highlighted. This command also installs missing terminal presets. Use `vibes setup --check` for the offline report alone. JSON and redirected output skip the chooser.
+
+Once the player opens, vibes saves one word (`youtube`, `local` or `demo`) in a private `last-source` file beside the [sidebar preferences](#sidebar-preferences). Launching a source directly updates the same file. A one-off `vibes play <file>`, a background job, cancelled sign-in or a failed launch leaves it unchanged. If a library or client file becomes unavailable, the chooser offers another source. With `--no-config`, the player skips both reading and saving this preference.
+
+Returning to YouTube opens the standard `vibes login` consent flow. In-app audio still requires permission. For browser audio (`--browser-player`), read-only access, a particular client file or a saved grant, supply the relevant [login options](authentication.md) again. The source preference contains no credentials, permissions, filenames or login flags.
+
 ### Sidebar preferences
 
 Clicking a sidebar arrow saves the two pin choices separately for YouTube Music, local playback and the demo. Linux uses `$XDG_STATE_HOME/vibes/` or `~/.local/state/vibes/`. macOS uses `~/Library/Application Support/vibes/`. The files are `youtube.sidebars`, `local.sidebars` and `demo.sidebars`. Each stores only a version and two flags. Keyboard navigation leaves these files alone. With `--no-config`, pins last for one session.
@@ -71,6 +79,7 @@ The player detects a settings directory created by `vibes config init` after lau
 - Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Set `theme = "Shift+T"` under `[keys]` to preview the [collection](themes.md) with Shift+T. Run `vibes setup` to install matching terminal presets.
 - When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
 - Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.
+- Set `audio_cache = true` in `[ui]` **only with permission to store the music**. This option starts off. It takes effect after a new private playback agreement. See [retention, storage and deletion](authentication.md#optional-audio-cache).
 - Set `album_radio = false` in `[ui]` to disable automatic radio after the last track. It defaults to true. Demo album endings and local queues started with `--album` use the existing catalog once per session. With [authorized in-app audio](authentication.md#private-audio-preview) and repeat off, the optional catalog helper can refill the queue with related songs. If radio was disabled at consent, sign in again to enable automatic lookups.
 - In `[ui]`, `padding = true` leaves one column on each side and one row above and below the player outside Minimal when the terminal has at least 24 rows. Set `padding = false` to reclaim the space or use [terminal padding](themes.md#window-padding). This setting reloads while the player is running.
 - The defaults include `keymap = "left"` and `mouse = true`. Set `keymap = "vim"` for right-hand movement. [Older Classic settings](keybindings.md#migrating-from-classic) now select Left. If upgrading, remove old `actions`, `palette`, `mark`, `search`, `back` and `forward` overrides. Use `erase` to remap deletion in text fields. Set `mouse = false` to keep native terminal selection. `--keymap` selects the base preset before applying `[keys]`. It stays in force across reloads, as do `--no-mouse`, `--theme` and `--plain`.

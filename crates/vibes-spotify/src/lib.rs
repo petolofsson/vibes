@@ -6,6 +6,7 @@ mod api;
 mod oauth;
 
 pub use api::catalog::{Catalog, Kind, Query, Record};
+pub use api::connect::{CONNECT_SCOPE, Connect, Remote};
 pub use api::stream::{Command, Report, STREAM_SCOPE, State, StreamTest};
 pub use api::{Check, EXPIRED, SCOPE, Session};
 pub use oauth::{Attempt, Grant};

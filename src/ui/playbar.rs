@@ -2,6 +2,9 @@
 //! Space determines their placement. Browser playback delegates transport.
 use super::*;
 
+const INLINE_TIME_WIDTH: u16 = 17;
+const MODE_WIDTH: u16 = 8; // Three cells after volume, two buttons and one spacer.
+
 impl Screen<'_> {
     pub(super) fn playbar(&mut self) {
         let a = self.app;
@@ -27,7 +30,7 @@ impl Screen<'_> {
         let y = content.bottom() - 1;
         if self.area.width < 40 {
             self.narrow_playbar(content);
-            self.playbar_hints();
+            self.playbar_hints(content);
             return;
         }
         // Keep the seek span fixed as the remaining minutes count down.
@@ -45,12 +48,11 @@ impl Screen<'_> {
             self.browser_action(y);
         } else {
             let start = self.transport(content.left().max(2), y);
-            let end = self.volume(content.right(), y);
+            let end = self.volume_and_modes(start, content.right(), y);
             let right = self.times(content, seconds, inset, end);
-            let (start, right) = self.playback_modes(start, right, y);
             self.current_track(content, start, right);
         }
-        self.playbar_hints();
+        self.playbar_hints(content);
     }
 
     fn narrow_playbar(&mut self, content: Rect) {
@@ -154,52 +156,26 @@ impl Screen<'_> {
         if expanded { x - gap } else { x }
     }
 
-    // Reserve room for active labels so toggling never moves the song or [+].
-    fn playback_modes(&mut self, start: u16, end: u16, y: u16) -> (u16, u16) {
+    fn playback_modes(&mut self, end: u16, y: u16) {
         use crate::playback::Repeat as Mode;
-        let space = end.saturating_sub(start);
-        if space < 28 {
-            return (start, end);
-        }
         let shuffled = self.app.player.shuffled();
         let mode = self.app.player.repeat;
-        let (shuffle, repeat, repeat_x, bounds) = if space >= 50 {
-            let repeat = match mode {
-                Mode::Off => "Repeat",
-                Mode::All => "Repeat all",
-                Mode::One => "Repeat one",
-            };
-            (
-                if shuffled { "Shuffle*" } else { "Shuffle" },
-                repeat,
-                end - 12,
-                (start + 10, end - 12),
-            )
+        // Fixed two-cell targets keep both icons still as their state changes.
+        let (off, all, one, shuffle) = if self.plain {
+            ("RP", "RA", "R1", if shuffled { "S*" } else { "SH" })
+        } else if self.app.config.ui.nerd_font {
+            ("󰑖 ", "󰑖 ", "󰑘 ", "󰒝 ")
         } else {
-            // Group both controls beside Next to keep the middle of an
-            // 80-column player available for the full song and artist.
-            let repeat = match mode {
-                Mode::Off => "RP",
-                Mode::All => "RA",
-                Mode::One => "R1",
-            };
-            (
-                if shuffled { "S*" } else { "SH" },
-                repeat,
-                start + 4,
-                (start + 6, end),
-            )
+            ("⇄ ", "⇄ ", "⇄1", "⤨ ")
+        };
+        let repeat = match mode {
+            Mode::Off => off,
+            Mode::All => all,
+            Mode::One => one,
         };
         let active = self.p.playing.bold();
         self.button(
-            start + 1,
-            y,
-            shuffle,
-            Shuffle,
-            if shuffled { active } else { self.p.soft },
-        );
-        self.button(
-            repeat_x,
+            end - 5,
             y,
             repeat,
             Repeat,
@@ -209,7 +185,13 @@ impl Screen<'_> {
                 active
             },
         );
-        bounds
+        self.button(
+            end - 2,
+            y,
+            shuffle,
+            Shuffle,
+            if shuffled { active } else { self.p.soft },
+        );
     }
 
     fn progress(&mut self, x: u16, y: u16, width: u16) -> u32 {
@@ -235,14 +217,22 @@ impl Screen<'_> {
         let p = self.p;
         let duration = self.app.player.duration();
         if inset == 0 {
-            let right = end - 17;
-            self.put(
-                right,
-                content.bottom() - 1,
-                13,
-                format!("{} / {}", clock(seconds), clock(duration)),
-                p.playing,
-            );
+            let right = end - INLINE_TIME_WIDTH;
+            // Keep a gap before volume, even for recordings over 99 minutes.
+            let elapsed = clock(seconds);
+            let total = if duration == 0 {
+                "--:--".into()
+            } else {
+                clock(duration)
+            };
+            let label = if elapsed.len() + total.len() + 3 <= 16 {
+                format!("{elapsed} / {total}")
+            } else if elapsed.len() + total.len() < 16 {
+                format!("{elapsed}/{total}")
+            } else {
+                elapsed
+            };
+            self.put(right, content.bottom() - 1, 16, label, p.playing);
             return right;
         }
         let y = content.top();
@@ -263,7 +253,7 @@ impl Screen<'_> {
         end
     }
 
-    fn volume(&mut self, end: u16, y: u16) -> u16 {
+    fn volume_and_modes(&mut self, start: u16, mut end: u16, y: u16) -> u16 {
         if self.app.minimal() {
             let x = self.area.width - 11;
             let volume = self.app.player.volume();
@@ -283,11 +273,25 @@ impl Screen<'_> {
         let volume = a.player.volume();
         let expanded = a.expanded_playbar();
         let width = if expanded { 15 } else { 10 };
+        // Short windows also put the clock on this row. Leave at least
+        // twenty cells for the track and its playlist action.
+        let clock_width = if expanded { 0 } else { INLINE_TIME_WIDTH };
+        let show_modes = end.saturating_sub(start + width + clock_width) >= 20 + MODE_WIDTH;
+        if show_modes {
+            self.playback_modes(end, y);
+            end -= MODE_WIDTH;
+        }
         let x = end - width;
         self.hit(x, y, width, Target::Volume);
         if !expanded {
             let label = if a.player.muted { "MUTED" } else { "VOL" };
-            self.put(x, y, width, format!("{label} {volume}%"), p.soft);
+            let text = format!("{label} {volume}%");
+            let left = if show_modes {
+                end - text.len() as u16
+            } else {
+                x
+            };
+            self.put(left, y, width, text, p.soft);
             return x;
         }
         if a.player.muted {
@@ -332,11 +336,12 @@ impl Screen<'_> {
             };
             match player.status {
                 Status::Demo => (title, item.subtitle()),
-                Status::Playing | Status::Paused if a.width < 40 => (title, "".into()),
-                _ if !expanded => (format!("{status:<7}  {title}").into(), "".into()),
+                // The transport already indicates play/pause. Keep the title in
+                // the same place across both states, even on a short screen.
                 Status::Playing | Status::Paused => {
                     (title, a.track_channel(id).unwrap_or_default().into())
                 }
+                _ if !expanded || a.width < 80 => (format!("{status}  {title}").into(), "".into()),
                 _ => (status, title),
             }
         };
@@ -374,13 +379,18 @@ impl Screen<'_> {
         let y = content.bottom() - 1;
         let room = end - start - if add { 7 } else { 2 };
         let artist = if a.width < 80 { "" } else { &artist };
-        let gap = if artist.is_empty() { 0 } else { 5 };
+        let title_len = title.width();
+        let artist_len = artist.width();
+        let gap = if artist.is_empty() {
+            0
+        } else if title_len + artist_len + 5 > usize::from(room) {
+            3
+        } else {
+            5
+        };
         // Share the line evenly, lending unused title space to the artist.
         let available = usize::from(room - gap);
-        let title_len = title.width();
-        let artist_w = artist
-            .width()
-            .min(available - title_len.min(available.div_ceil(2)));
+        let artist_w = artist_len.min(available - title_len.min(available.div_ceil(2)));
         let title_w = title_len.min(available - artist_w) as u16;
         let artist_w = artist_w as u16;
         let used = title_w + gap + artist_w;
@@ -389,7 +399,7 @@ impl Screen<'_> {
         self.clipped(x, y, title_w, &title, self.p.text.bold());
         if gap != 0 {
             self.put(
-                x + title_w + 2,
+                x + title_w + gap / 2,
                 y,
                 1,
                 self.glyph("/", "·"),

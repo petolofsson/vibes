@@ -2,9 +2,17 @@
 
 The [brief](BRIEF.md) defines the requirements. The [roadmap](ROADMAP.md) records approvals and test results. This plan covers the next work within Phase 6.1.
 
-## Current milestone · Playback reliability
+## Current milestone · UI and release readiness
 
-Stay in Phase 6.1. Defer crossfade, visual changes, new integrations and provider extraction while this baseline is open.
+The owner prioritized the interface and a near-term release on 2026-12-21. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
+
+1. **Finish the first-run experience.** Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
+2. **Check a complete listening session.** Follow [T01–T08](docs/acceptance.md) through search, album return, playback, queue edits, recovery and exit. Check help and controls against the active bindings. Record remaining accessibility and real desktop gaps.
+3. **Review what can ship.** Track provider authorization, recovery and diagnostic checks in [T09–T12](docs/acceptance.md) and native package and playback evidence in [T13](docs/platforms.md#compatibility-ledger). Keep the private preview separate from public release claims. Review outstanding blockers with the owner before Phase 7.
+
+## Playback follow-up
+
+The owner deferred further listening after the December 21 restart. Wait for a request before live testing or restarting. The earlier live and sustained runs predate [resolver reuse and optional saved audio](docs/performance.md#resolver-reuse-and-saved-audio).
 
 1. **Measure slow switches.** The [live sample](docs/performance.md#live-playback-timings) includes two switches that took over a second. Time link lookup and decoder shutdown separately while they overlap. Keep the total from selection to Playing and report first audible sound separately when measured. Use the [automated suite](docs/performance.md#automated-playback-checks) to check for regressions.
 2. **Review long recordings.** The [30-minute fixture](docs/performance.md#session-memory-and-recovery) exceeded the 40 MiB core target with and without intro preparation. Assess the cost to offline playback and rewind before changing retention.
@@ -12,6 +20,10 @@ Stay in Phase 6.1. Defer crossfade, visual changes, new integrations and provide
 
 ## Completed
 
+- [Private playback](docs/phase-6.md#playback-reliability) reuses the resolver, tries alternate formats, limits automatic skips and offers optional saved audio. Live verification remains open.
+- Browse and the header share one [Search popup](docs/navigation.md). [Repeat and Shuffle](docs/decisions/0004-layout.md#phase-61--repeat-and-shuffle--2026-12-21) follow volume and show state and shortcuts on hover.
+- [Playback defaults](docs/decisions/0003-providers.md) now offer in-app YouTube audio and a Connect device in the separate Spotify test. Browser audio requires `--browser-player`. Live Connect playback remains unverified.
+- The [source chooser](src/ui/welcome.rs) shows launch shortcuts and remembers the last player. [Terminal checks](tools/check_welcome.py) cover first launch, cancellation, missing inputs and switching.
 - The [Linux release checks](docs/phase-6.md#playback-reliability) covered early and prepared skips, seeking, interrupted transfers, rate limits and decoder cleanup. The optimized player reached Playing on all 11 initial live actions, including recovery from a denied link.
 - The [eight-hour generated run](docs/performance.md#eight-hour-playback-check) passed on the earlier build. The optimized release completed 46 starts across a queue wrap in a separate 905-second test.
 - The player uses a responsive terminal layout, grouped search, inline filters, immediate queue edits with Undo and a single playlist picker for the playing song or the selection. See the [design principles](docs/design-principles.md).
@@ -20,7 +32,7 @@ Stay in Phase 6.1. Defer crossfade, visual changes, new integrations and provide
 
 ## Product backlog in priority order
 
-This is a working order for implementation and review. Items within each group are ordered by user impact. Existing provider and release decisions still apply.
+The current milestone takes priority over new features in this backlog.
 
 1. **Everyday controls · implemented** · [Filters, mouse selection, playbar controls and queue drag and drop](docs/keybindings.md#mouse) passed offline checks. Verify streaming repeat with a live account when authorized.
 2. **Session recovery · implemented by source** · [Library mode](docs/local-library.md) and optional [YouTube queue saving](docs/authentication.md#streaming-library) restore playback paused. Remembered YouTube sessions attempt renewal during use. Live renewal, extended live playback and historical exit causes need verification.
@@ -38,6 +50,8 @@ This is a working order for implementation and review. Items within each group a
 
 ## Phase 6.1 provider work · Agree on shared search
 
+Deferred until after the UI and release review.
+
 1. Define one search request and result format in an issue using the [provider proposal](docs/provider-development.md#shared-contract-proposal). Cover songs, albums, artists, playlists, loaded counts and provider-specific IDs. Agree on the scope with the owner before extraction.
 2. Write synthetic examples for both providers. Check empty and partial results, unsupported entries, cancellation, late replies and expired authorization. Searching must preserve the playing song and queue. Returning from an album must restore the category and selection.
 3. Use those examples to review each adapter separately. Keep account access and playback with the selected provider. Run the workspace tests and dependency checks before asking the owner to merge.
@@ -46,6 +60,6 @@ This is a working order for implementation and review. Items within each group a
 
 - On the next Spotify build, record outcomes separately for album search, audible playback, pause and resume, queue advance and clean exit. Use the [tester guide](INSTALL_SPOTIFY_STREAM.md). Keep credentials and listening history private.
 - Verify repeat, paused queue restore, refresh and volume changes, including hiss, silence at zero and independent mute. See the [remaining memory and live checks](handoff.md#open-checks).
-- Check grouped search depth and return from albums. In the owner’s terminal, inspect Comments and playbar corners at 66×41 and 52×41, then the 23 to 24 row transition at 64 columns. Preserve the [narrow layout](vibes-resizing.md#current-player) and [approved controls](docs/previews/keybindings/review.html).
+- The [rendered fixtures](tests/input.rs) cover deep album return and compact playback. In the owner’s terminal, inspect Comments and playbar corners at 66×41 and 52×41, then the 23 to 24 row transition at 64 columns. Preserve the [narrow layout](vibes-resizing.md#current-player) and [approved controls](docs/previews/keybindings/review.html).
 - Check grant rotation, packaging, macOS and the remaining [native platforms](docs/platforms.md). Keep the owner as sole writer pending [review protection](docs/github.md).
 - Keep Spotify distribution and production provider selection deferred until the [provider review](docs/feasibility.md#spotify-feasibility) and the agreed post-1.0 milestone. Phase 7 needs owner approval.

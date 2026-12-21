@@ -2,7 +2,8 @@
 mod resolver;
 mod streams;
 mod transfer;
-use super::{api, external::TrackId};
+mod worker;
+use super::{api, cache::audio, external::TrackId};
 use crate::audio::{Backend, Media, PipeSeek, startup};
 use crate::diagnostics::log;
 use std::{io, os::unix::fs::MetadataExt, path::Path, process::Stdio, time::Duration};
@@ -61,7 +62,7 @@ pub(super) fn trusted_path(path: &Path, directory: bool) -> bool {
 pub(crate) use resolver::available as resolver_available;
 pub(super) use resolver::preflight;
 
-fn command(path: &Path) -> Command {
+fn isolated(path: &Path) -> Command {
     let mut c = Command::new(path);
     c.env_clear()
         .env("LC_ALL", "C")
@@ -74,27 +75,36 @@ fn command(path: &Path) -> Command {
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .args([
-            "--ignore-config",
-            "--no-plugin-dirs",
-            "--no-js-runtimes",
-            "--no-remote-components",
-            "--no-cache-dir",
-            "--no-cookies",
-            "--no-cookies-from-browser",
-            "--no-playlist",
-            "--no-warnings",
-            "--no-progress",
-            "--no-geo-bypass",
-            "--no-update",
-            "--retries",
-            "0",
-            "--extractor-retries",
-            "0",
-            "--socket-timeout",
-            "6",
-        ]);
+        .stderr(Stdio::null());
+    c
+}
+
+const OPTIONS: &[&str] = &[
+    "--ignore-config",
+    "--no-plugin-dirs",
+    "--no-js-runtimes",
+    "--no-remote-components",
+    "--no-cache-dir",
+    "--no-cookies",
+    "--no-cookies-from-browser",
+    "--no-playlist",
+    "--no-warnings",
+    "--no-progress",
+    "--no-geo-bypass",
+    "--no-update",
+    "--retries",
+    "0",
+    "--extractor-retries",
+    "0",
+    "--socket-timeout",
+    "6",
+    "--extractor-args",
+    "youtube:player_client=default,android",
+];
+
+fn command(path: &Path) -> Command {
+    let mut c = isolated(path);
+    c.args(OPTIONS);
     c
 }
 
@@ -169,20 +179,23 @@ enum Preferred {
 }
 
 impl Preferred {
-    fn selector(self, saver: bool) -> &'static str {
-        match (self, saver) {
-            (Self::Webm, false) => {
-                "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]"
-            }
-            (Self::Webm, true) => {
-                "worstaudio[protocol=https][ext=webm]/worstaudio[protocol=https][ext=m4a]"
-            }
-            (Self::M4a, false) => {
-                "bestaudio[protocol=https][ext=m4a]/bestaudio[protocol=https][ext=webm]"
-            }
-            (Self::M4a, true) => {
-                "worstaudio[protocol=https][ext=m4a]/worstaudio[protocol=https][ext=webm]"
-            }
+    fn selector(self, saver: bool, filters: &str) -> String {
+        let quality = if saver { "worstaudio" } else { "bestaudio" };
+        let (first, second) = match self {
+            Self::Webm => ("webm", "m4a"),
+            Self::M4a => ("m4a", "webm"),
+        };
+        let combined = if saver { "worst" } else { "best" };
+        let choices = |suffix: &str| {
+            format!(
+                "{quality}[protocol=https][ext={first}]{suffix}/{quality}[protocol=https][ext={second}]{suffix}/{combined}[protocol=https][ext=mp4][acodec!=none][vcodec!=none]{suffix}/{combined}[protocol=https][ext=webm][acodec!=none][vcodec!=none]{suffix}"
+            )
+        };
+        if filters.is_empty() {
+            choices("")
+        } else {
+            // A fresh URL for the same format may work when no other format is available.
+            format!("{}/{}", choices(filters), choices(""))
         }
     }
 
@@ -191,7 +204,7 @@ impl Preferred {
         // the normal WebM preference if the link has no format hint.
         if failed
             .query_pairs()
-            .any(|(k, v)| k == "mime" && v == "audio/mp4")
+            .any(|(k, v)| k == "mime" && matches!(v.as_ref(), "audio/mp4" | "video/mp4"))
         {
             Self::Webm
         } else {
@@ -223,24 +236,21 @@ async fn resolve_fresh(
             resolver::WRONG_VERSION => ("resolver_version", message),
             _ => ("resolver_unavailable", message),
         })?;
-    let mut cmd = command(&installation.0);
-    links.lock().await.verified = Some(installation);
-    cmd.args([
-        "--format",
-        preferred.selector(links.lock().await.saver),
-        "--get-url",
-        "--batch-file",
-        "-",
-    ]);
-    let reply = output(cmd, &format!("{}\n", id.link()), cancel)
+
+    let selector = {
+        let mut links = links.lock().await;
+        links.verified = Some(installation.clone());
+        links.selector(id, preferred)
+    };
+    let reply = worker::lookup(links, installation, id, &selector, cancel).await?;
+    let now = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default();
+    let url = resolver::ready_url(&reply, now, cancel).await?;
+    links
+        .lock()
         .await
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::TimedOut => ("resolver_timeout", "Audio resolver timed out"),
-            io::ErrorKind::Interrupted => CANCELLED_LOOKUP,
-            _ => ("resolver_lookup", "No anonymous audio available"),
-        })?;
-    let url = media_url(&reply).map_err(|_| ("invalid_link", "Unsupported stream address"))?;
-    links.lock().await.remember(id.clone(), &url, reply);
+        .remember(id.clone(), &url, Zeroizing::new(url.to_string()));
     Ok(url)
 }
 
@@ -268,8 +278,12 @@ async fn lookup_url(
         let ready = tokio::select! {
             biased;
             _ = &mut *cancel => return Err(CANCELLED_LOOKUP),
-            // A background failure must not consume the foreground attempt.
-            result = work => result.unwrap_or(None),
+            // A promoted lookup shares its rate limit with the foreground.
+            // Other speculative failures still allow a foreground attempt.
+            result = work => match result {
+                Err(error @ ("rate_limited", _)) => return Err(error),
+                result => result.unwrap_or(None),
+            },
         };
         if let Some(url) = ready {
             return Ok(url);
@@ -290,16 +304,31 @@ enum Playback {
 struct Recovery {
     retries: transfer::Retries,
     replacement: Option<Preferred>,
+    denied_format: Option<u16>,
 }
 
 impl Recovery {
     fn refresh(&mut self, error: StreamError) -> Result<(), PlayError> {
         if self.replacement.is_some() {
+            // Distinguish repeated from independent refusals without logging identifiers.
+            if let (Some(first), StreamError::Denied(_, Some(second))) = (self.denied_format, error)
+            {
+                let code = if first == second {
+                    "denied_same_format"
+                } else {
+                    "denied_both_formats"
+                };
+                return Err((code, error.details().1));
+            }
             return Err(error.details());
         }
         self.replacement = Some(match error {
             StreamError::Retry(..) => Preferred::Webm,
             StreamError::Refresh(_, _, preferred) => preferred,
+            StreamError::Denied(preferred, tag) => {
+                self.denied_format = tag;
+                preferred
+            }
             StreamError::Stop(..) => return Err(error.details()),
         });
         Ok(())
@@ -470,7 +499,14 @@ async fn play_stream(
     commands: &mut watch::Receiver<Intent>,
     events: &watch::Sender<Update>,
     complete: &watch::Sender<bool>,
+    cache: Option<audio::Entry>,
 ) -> Result<(), StreamError> {
+    let cache = cache.filter(|_| {
+        !stream
+            .url()
+            .query_pairs()
+            .any(|(key, value)| key == "mime" && value.starts_with("video/"))
+    });
     let (track, writer) = stream.buffer()?;
     let transfer = stream.fill(writer, retries, |percent| {
         // Once decoding starts, progress must never overwrite playback state.
@@ -490,6 +526,9 @@ async fn play_stream(
         sent = transfer => {
             if sent.is_ok() {
                 complete.send_replace(true);
+                if let Some(entry) = cache {
+                    entry.store(track.format, track.duration, track.bytes.clone());
+                }
             }
             // Closing the producer lets mpv drain even a truncated prefix.
             // Report the transfer failure before publishing a natural end.
@@ -561,7 +600,7 @@ async fn play_attempt(
     events: &watch::Sender<Update>,
 ) -> Result<(), StreamError> {
     let open = async {
-        match prepared.intro(&url).await {
+        match prepared.intro(&url).await? {
             Some(stream) => {
                 log::timing("intro_ready");
                 Ok(stream)
@@ -573,6 +612,7 @@ async fn play_attempt(
         }
     };
     let (backend, stream) = ready_stream(slot, open).await?;
+    prepared.opened = true;
     log::timing("decoder_ready");
     play_stream(
         backend,
@@ -581,6 +621,7 @@ async fn play_attempt(
         commands,
         events,
         &prepared.complete,
+        prepared.cache.clone(),
     )
     .await
 }
@@ -590,32 +631,77 @@ async fn play(
     mut commands: watch::Receiver<Intent>,
     events: &watch::Sender<Update>,
     mut cancel: oneshot::Receiver<()>,
-    mut prepared: Preparation,
+    prepared: &mut Preparation,
     slot: &mut Option<Backend>,
     closing: Option<Closing>,
 ) -> Result<(), PlayError> {
     let mut recovery = Recovery::default();
     // Stop the old file while resolving the new link, even when lookup
     // fails or this selection is cancelled. Only pass on a responsive mpv.
-    let mut closing = closing;
-    loop {
-        let link = if let Some(preferred) = recovery.replacement {
-            resolve_fresh(&id, &mut cancel, &prepared.links, preferred).await
-        } else {
-            let lookup = lookup_url(&id, &mut cancel, &prepared.links, prepared.lookup.take());
-            if let Some(worker) = closing.take() {
-                let (stopped, link) = tokio::join!(stop_previous(worker), lookup);
-                *slot = stopped?;
-                link
-            } else {
-                lookup.await
+    enum Input {
+        Saved(audio::Recording),
+        Online(Url),
+    }
+    let initial = async {
+        if let Some(entry) = &prepared.cache
+            && let Some(recording) = tokio::select! {
+                biased;
+                _ = &mut cancel => return Err(CANCELLED_LOOKUP),
+                data = entry.read() => data,
             }
-        };
+        {
+            return Ok(Input::Saved(recording));
+        }
+        lookup_url(&id, &mut cancel, &prepared.links, prepared.lookup.take())
+            .await
+            .map(Input::Online)
+    };
+    let input = if let Some(worker) = closing {
+        let (stopped, input) = tokio::join!(stop_previous(worker), initial);
+        *slot = stopped?;
+        input
+    } else {
+        initial.await
+    };
+    let mut link = match input {
+        Ok(Input::Online(url)) => Ok(url),
+        Err(error) => Err(error),
+        Ok(Input::Saved(recording)) => {
+            log::timing("cache_ready");
+            let track = Buffered {
+                format: recording.format,
+                duration: recording.duration,
+                bytes: watch::channel(recording.bytes).1,
+            };
+            prepared.complete.send_replace(true);
+            let playback = async {
+                let backend = ready_decoder(slot).await?;
+                log::timing("decoder_ready");
+                play_buffered(backend, &track, &mut commands, events).await
+            };
+            let result = tokio::select! {
+                biased;
+                _ = &mut cancel => return Ok(()),
+                result = playback => result,
+            };
+            if let Err(error) = result {
+                if let Some(entry) = &prepared.cache {
+                    entry.forget();
+                }
+                return Err(error.details());
+            }
+            if let Ok(Playback::Ended(update)) = result {
+                events.send_replace(update);
+            }
+            return Ok(());
+        }
+    };
+    loop {
         let error = match link {
             Ok(url) => tokio::select! {
                 biased;
                 _ = &mut cancel => return Ok(()),
-                result = play_attempt(url, &mut prepared, slot, &mut recovery.retries, &mut commands, events) => match result {
+                result = play_attempt(url, prepared, slot, &mut recovery.retries, &mut commands, events) => match result {
                     Ok(()) => return Ok(()),
                     Err(error) => error,
                 }
@@ -627,7 +713,7 @@ async fn play(
             Err(failure) => return Err(failure),
         };
         close_decoder(slot).await.map_err(|e| e.details())?;
-        prepared.links.lock().await.invalidate(&id);
+        prepared.links.lock().await.reject(&id, error);
         recovery.refresh(error)?;
         crate::diagnostics::log::warn("stream_refresh", error.details().0);
         events.send_modify(|o| o.status = Status::Recovering);
@@ -635,6 +721,13 @@ async fn play(
             _ = &mut cancel => return Ok(()),
             _ = tokio::time::sleep(super::backoff(500)) => (),
         }
+        link = resolve_fresh(
+            &id,
+            &mut cancel,
+            &prepared.links,
+            recovery.replacement.expect("refresh selected a format"),
+        )
+        .await;
     }
 }
 
@@ -682,6 +775,7 @@ async fn close_task(task: Worker) -> io::Result<()> {
 }
 
 pub(super) struct Active {
+    unavailable: oneshot::Receiver<()>,
     commands: watch::Sender<Intent>,
     events: watch::Receiver<Update>,
     held: Option<Update>,
@@ -726,8 +820,10 @@ impl Active {
             })
             .unzip();
 
+        let (mark, unavailable) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let result = play(id, rx, &tx, cancel, lookup, &mut decoder, closing).await;
+            let mut lookup = lookup;
+            let result = play(id, rx, &tx, cancel, &mut lookup, &mut decoder, closing).await;
             if result.is_ok()
                 && matches!(
                     tx.borrow().status,
@@ -739,11 +835,28 @@ impl Active {
             let closed = close_decoder(&mut decoder).await.map_err(|e| e.details());
             if let Err((code, message)) = result.and(closed) {
                 crate::diagnostics::log::error("stream", code);
+                // No transport, decoder or partial-transfer failure can opt
+                // into queue skipping, even if a later refresh is denied.
+                if !lookup.opened
+                    && intent.seconds == 0
+                    && matches!(
+                        code,
+                        "song_unavailable"
+                            | "link_denied"
+                            | "denied_same_format"
+                            | "denied_both_formats"
+                            | "link_gone"
+                            | "availability_delay"
+                    )
+                {
+                    let _ = mark.send(());
+                }
                 tx.send_modify(|o| o.status = Status::Failed(message));
             }
             None
         });
         Self {
+            unavailable,
             commands,
             events,
             held: None,
@@ -786,6 +899,7 @@ impl Active {
         });
         (
             Self {
+                unavailable: oneshot::channel().1,
                 commands,
                 events,
                 held: None,
@@ -796,6 +910,10 @@ impl Active {
             rx,
             control,
         )
+    }
+
+    pub(super) fn unavailable(&mut self) -> bool {
+        self.unavailable.try_recv().is_ok()
     }
 
     pub fn send(&self, intent: Intent) {

@@ -22,6 +22,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 The following records include proposals, earlier controls and dated findings. Use the current usage guides above for today's commands.
 
+- [Repeat and Shuffle placement](previews/playback-modes/index.html) · [Approved playbar layout](decisions/0004-layout.md#phase-61--repeat-and-shuffle--2026-12-21)
 - [Help prototypes](previews/keybindings/index.html#A) · [Controls review](previews/keybindings/review.html) · [Grouped search](previews/search/index.html#A)
 - [Popup research and proposal](previews/dialogs/research.html) · [Earlier popup gallery](previews/dialogs/index.html) · [Inline filter study](previews/dialogs/simplify.html)
 - [Resize lab · selected Minimal layout](previews/resizing/index.html#B) · [Stacked layouts](previews/stacked/index.html) · [Info and playbar frames](previews/minimal/index.html) · [Edge tab variants](previews/minimal/index.html#variants)

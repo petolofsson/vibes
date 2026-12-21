@@ -95,7 +95,8 @@ async fn transition(intro: &[u8], next: &[u8], opening: Opening, reuse: bool) ->
                 &mut retries,
                 &mut commands,
                 &events,
-                &full
+                &full,
+                None
             )
         );
         result.unwrap();
@@ -125,7 +126,7 @@ async fn transition(intro: &[u8], next: &[u8], opening: Opening, reuse: bool) ->
             (slot.as_mut().unwrap(), open.await.unwrap())
         };
         let elapsed = tokio::select! {
-            result = play_stream(backend, stream, &mut retries, &mut commands, &events, &full) => panic!("early exit {result:?}"),
+            result = play_stream(backend, stream, &mut retries, &mut commands, &events, &full, None) => panic!("early exit {result:?}"),
             result = rx.wait_for(|u| u.generation == next.generation && u.status == Status::Playing) => {
                 result.unwrap();
                 start.elapsed()
@@ -233,8 +234,15 @@ async fn measure_long_queue() {
             let mut ticks =
                 tokio::time::interval(Duration::from_millis(if realtime { 500 } else { 20 }));
             let result = {
-                let play =
-                    play_stream(backend, stream, &mut retries, &mut commands, &events, &full);
+                let play = play_stream(
+                    backend,
+                    stream,
+                    &mut retries,
+                    &mut commands,
+                    &events,
+                    &full,
+                    None,
+                );
                 tokio::pin!(play);
                 loop {
                     tokio::select! {
@@ -325,7 +333,7 @@ async fn measure_long_buffer() {
             }
         };
         tokio::select! {
-            result = play_stream(backend, stream, &mut retries, &mut commands, &events, &full) => panic!("early exit {result:?}"),
+            result = play_stream(backend, stream, &mut retries, &mut commands, &events, &full, None) => panic!("early exit {result:?}"),
             (peak, started) = sample => println!("bytes={} baseline_kib={baseline} peak_core_delta_kib={} peak_mpv_kib={} peak_combined_delta_kib={} playing_ms={} elapsed_ms={}", bytes.len(), peak.0, peak.1, peak.2, started.as_millis(), start.elapsed().as_millis()),
         }
         slot.unwrap().close().await.unwrap();

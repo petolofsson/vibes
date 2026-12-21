@@ -11,7 +11,10 @@ fn resolve_again_for_denied_or_moved_links_and_retry_only_transient_failures() {
         assert_eq!(check_status(code, &url), Ok(()));
     }
     for code in [301, 302, 303, 307, 308, 403, 410] {
-        assert!(matches!(check_status(code, &url), Err(Refresh(..))));
+        assert!(matches!(
+            check_status(code, &url),
+            Err(Refresh(..) | Denied(..))
+        ));
     }
     for code in [408, 500, 502, 503, 504] {
         assert!(matches!(check_status(code, &url), Err(Retry(..))));
@@ -41,8 +44,16 @@ fn rejected_or_redirected_audio_prefers_another_encoding_on_the_single_refresh()
     for (saver, quality) in [(true, "worstaudio"), (false, "bestaudio")] {
         let webm = format!("{quality}[protocol=https][ext=webm]");
         let m4a = format!("{quality}[protocol=https][ext=m4a]");
-        assert_eq!(Preferred::Webm.selector(saver), format!("{webm}/{m4a}"));
-        assert_eq!(Preferred::M4a.selector(saver), format!("{m4a}/{webm}"));
+        assert!(
+            Preferred::Webm
+                .selector(saver, "")
+                .starts_with(&format!("{webm}/{m4a}/"))
+        );
+        assert!(
+            Preferred::M4a
+                .selector(saver, "")
+                .starts_with(&format!("{m4a}/{webm}/"))
+        );
     }
     let url = Url::parse("https://example.invalid/audio?expire=1").unwrap();
     for status in [403, 410, 503] {
@@ -124,6 +135,68 @@ fn signed_family_can_only_narrow_pinned_peers() {
         match_family(&url, &mut peers);
         assert_eq!(peers, expected);
     }
+}
+
+#[test]
+fn double_denial_reports_only_whether_the_format_changed() {
+    use super::super::Recovery;
+    for (second, code) in [
+        (Some(251), "denied_same_format"),
+        (Some(140), "denied_both_formats"),
+        (None, "link_denied"),
+    ] {
+        let mut recovery = Recovery::default();
+        recovery.refresh(Denied(Preferred::M4a, Some(251))).unwrap();
+        assert_eq!(
+            recovery.refresh(Denied(Preferred::Webm, second)),
+            Err((code, "Audio link denied (403)"))
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_recent_unambiguous_denials_affect_the_same_song() {
+    use super::super::{TrackId, streams::Links};
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    let other = TrackId::parse("bZ03x-_9876".into()).unwrap();
+    let mut links = Links::default();
+    let failure = |code, query: &str| {
+        let url = Url::parse(&format!("https://example.invalid/audio?{query}")).unwrap();
+        check_status(code, &url).unwrap_err()
+    };
+    for query in [
+        "itag=",
+        "itag=0",
+        "itag=65536",
+        "itag=251&%69tag=140",
+        "itag=251%27%5D",
+    ] {
+        assert_eq!(failure(403, query), Denied(Preferred::M4a, None));
+    }
+    links.reject(&id, failure(403, "expire=1&itag=251"));
+    links.reject(&id, failure(429, "itag=251"));
+    assert_eq!(
+        links.selector(&id, Preferred::Webm),
+        Preferred::Webm.selector(false, "")
+    );
+    for tag in [249, 251, 140, 140] {
+        links.reject(&id, failure(403, &format!("itag={tag}")));
+    }
+    for saver in [false, true] {
+        links.saver = saver;
+        let base = Preferred::Webm.selector(saver, "");
+        assert_eq!(links.selector(&other, Preferred::Webm), base);
+        let selector = links.selector(&id, Preferred::Webm);
+        assert!(selector.ends_with(&base));
+        assert!(!selector.contains("249"));
+        assert_eq!(selector.matches("^251(-|$)").count(), 4);
+        assert_eq!(selector.matches("^140(-|$)").count(), 4);
+    }
+    tokio::time::advance(Duration::from_secs(300)).await;
+    assert_eq!(
+        links.selector(&id, Preferred::Webm),
+        Preferred::Webm.selector(true, "")
+    );
 }
 
 // Only test builds can connect to a loopback fixture instead of signed HTTPS.
@@ -217,7 +290,7 @@ async fn preload_is_one_range_and_playback_continues_from_its_end() {
         streams
             .advance_with(move |requested, promote| async move {
                 assert_eq!(requested, url);
-                source.preload(promote).await.ok()
+                source.preload(promote).await
             })
             .await;
         streams.advance().await;
@@ -485,11 +558,7 @@ async fn refuses_duplicate_or_changed_audio_and_bounds_retries() {
         ),
         (
             "403 Forbidden\r\nContent-Length: 0\r\n\r\n",
-            Refresh(
-                "link_denied",
-                "Audio link denied (403). Try another track",
-                Preferred::M4a,
-            ),
+            Denied(Preferred::M4a, None),
         ),
         (
             "429 Too Many Requests\r\nContent-Length: 0\r\n\r\n",
@@ -623,6 +692,7 @@ async fn fresh_mp4_resumes_a_redirected_webm_without_skipping_the_queue_entry() 
             &mut commands,
             &events,
             &full,
+            None,
         )
         .await
         .unwrap_err();
@@ -649,7 +719,8 @@ async fn fresh_mp4_resumes_a_redirected_webm_without_skipping_the_queue_entry() 
                 &mut recovery.retries,
                 &mut commands,
                 &events,
-                &full
+                &full,
+                None
             )
         );
         result.unwrap();
@@ -710,7 +781,6 @@ async fn partial_preload(source: Source) -> Stream {
                     promote.await.unwrap();
                 })
                 .await
-                .ok()
         })
         .await;
     tokio::select! {
@@ -913,6 +983,7 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
             &mut commands,
             &events,
             &complete,
+            None,
         )
         .await;
         assert_eq!(*complete.borrow(), resume);
@@ -946,6 +1017,81 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
 
 #[cfg(target_os = "linux")]
 mod measurements;
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn two_denials_stop_until_retry_and_preserve_the_queue_and_position() {
+    use super::super::{Active, Handoff, Player, Status, Streams, TrackId, tests::tone};
+    let (listener, source) = fixture().await;
+    let mut streams = Streams::default();
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    let mut player = Player::local(&[1, 2], true);
+    let mut intent = player.intent();
+    intent.seconds = 2;
+    let mut first = source.url.clone();
+    first.set_query(Some("itag=251&mime=audio%2Fwebm"));
+    let mut second = source.url.clone();
+    second.set_query(Some("itag=140&mime=audio%2Fmp4&expire=9999999999"));
+    streams.use_fixture(&second);
+    let mut prepared = streams.take(&id);
+    let links = prepared.links.clone();
+    prepared.lookup = Some(Box::pin(async move { Ok(Some(first)) }));
+    let mut active = Active::start_prepared(id.clone(), intent, Handoff::default(), prepared);
+    timeout(Duration::from_secs(8), async {
+        for tag in [251, 140] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert!(
+                read_request(&mut socket)
+                    .await
+                    .contains(&format!("itag={tag}"))
+            );
+            socket
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        }
+        loop {
+            let update = active.update().await;
+            player.apply(update);
+            if let Status::Failed(message) = update.status {
+                assert_eq!(message, "Audio link denied (403)");
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    active.close().await.unwrap();
+    assert_eq!((player.current(), player.queue().len()), (0, 2));
+    assert!(links.lock().await.get(&id).is_none());
+    let selector = links.lock().await.selector(&id, Preferred::Webm);
+    assert!(selector.contains("^251(-|$)") && selector.contains("^140(-|$)"));
+
+    player.toggle();
+    let intent = player.intent();
+    assert_eq!(intent.seconds, 2);
+    let mut third = source.url;
+    third.set_query(Some("itag=250"));
+    streams.use_fixture(&third);
+    let prepared = streams.take(&id);
+    let audio = tone("webm", "libopus", "8");
+    let mut retry = Active::start_prepared(id, intent, Handoff::default(), prepared);
+    timeout(Duration::from_secs(8), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        assert!(read_request(&mut socket).await.contains("itag=250"));
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\n\r\n",
+            audio.len()
+        );
+        socket.write_all(header.as_bytes()).await.unwrap();
+        socket.write_all(&audio).await.unwrap();
+        playing(&mut retry, intent.generation).await;
+    })
+    .await
+    .unwrap();
+    retry.close().await.unwrap();
+}
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
@@ -1163,4 +1309,163 @@ async fn playing(active: &mut super::super::Active, generation: u64) {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn combined_audio_requires_matching_media_headers() {
+    for (typ, demux) in [("video/webm", "matroska"), ("video/mp4", "mov")] {
+        let link =
+            |query: &str| Url::parse(&format!("https://example.invalid/audio?{query}")).unwrap();
+        let url = link(&format!("mime={typ}"));
+        assert_eq!(media_format(&url, typ), Some(demux));
+        assert_eq!(media_format(&url, "audio/webm"), None);
+        assert_eq!(media_format(&link(""), typ), None);
+        assert_eq!(
+            media_format(&link(&format!("mime={typ}&%6dime={typ}")), typ),
+            None
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn combined_mp4_plays_audio_without_saving_video() {
+    use super::super::{Active, Handoff, Player, Streams, TrackId};
+    use crate::youtube::cache;
+    let media = std::process::Command::new("/usr/bin/ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:r=5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "3",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "frag_keyframe+empty_moov",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ])
+        .output()
+        .unwrap();
+    assert!(media.status.success());
+    let home = tempfile::tempdir().unwrap();
+    let path = home
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("youtube/playlists-v1.json");
+    let cache = cache::Cache::open(&path, cache::owner("client", "channel")).unwrap();
+    let (listener, mut source) = fixture().await;
+    source.url.set_query(Some("mime=video%2Fmp4"));
+    let mut streams = Streams::default();
+    streams.cache = cache.audio().await;
+    streams.use_fixture(&source.url);
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    let entry = streams.cache.as_ref().unwrap().entry(&id, false);
+    let intent = Player::local(&[1], true).intent();
+    let mut active = Active::start(&mut streams, id, intent, Handoff::default());
+    timeout(Duration::from_secs(8), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await;
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\n\r\n",
+            media.stdout.len()
+        );
+        socket.write_all(header.as_bytes()).await.unwrap();
+        socket.write_all(&media.stdout).await.unwrap();
+        playing(&mut active, intent.generation).await;
+    })
+    .await
+    .unwrap();
+    active.close().await.unwrap();
+    assert!(entry.position().is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires ffmpeg and silent mpv"]
+async fn saved_audio_plays_without_resolver_or_media_connection() {
+    use super::super::{Active, Handoff, Player, Streams, TrackId, tests::tone};
+    use crate::youtube::cache;
+    let home = tempfile::tempdir().unwrap();
+    let path = home
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("youtube/playlists-v1.json");
+    let cache = cache::Cache::open(&path, cache::owner("client", "channel")).unwrap();
+    let mut streams = Streams::default();
+    streams.cache = cache.audio().await;
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    let entry = streams.cache.as_ref().unwrap().entry(&id, false);
+    let intent = Player::local(&[1], true).intent();
+    let prepared = complete_track(&mut streams, &id, tone("webm", "libopus", "4"), "matroska");
+    let mut active = Active::start_prepared(id.clone(), intent, Handoff::default(), prepared);
+    playing(&mut active, intent.generation).await;
+    timeout(Duration::from_secs(3), async {
+        while entry.position().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    active.close().await.unwrap();
+    for _ in 0..5 {
+        let mut prepared = streams.take(&id);
+        prepared.lookup = Some(Box::pin(async { panic!("cache hit attempted a lookup") }));
+        let start = std::time::Instant::now();
+        let mut active = Active::start_prepared(id.clone(), intent, Handoff::default(), prepared);
+        playing(&mut active, intent.generation).await;
+        println!("saved_us={}", start.elapsed().as_micros());
+        active.close().await.unwrap();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP and silent mpv"]
+async fn only_an_unavailable_start_marks_the_track_skippable() {
+    use super::super::{Active, Handoff, Player, Status, Streams, TrackId};
+    for (status, attempts, skippable) in [(403, 2, true), (429, 1, false)] {
+        let (listener, source) = fixture().await;
+        let mut streams = Streams::default();
+        streams.use_fixture(&source.url);
+        let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+        let mut active = Active::start(
+            &mut streams,
+            id,
+            Player::local(&[1, 2], true).intent(),
+            Handoff::default(),
+        );
+        timeout(Duration::from_secs(6), async {
+            for _ in 0..attempts {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                socket
+                    .write_all(
+                        format!("HTTP/1.1 {status} Error\r\nContent-Length: 0\r\n\r\n").as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            while !matches!(active.update().await.status, Status::Failed(_)) {}
+        })
+        .await
+        .unwrap();
+        assert_eq!(active.unavailable(), skippable);
+        active.close().await.unwrap();
+    }
 }

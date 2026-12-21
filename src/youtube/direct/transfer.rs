@@ -43,6 +43,7 @@ const READ_LIMIT: Duration = Duration::from_secs(8);
 pub(super) enum Error {
     Retry(&'static str, &'static str),
     Refresh(&'static str, &'static str, Preferred),
+    Denied(Preferred, Option<u16>),
     Stop(&'static str, &'static str),
 }
 use Error::*;
@@ -74,6 +75,7 @@ impl Error {
     // to the listener. Neither field accepts data from the HTTP response.
     pub(super) fn details(self) -> super::PlayError {
         match self {
+            Denied(..) => ("link_denied", "Audio link denied (403)"),
             Retry(code, message) | Refresh(code, message, _) | Stop(code, message) => {
                 (code, message)
             }
@@ -121,13 +123,44 @@ fn redirect_target(original: &Url, headers: &reqwest::header::HeaderMap) -> Opti
             "itag" | "expire" => {
                 value?.parse::<u64>().ok()?;
             }
-            "mime" if !matches!(value.as_deref(), None | Some("audio/webm" | "audio/mp4")) => {
+            "mime"
+                if !matches!(
+                    value.as_deref(),
+                    None | Some("audio/webm" | "audio/mp4" | "video/webm" | "video/mp4")
+                ) =>
+            {
                 return None;
             }
             _ => {}
         }
     }
     Some(target)
+}
+
+// Only an unambiguous numeric format hint can influence a later lookup.
+fn audio_format(url: &Url) -> Option<u16> {
+    let mut tags = url.query_pairs().filter(|(key, _)| key == "itag");
+    let value = tags.next()?.1;
+    if tags.next().is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok().filter(|&tag| tag != 0)
+}
+
+// A combined stream must have an explicit, matching signed MIME hint.
+// The format selector requires an audio track and mpv never enables video.
+fn media_format(url: &Url, mime: &str) -> Option<&'static str> {
+    let mut hints = url.query_pairs().filter(|(k, _)| k == "mime");
+    match hints.next() {
+        Some((_, hint)) if hint != mime || hints.next().is_some() => return None,
+        None if mime.starts_with("video/") => return None,
+        _ => {}
+    }
+    match mime {
+        "audio/webm" | "video/webm" => Some("matroska"),
+        "audio/mp4" | "video/mp4" => Some("mov"),
+        _ => None,
+    }
 }
 
 fn check_status(code: u16, url: &Url) -> Result<(), Error> {
@@ -145,11 +178,7 @@ fn check_status(code: u16, url: &Url) -> Result<(), Error> {
             "Audio link expired. Retry track",
             Preferred::Webm,
         )),
-        403 => Err(Refresh(
-            "link_denied",
-            "Audio link denied (403). Try another track",
-            Preferred::alternate(url),
-        )),
+        403 => Err(Denied(Preferred::alternate(url), audio_format(url))),
         410 => Err(Refresh(
             "link_gone",
             "Audio link gone (410). Try another track",
@@ -363,16 +392,18 @@ impl Source {
         {
             return Err(Stop("unsupported_encoding", "Unsupported audio encoding"));
         }
-        let format = match headers
-            .get(CONTENT_TYPE)
+        let mut types = headers.get_all(CONTENT_TYPE).iter();
+        let mime = types
+            .next()
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(';').next())
             .map(str::trim)
-        {
-            Some("audio/webm") => "matroska",
-            Some("audio/mp4") => "mov",
-            _ => return Err(Stop("unsupported_type", "Unsupported audio type")),
-        };
+            .unwrap_or_default();
+        let unsupported = Stop("unsupported_type", "Unsupported audio type");
+        if types.next().is_some() {
+            return Err(unsupported);
+        }
+        let format = media_format(&self.url, mime).ok_or(unsupported)?;
         let total = if code == 206 {
             let mut ranges = headers.get_all(CONTENT_RANGE).iter();
             let range = ranges
@@ -469,7 +500,7 @@ impl Source {
 pub(super) async fn preload(
     url: Url,
     promote: tokio::sync::oneshot::Receiver<()>,
-) -> Option<Stream> {
+) -> Result<Stream, Error> {
     timeout(LIMIT, async {
         let mut stream = Source::connect(url).await?.preload(promote).await?;
         // Never keep a connection pool per song. A promoted partial response
@@ -483,7 +514,6 @@ pub(super) async fn preload(
     .await
     .unwrap_or(Err(Retry("preload_timeout", "Audio preload timed out")))
     .inspect_err(|error| crate::diagnostics::log::warn("stream_preload", error.details().0))
-    .ok()
 }
 
 pub(super) async fn open(url: Url, retries: &mut Retries) -> Result<Stream, Error> {

@@ -1,5 +1,6 @@
 //! User settings only. Never search the current project for configuration.
 pub mod library;
+pub mod music;
 pub mod pins;
 use super::{Config, InputOptions};
 use crate::actions::{Action, Keymap};

@@ -18,17 +18,20 @@ use vibes::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "vibes · terminal music player (offline demo by default)"
+    about = "vibes · terminal music player (choose a source or reopen the last one)"
 )]
 struct Cli {
-    /// Start the offline fixture player (default)
+    /// Start the silent offline demo
     #[arg(long)]
     demo: bool,
+    /// Explain how to launch the separate Spotify test build
+    #[arg(long, conflicts_with = "demo")]
+    spotify: bool,
     /// Use ASCII interface symbols
-    #[arg(long)]
+    #[arg(long, global = true)]
     plain: bool,
     /// Choose a collection theme (default rose)
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, global = true)]
     theme: Option<Theme>,
     /// Use the default left-hand bindings or opt into right-hand Vim controls
     #[arg(long, value_enum, global = true)]
@@ -81,14 +84,18 @@ enum Command {
     },
     /// Remove the remembered YouTube sign-in from this OS account
     Logout,
-    /// Sign in to YouTube for playlists and public comments (owner preview)
+    /// YouTube Music with in-app audio and public comments (private Linux preview)
+    #[command(long_flag = "youtube")]
     Login {
         /// Check registration offline and, with --authorized-audio, verify the yt-dlp version
         #[arg(long)]
         check: bool,
-        /// Private Linux audio preview. Requires explicit permission for this access method
+        /// Use in-app playback (default). With --check, also verify audio helpers
         #[arg(long)]
         authorized_audio: bool,
+        /// Open songs in YouTube Music in a browser instead of playing in vibes
+        #[arg(long, conflicts_with = "authorized_audio")]
+        browser_player: bool,
         /// Offer signed-in Browse using a private ytmusicapi session file. Requires provider permission
         #[arg(long, value_name = "FILE")]
         music_home: Option<PathBuf>,
@@ -101,14 +108,14 @@ enum Command {
         /// Use the OS keyring to remember Google sign-in for up to seven days
         #[arg(long)]
         remember: bool,
-        /// Skip the private on-disk playlist and Browse cache for this session
+        /// Skip all on-disk YouTube caches including saved audio for this session
         #[arg(long)]
         no_cache: bool,
         /// Private Google Desktop app JSON file (defaults to the vibes config directory)
         #[arg(long)]
         client_file: Option<PathBuf>,
     },
-    /// Manage local playlist and Browse metadata
+    /// Manage the local YouTube cache
     Cache {
         #[command(subcommand)]
         action: CacheCommand,
@@ -119,7 +126,7 @@ enum Command {
     },
     /// Report offline capabilities without launching tools
     Doctor,
-    /// Install terminal themes and report offline capabilities
+    /// Choose a music source, install terminal themes and report capabilities
     Setup {
         /// Check capabilities without installing themes
         #[arg(long)]
@@ -170,7 +177,7 @@ pub(crate) fn success(json: bool, data: Value, text: &str) -> ExitCode {
 
 #[derive(Subcommand)]
 enum CacheCommand {
-    /// Delete local playlist metadata without changing YouTube
+    /// Delete cached metadata and saved audio without changing YouTube
     Clear,
 }
 
@@ -193,6 +200,17 @@ pub(crate) fn run() -> ExitCode {
         }
     };
     let json = cli.json;
+    if cli.spotify {
+        if cli.cmd.is_some() {
+            return fail(json, 2, "invalid_input", "Use --spotify on its own");
+        }
+        return fail(
+            json,
+            4,
+            "spotify_unavailable",
+            "Spotify requires the separate test build. Run ./vibes --spotify there. See INSTALL_SPOTIFY_STREAM.md",
+        );
+    }
     if matches!(cli.cmd, Some(Command::Logout)) {
         return if cli.demo {
             fail(
@@ -220,7 +238,7 @@ pub(crate) fn run() -> ExitCode {
             success(
                 json,
                 json!({"cleared":true}),
-                "Local playlist and Browse cache cleared. YouTube is unchanged.",
+                "Local YouTube cache cleared, including saved audio. YouTube is unchanged.",
             )
         } else {
             fail(
@@ -284,12 +302,16 @@ pub(crate) fn run() -> ExitCode {
         Ok(c) => c,
         Err(msg) => return fail(json, 2, "invalid_config", &msg),
     };
+    let interactive_setup =
+        matches!(cli.cmd, Some(Command::Setup { check: false })) && tty && !json;
     // Honor the validated privacy setting before starting a player or any
     // workers. Offline checks and one-shot commands never start the logger.
-    if matches!(
-        cli.cmd,
-        None | Some(Command::Play { .. } | Command::Login { check: false, .. })
-    ) {
+    if interactive_setup
+        || matches!(
+            cli.cmd,
+            None | Some(Command::Play { .. } | Command::Login { check: false, .. })
+        )
+    {
         if !cli.no_config {
             crate::diagnostics::log::configure(config.logging);
         }
@@ -304,6 +326,7 @@ pub(crate) fn run() -> ExitCode {
             check,
             client_file,
             authorized_audio,
+            browser_player,
             music_home,
             read_only,
             comments: _,
@@ -328,11 +351,15 @@ pub(crate) fn run() -> ExitCode {
             }
             youtube::login(
                 client_file,
-                check,
+                match (check, authorized_audio) {
+                    (false, _) => youtube::Launch::Interactive,
+                    (true, false) => youtube::Launch::CheckClient,
+                    (true, true) => youtube::Launch::CheckAudio,
+                },
                 json,
                 &config,
                 youtube::LoginOptions {
-                    authorized_audio,
+                    authorized_audio: !browser_player,
                     music_home,
                     comments: !read_only,
                     remember,
@@ -348,7 +375,14 @@ pub(crate) fn run() -> ExitCode {
         Some(Command::Config { .. }) => {
             success(json, json!({"schema_version":1}), "Configuration valid")
         }
-        Some(Command::Setup { check }) => setup::report(json, tty, &config, check),
+        Some(Command::Setup { check }) => {
+            let status = setup::report(json, tty, &config, check);
+            if interactive_setup && status == ExitCode::SUCCESS {
+                choose(config, source, input, true)
+            } else {
+                status
+            }
+        }
         Some(Command::Doctor) => {
             let mpv = setup::mpv_status(audio::available());
             success(
@@ -360,7 +394,7 @@ pub(crate) fn run() -> ExitCode {
                     "youtube_music":setup::YOUTUBE_MUSIC
                 }),
                 &format!(
-                    "vibes {version} · offline demo\nTerminal attached: {tty}\nSimulated playback · AI disabled · network skipped\nLocal playback via mpv ({mpv})\nAudio device not probed. yt-dlp path {}. JavaScript, database and keyring unused\nYouTube sign-in preview available. Run vibes login --check. YouTube Music plays externally by default.",
+                    "vibes {version} · offline demo\nTerminal attached: {tty}\nSimulated playback · AI disabled · network skipped\nLocal playback via mpv ({mpv})\nAudio device not probed. yt-dlp path {}. JavaScript, database and keyring unused\nYouTube sign-in preview available. Run vibes login --check. In-app playback requires permission. For browser audio use vibes --youtube --browser-player.",
                     if youtube::direct::resolver_available() {
                         "found"
                     } else {
@@ -421,7 +455,42 @@ pub(crate) fn run() -> ExitCode {
             "terminal_required",
             "Open an interactive terminal to run vibes",
         ),
+        None if !cli.demo => choose(config, source, input, false),
         None | Some(Command::Play { .. }) => launch(cli.cmd, config, source, input),
+    }
+}
+
+fn choose(
+    config: vibes::config::Config,
+    source: Source,
+    input: InputOptions,
+    setup: bool,
+) -> ExitCode {
+    use setup::chooser::{Start, choose};
+    match choose(&config, setup, source.path().is_some()) {
+        Ok(Start::Exit(code)) => code.into(),
+        Ok(Start::Demo) => run_player(config, source, input, None, false, false),
+        Ok(Start::Local(files)) => run_player(config, source, input, Some(*files), false, false),
+        Ok(Start::YouTube) => youtube::login(
+            None,
+            youtube::Launch::Interactive,
+            false,
+            &config,
+            youtube::LoginOptions {
+                authorized_audio: true,
+                music_home: None,
+                comments: true,
+                remember: false,
+                no_cache: false,
+            },
+            (source, input),
+        ),
+        Err(_) => fail(
+            false,
+            1,
+            "terminal_error",
+            "Could not open source selection. Try vibes --demo",
+        ),
     }
 }
 
@@ -498,6 +567,17 @@ fn launch(
     } else {
         None
     };
+    run_player(config, source, input, files, background, mpris)
+}
+
+fn run_player(
+    config: vibes::config::Config,
+    source: Source,
+    input: InputOptions,
+    files: Option<local::Selection>,
+    background: bool,
+    mpris: bool,
+) -> ExitCode {
     use terminal::Failure;
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -27,9 +27,40 @@ use tokio::{
 };
 use vibes::{
     app::{App, mouse::HitMap},
-    config::{Config, InputOptions, files::Source},
+    config::{
+        Config, InputOptions,
+        files::{Source, music::MusicSource},
+    },
     ui,
 };
+
+/// Use the same shortcuts and two-key sequences in setup and sign-in.
+pub(crate) fn prompt_action(
+    keys: &vibes::actions::Keys,
+    key: crossterm::event::KeyEvent,
+    prefix: &mut Option<(String, Instant)>,
+) -> Option<vibes::actions::Action> {
+    use vibes::actions::{Action::*, chord};
+    let seq = chord(key)?;
+    let single = keys.find(&seq);
+    if single == Some(Quit) {
+        *prefix = None;
+    }
+    if let Some((first, _)) = prefix
+        .take()
+        .filter(|(_, t)| t.elapsed() < Duration::from_millis(1500))
+    {
+        if single == Some(Cancel) {
+            return None;
+        }
+        return keys.find(&format!("{first} {seq}"));
+    }
+    if !keys.continuations(&seq).is_empty() {
+        *prefix = Some((seq, Instant::now()));
+        return None;
+    }
+    single
+}
 
 // A panic hook runs before destructors. Only the first cleanup owns the terminal.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -245,6 +276,11 @@ pub async fn run(
         .as_ref()
         .and_then(|f| f.library.as_ref())
         .map(|(s, _)| s.clone());
+    let mut remember = match (&files, &store) {
+        (None, _) => Some(MusicSource::Demo),
+        (_, Some(_)) => Some(MusicSource::Local),
+        _ => None,
+    };
     let mut tags = files.as_ref().and_then(crate::local::index);
     let mut saved = None;
     let mut checkpoint = Instant::now() + Duration::from_secs(10);
@@ -277,6 +313,11 @@ pub async fn run(
                 let _surfaces = frame::present(&mut screen,Some(&mut guard),&mut app,mono,&mut hits,|_|{})?;
                 #[cfg(debug_assertions)]
                 if let Some(trace) = &mut trace { trace.record(&app,_surfaces); }
+                drop(_draw);
+                drop(_frame);
+                if let Some(source) = remember.take() && settings.player_opened(source, &mut app).await {
+                    continue;
+                }
                 dirty = false;
             }
             let hint = app

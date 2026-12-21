@@ -47,6 +47,7 @@ pub struct Ui {
     pub mouse: bool,
     pub padding: bool,
     pub album_radio: bool,
+    pub audio_cache: bool,
     pub keymap: Keymap,
 }
 impl Default for Ui {
@@ -59,6 +60,7 @@ impl Default for Ui {
             mouse: true,
             padding: true,
             album_radio: true,
+            audio_cache: false,
             keymap: Keymap::default(),
         }
     }

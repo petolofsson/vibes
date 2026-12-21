@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use vibes::{
     actions::Action::{self, *},
     app::{
-        App, Comment, Editor, Layer, SearchPlacement,
+        App, Comment, Editor, Layer,
         music::{MusicPage, MusicRow},
     },
     config::Config,
@@ -89,7 +89,6 @@ impl Gallery {
             .dialog
             .or_else(|| match &a.layer {
                 Some(Layer::Edit(Editor::Comment(_), ..)) if self.cols >= 80 => s.info,
-                Some(Layer::Edit(Editor::MusicSearch(_), ..)) => s.browse,
                 _ => None,
             })
             .map(|s| s.rect);
@@ -211,12 +210,9 @@ impl Gallery {
         ctrl(&mut m, ' ');
         m.paste("North Ferry");
         self.shot("search", &mut m);
-        keys(&mut m, "~b");
-        m.layer = Some(Layer::Edit(
-            Editor::MusicSearch(SearchPlacement::Sidebar),
-            "North Ferry".into(),
-            0,
-        ));
+        keys(&mut m, "~a");
+        m.input(crossterm::event::KeyCode::Home.into(), 0);
+        keys(&mut m, "\nNorth Ferry");
         self.shot("sidebar", &mut m);
         let mut m = music();
         keys(&mut m, "/night");

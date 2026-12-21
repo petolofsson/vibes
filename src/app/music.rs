@@ -186,7 +186,7 @@ impl App {
         app
     }
 
-    /// Use the signed-in player with Spotify catalog and browser audio capabilities.
+    /// Use the signed-in player with Spotify catalog and playback controls.
     pub fn spotify(config: Config) -> Self {
         let mut app = Self::music(config, true);
         if let Some(music) = &mut app.music {
@@ -729,14 +729,6 @@ impl App {
         a.label()
     }
 
-    pub(super) fn open_music_search(&mut self, placement: SearchPlacement) {
-        self.layer = Some(Layer::Edit(
-            Editor::MusicSearch(placement),
-            String::new(),
-            0,
-        ));
-    }
-
     pub(super) fn choose_search_tab(&mut self, tab: SearchTab) {
         if self.view().is_music_search() {
             self.focus = Pane::List;
@@ -789,7 +781,7 @@ impl App {
             {
                 self.choose_search_tab(SearchTab::All);
             }
-            MusicSearch => self.open_music_search(SearchPlacement::Popup),
+            MusicSearch => self.layer = Some(Layer::Edit(Editor::MusicSearch, String::new(), 0)),
             Recommendations | Radio | Discovery => self.music_mix(action),
             Refresh => {
                 if let Some(key) = page.key {

@@ -2,8 +2,7 @@ use super::*;
 use crate::app::browse::Entry;
 
 impl Screen<'_> {
-    /// Return the bounds for the Search editor, excluding any scrollbar.
-    pub(super) fn left_sidebar(&mut self, x: u16, w: u16) -> Rect {
+    pub(super) fn left_sidebar(&mut self, x: u16, w: u16) {
         let a = self.app;
         self.sidebar_surface(x, w, Pane::Browse);
         let top = a.frame_top() + 2;
@@ -12,28 +11,18 @@ impl Screen<'_> {
         let count = a.browse_len();
         let music = a.music_page().is_some();
         let spaced = !music && height >= count + 10;
-        let editing = a.inline_search().is_some();
-        let cursor = if editing { 0 } else { a.browse };
-        let offset = cursor
+        let offset = a
+            .browse
             .saturating_sub(height / 2)
             .min(count.saturating_sub(height));
-        // Use the blank row above Search for the top edge. Keep every
-        // destination reachable when the rail is full or scrolled.
-        let framed = music && height >= 9 && count != height;
-        let visible = height - usize::from(framed && offset == 0);
         let width = w - u16::from(count > height);
-        let field = if framed {
-            Rect::new(x, top - 1, width, 3)
-        } else {
-            Rect::new(x, top, width, 1)
-        };
-        let indent = 3 + u16::from(framed);
+        let indent = 3;
         // Decorations never take space from destinations or count as scroll positions.
         let headings = 1 + usize::from(a.browse_entry(2) == Some(Entry::Group(0)));
-        let show_titles = music && visible >= count + headings;
-        let gap = u16::from(visible >= count + headings * 3);
+        let show_titles = music && height >= count + headings;
+        let gap = u16::from(height >= count + headings * 3);
         let mut y = top + u16::from(spaced);
-        for i in offset..(offset + visible).min(count) {
+        for i in offset..(offset + height).min(count) {
             let Some(entry) = a.browse_entry(i) else {
                 break;
             };
@@ -64,15 +53,7 @@ impl Screen<'_> {
             if y >= bottom {
                 break;
             }
-            let selected = !editing && i == a.browse && a.focus == Pane::Browse;
-            if entry == Entry::Command(MusicSearch) {
-                if !editing {
-                    self.hit_area(field, Target::Row(Pane::Browse, i));
-                    self.search_prompt(field, selected);
-                }
-                y = field.bottom();
-                continue;
-            }
+            let selected = i == a.browse && a.focus == Pane::Browse;
             self.hit(x, y, width, Target::Row(Pane::Browse, i));
             let mut ink = self.p.text;
             if selected {
@@ -118,15 +99,8 @@ impl Screen<'_> {
             Rect::new(x + w - 1, top, 1, height as u16),
             offset,
             count,
-            visible,
+            height,
             Some(Pane::Browse),
         );
-        field
-    }
-
-    pub(super) fn browse_search(&mut self, field: Rect, text: &str) {
-        // Just like the popup, only the close control accepts clicks while editing.
-        self.hits.clear();
-        self.search_field(field, search::SearchField::Catalog, text, true);
     }
 }

@@ -1,5 +1,6 @@
 //! Per-login resolver state and bounded, sequential queue preloads.
-use super::{PlayError, Stream, TrackId, Url, media_url, resolve, transfer};
+use super::{PlayError, Preferred, Stream, TrackId, Url, media_url, resolve, transfer};
+use crate::youtube::cache::audio;
 use futures_util::{FutureExt, future::BoxFuture};
 use std::{
     collections::{HashMap, VecDeque},
@@ -59,18 +60,50 @@ pub(super) struct Links {
     pub(super) fixture: Option<Url>,
     pub(super) saver: bool,
     recent: VecDeque<Link>,
+    denied: VecDeque<(TrackId, u16, Instant)>,
+    pub(super) worker: Option<super::worker::Resolver>,
     pub(super) verified: Option<Installation>,
     pub(super) cooldown: Option<Instant>,
 }
 
 impl Links {
-    pub(super) fn invalidate(&mut self, id: &TrackId) {
+    fn invalidate(&mut self, id: &TrackId) {
         self.recent.retain(|entry| &entry.id != id);
+    }
+
+    pub(super) fn reject(&mut self, id: &TrackId, error: transfer::Error) {
+        self.invalidate(id);
+        self.worker = None;
+        if let transfer::Error::Denied(_, Some(tag)) = error {
+            self.denied
+                .retain(|(track, format, _)| track != id || *format != tag);
+            if self.denied.len() == MAX_LINKS {
+                self.denied.pop_front();
+            }
+            self.denied
+                .push_back((id.clone(), tag, Instant::now() + COOLDOWN));
+        }
+    }
+
+    pub(super) fn selector(&self, id: &TrackId, preferred: Preferred) -> String {
+        let now = Instant::now();
+        // A foreground attempt can exhaust two formats. Prefer other renditions
+        // across both containers, including when only one container is offered.
+        let filters: String = self
+            .denied
+            .iter()
+            .rev()
+            .filter(|(track, _, until)| track == id && *until > now)
+            .take(2)
+            .map(|(_, tag, _)| format!("[format_id!~='^{tag}(-|$)']"))
+            .collect();
+        preferred.selector(self.saver, &filters)
     }
 
     fn purge(&mut self) {
         let minimum = now().saturating_add(MARGIN);
         let at = Instant::now();
+        self.denied.retain(|(_, _, until)| *until > at);
         self.recent
             .retain(|entry| entry.until > at && entry.expires > minimum);
     }
@@ -120,10 +153,12 @@ struct Pending {
 struct Preload {
     started: bool,
     promote: oneshot::Sender<()>,
-    transfer: BoxFuture<'static, Option<Stream>>,
+    transfer: BoxFuture<'static, Option<Result<Stream, transfer::Error>>>,
 }
 
 pub(super) struct Preparation {
+    pub opened: bool,
+    pub cache: Option<audio::Entry>,
     pub links: Shared,
     pub lookup: Option<Lookup>,
     pub stream: Option<Stream>,
@@ -132,23 +167,29 @@ pub(super) struct Preparation {
 }
 
 impl Preparation {
-    pub(super) async fn intro(&mut self, url: &Url) -> Option<Stream> {
+    pub(super) async fn intro(&mut self, url: &Url) -> Result<Option<Stream>, transfer::Error> {
         let stream = if let Some(work) = self.opening.take() {
             // Once headers are validated, promote the remaining response
             // immediately. Never spend the preload timeout on a manual skip.
             let _ = work.promote.send(());
-            tokio::time::timeout(SWITCH_GRACE, work.transfer)
-                .await
-                .ok()??
+            match tokio::time::timeout(SWITCH_GRACE, work.transfer).await {
+                Ok(Some(Err(limit @ transfer::Error::Stop("rate_limited", _)))) => {
+                    return Err(limit);
+                }
+                Ok(Some(Ok(stream))) => Some(stream),
+                _ => None,
+            }
         } else {
-            self.stream.take()?
+            self.stream.take()
         };
-        (stream.url() == url).then_some(stream)
+        Ok(stream.filter(|s| s.url() == url))
     }
 }
 
 #[derive(Default)]
 pub(in crate::youtube) struct Streams {
+    pub(in crate::youtube) cache: Option<Arc<audio::Store>>,
+    saver: bool,
     links: Shared,
     probe: Option<BoxFuture<'static, Option<Installation>>>,
     target: Option<TrackId>,
@@ -161,12 +202,15 @@ pub(in crate::youtube) struct Streams {
 }
 
 impl Streams {
-    // Only the local version check can run before the first selection.
+    // Only local setup can run before the first selection.
     // Keep ownership here so sign-out cancels it along with the session.
     pub(in crate::youtube) fn warm_resolver(&mut self) {
-        self.probe = Some(Box::pin(async {
+        let links = self.links.clone();
+        self.probe = Some(Box::pin(async move {
             let (_hold, mut cancel) = oneshot::channel();
-            super::resolver::select(None, &mut cancel).await.ok()
+            let installation = super::resolver::select(None, &mut cancel).await.ok()?;
+            super::worker::warm(installation.clone(), &links).await;
+            Some(installation)
         }));
     }
 
@@ -205,6 +249,8 @@ impl Streams {
         };
         *self = Self {
             links: Arc::new(Mutex::new(links)),
+            saver,
+            cache: self.cache.take(),
             probe: self.probe.take(),
             complete: self.complete.take(),
             revision: self.revision,
@@ -273,7 +319,12 @@ impl Streams {
         next: &TrackId,
         mut queue: impl DoubleEndedIterator<Item = &'a TrackId>,
     ) -> Option<TrackId> {
-        if !self.ready.contains_key(next) {
+        let cached = |id| {
+            self.cache
+                .as_ref()
+                .is_some_and(|cache| cache.entry(id, self.saver).position().is_some())
+        };
+        if !self.ready.contains_key(next) && !cached(next) {
             // A jump outside the prepared window gives its successor priority.
             // Reserve a full range before starting the only in-flight preload.
             while !self.has_room() {
@@ -288,7 +339,9 @@ impl Streams {
         if !self.complete.as_ref().is_some_and(|done| *done.borrow()) || !self.has_room() {
             return None;
         }
-        queue.find(|id| !self.ready.contains_key(*id)).cloned()
+        queue
+            .find(|id| !self.ready.contains_key(*id) && !cached(id))
+            .cloned()
     }
 
     pub(in crate::youtube) fn schedule<'a>(
@@ -337,7 +390,7 @@ impl Streams {
         &mut self,
         load_prefix: impl FnOnce(Url, oneshot::Receiver<()>) -> F + Send + 'static,
     ) where
-        F: Future<Output = Option<Stream>> + Send + 'static,
+        F: Future<Output = Result<Stream, transfer::Error>> + Send + 'static,
     {
         let Some(work) = &mut self.pending else {
             let at = self
@@ -368,7 +421,7 @@ impl Streams {
             };
             tokio::select! {
                 result = load => {
-                    if let Some(stream) = result && let Some(id) = self.target.take() {
+                    if let Some(Ok(stream)) = result && let Some(id) = self.target.take() {
                         self.ready.insert(id, stream);
                     }
                     self.preloading = None;
@@ -405,14 +458,14 @@ impl Streams {
             let transfer = Box::pin(async move {
                 let url = links.lock().await.get(&id)?;
                 let stream = load_prefix(url.clone(), foreground).await;
-                if stream.is_none() {
+                if let Err(error) = stream {
                     let mut links = links.lock().await;
                     if links.get(&id).as_ref() == Some(&url) {
-                        links.invalidate(&id);
+                        links.reject(&id, error);
                     }
                     links.cooldown = Some(Instant::now() + COOLDOWN);
                 }
-                stream
+                Some(stream)
             });
             self.preloading = Some(Preload {
                 started: false,
@@ -430,8 +483,16 @@ impl Streams {
             // Poll once. A validated response can move directly to playback.
             // Never delay the foreground request waiting for DNS or headers.
             let _ = work.promote.send(());
-            if let Some(stream) = work.transfer.now_or_never().flatten() {
-                self.ready.insert(id.clone(), stream);
+            match work.transfer.now_or_never().flatten() {
+                Some(Ok(stream)) => {
+                    self.ready.insert(id.clone(), stream);
+                }
+                Some(Err(limit @ transfer::Error::Stop("rate_limited", _))) => {
+                    let mut prepared = self.take(id);
+                    prepared.lookup = Some(Box::pin(async move { Err(limit.details()) }));
+                    return prepared;
+                }
+                _ => (),
             }
         }
         self.take(id)
@@ -463,6 +524,8 @@ impl Streams {
                 }) as Lookup)
             });
         Preparation {
+            opened: false,
+            cache: self.cache.as_ref().map(|cache| cache.entry(id, self.saver)),
             links: self.links.clone(),
             lookup: pending,
             stream: self.ready.remove(id),
@@ -536,7 +599,7 @@ mod tests {
             streams
                 .advance_with(move |requested, _| async move {
                     assert_eq!(requested, url);
-                    Some(Stream::cached_intro(requested, size))
+                    Ok(Stream::cached_intro(requested, size))
                 })
                 .await;
             streams.advance().await;
@@ -676,6 +739,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn promoted_lookup_respects_rate_limit() {
+        let mut streams = Streams::default();
+        let send = pending_lookup(&mut streams).await;
+        let prepared = streams.take(&track());
+        let limit = ("rate_limited", "Audio rate limited. Try later");
+        send.send(Err(limit)).unwrap();
+        // A second attempt would succeed locally, without running a helper.
+        prepared.links.lock().await.fixture = Some(link("id=2"));
+        let (_hold, mut cancel) = oneshot::channel();
+        assert_eq!(
+            super::super::lookup_url(&track(), &mut cancel, &prepared.links, prepared.lookup).await,
+            Err(limit)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn failed_handoff_still_allows_the_foreground_lookup() {
         let mut streams = Streams::default();
         let send = pending_lookup(&mut streams).await;
@@ -718,7 +797,7 @@ mod tests {
                 assert_eq!(requested, url);
                 started.send(()).unwrap();
                 wait.await.unwrap();
-                None
+                Err(transfer::Error::Retry("early_eof", "short"))
             })
             .await;
         assert!(
@@ -760,7 +839,7 @@ mod tests {
         streams
             .advance_with(move |requested, _| async move {
                 assert_eq!(requested, url);
-                None
+                Err(transfer::Error::Denied(Preferred::M4a, Some(251)))
             })
             .await;
         streams.advance().await;
@@ -769,6 +848,7 @@ mod tests {
         let mut links = prepared.links.lock().await;
         assert!(links.cooldown.is_some());
         assert!(links.get(&next).is_none());
+        assert!(links.selector(&next, Preferred::Webm).contains("^251(-|$)"));
     }
 
     #[tokio::test(start_paused = true)]
@@ -868,7 +948,7 @@ mod tests {
             } else {
                 streams.take(&track())
             };
-            assert!(prepared.intro(&url).await.is_none() && hold.is_closed());
+            assert!(prepared.intro(&url).await.unwrap().is_none() && hold.is_closed());
             assert_eq!(
                 start.elapsed(),
                 if natural {
@@ -878,6 +958,37 @@ mod tests {
                 }
             );
             assert_eq!(prepared.links.lock().await.get(&track()), Some(url));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn promoted_media_request_respects_rate_limit() {
+        for natural in [false, true] {
+            let mut streams = Streams::default();
+            let current = streams.take(&track());
+            let url = link(&format!("expire={}", now() + 3600));
+            current
+                .links
+                .lock()
+                .await
+                .remember(track(), &url, Zeroizing::new(url.to_string()));
+            current.complete.send_replace(true);
+            streams.prepare(Some(track()));
+            let limit = transfer::Error::Stop("rate_limited", "Audio rate limited. Try later");
+            streams
+                .advance_with(move |_, promote| async move {
+                    promote.await.unwrap();
+                    Err(limit)
+                })
+                .await;
+            assert!(streams.advance().now_or_never().is_none());
+            if natural {
+                let prepared = streams.take_at_end(&track());
+                assert_eq!(prepared.lookup.unwrap().await, Err(limit.details()));
+            } else {
+                let mut prepared = streams.take(&track());
+                assert!(matches!(prepared.intro(&url).await, Err(error) if error == limit));
+            }
         }
     }
 
@@ -899,7 +1010,7 @@ mod tests {
             streams.schedule([&next], 120, 0, 100);
             let scheduled = streams.advance_with(move |requested, _| async move {
                 assert_eq!(requested, url);
-                Some(Stream::cached_intro(requested, 100))
+                Ok(Stream::cached_intro(requested, 100))
             });
             if scheduled.now_or_never().is_some() {
                 streams.advance().await;
@@ -928,7 +1039,7 @@ mod tests {
                 .advance_with(|requested, promote| async move {
                     promote.await.unwrap();
                     tokio::time::sleep(Duration::from_millis(2)).await;
-                    Some(Stream::cached_intro(requested, 100))
+                    Ok(Stream::cached_intro(requested, 100))
                 })
                 .await;
             current.complete.send_replace(true);
@@ -942,8 +1053,11 @@ mod tests {
             } else {
                 url
             };
-            assert_eq!(prepared.intro(&url).await.is_some(), case == "matching");
-            assert!(prepared.intro(&url).await.is_none());
+            assert_eq!(
+                prepared.intro(&url).await.unwrap().is_some(),
+                case == "matching"
+            );
+            assert!(prepared.intro(&url).await.unwrap().is_none());
         }
     }
 

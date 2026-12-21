@@ -1,6 +1,6 @@
 # Risk register
 
-Reviewed 2026-12-13. Ratings are qualitative planning judgments. Owners describe responsibilities, without assuming staffing. Review at each phase boundary.
+Reviewed 2026-12-13. Playback follow-up on 2026-12-21. Ratings are qualitative planning judgments. Owners describe responsibilities, without assuming staffing. Review at each phase boundary.
 
 | ID | Likelihood / impact | Trigger | Mitigation and exit evidence | Owner / checkpoint |
 |---|---|---|---|---|
@@ -23,5 +23,7 @@ Reviewed 2026-12-13. Ratings are qualitative planning judgments. Owners describe
 Phase 1 reduced R7 and R8 uncertainty for the small offline fixture. The [first run](performance.md#results) excludes media helpers and other operating systems. R9 remains open after an external signal timeout in the sandbox. Keyboard quit and direct host signal handling restored terminal settings. The [Phase 2 run](acceptance.md) exercised a real child on one Linux host.
 
 Phase 2 reduced R3 and R9 uncertainty for the tested mpv package. Independent sessions, recovery after child loss and cleanup with an unresponsive child passed. Other packages, native device loss, suspend and macOS remain unverified. The [resource samples](performance.md#results) separate the decoder from core costs for R7. R6 still needs durable recovery tests. R1 and R2 remain open because local files exercise no provider permissions.
+
+Phase 6.1 keeps R1, R7 and R10 open. The [reused resolver](performance.md#resolver-reuse-and-saved-audio) has a separate memory cost. Measure it alongside the core and decoder during sustained listening. The [optional audio cache](authentication.md#optional-audio-cache) stores unencrypted recordings and may enter backups. Keep it off by default, require permission and verify channel isolation, expiry and deletion before wider use. The [earlier Spotify report](phase-6.md#spotify-terminal-player) covers the browser build only. Verify Connect device selection and playback separately.
 
 See [feasibility gates](feasibility.md), [threat scenarios](threat-model.md), [platform blockers](platforms.md) and [test IDs](acceptance.md).

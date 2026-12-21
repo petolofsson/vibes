@@ -1,4 +1,5 @@
 //! Offline setup installs the theme collection without changing active preferences.
+pub mod chooser;
 use crate::{audio, cli::success};
 use serde::Serialize;
 use serde_json::json;
@@ -31,7 +32,7 @@ pub const YOUTUBE_MUSIC: &[Blocker] = &[
     Blocker {
         capability: "playback",
         reason: "stream_authorization_missing",
-        message: "Open tracks externally in YouTube Music by default. No audio stream is sent to mpv in this mode.",
+        message: "In-app playback needs permission, Linux, mpv and yt-dlp. For browser playback use vibes --youtube --browser-player.",
     },
     Blocker {
         capability: "renewal",
@@ -99,7 +100,7 @@ pub fn report(json: bool, tty: bool, config: &Config, check: bool) -> ExitCode {
         }),
         &format!(
             "vibes setup · offline\n\
-             Run vibes in an interactive terminal for the silent demo.\n\
+             Run vibes --demo for the silent demo.\n\
              {}\n\n\
              Local playback · mpv ({})\n{local}\n\n\
              YouTube Music · limited preview\n{blockers}\n\n\

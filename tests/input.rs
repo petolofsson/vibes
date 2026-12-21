@@ -7,7 +7,7 @@ use crossterm::event::{
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 use vibes::{
     actions::{Action, Keymap},
-    app::{App, Comment, Editor, Layer, SearchPlacement},
+    app::{App, Comment, Editor, Layer},
     config::{Config, InputOptions, Theme, files::Source},
     navigation::{Pane, Route},
     provider::{Item, WINDOW},
@@ -288,7 +288,9 @@ fn signed_in_playlist_destination_uses_filtered_index_and_live_bindings() {
     a.resize(120, 35);
     a.show_music(signed_page(false));
     a.show_music(signed_page(true));
-    click(&mut a, "[+ Playlist copy]");
+    let frame: String = screen(&a).content.iter().map(|c| c.symbol()).collect();
+    assert!(!frame.contains("[+ Playlist"));
+    ctrl(&mut a, 'a');
     locate(&a, "session only");
     locate(&a, "Clears on exit. No YouTube changes.");
     press(&mut a, KeyCode::Esc);
@@ -532,7 +534,7 @@ fn search_defaults_to_ctrl_space_and_follows_the_config() {
         ctrl(&mut a, ' ');
         type_text(&mut a, "two words");
         assert!(
-            matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), text, _)) if text == "two words")
+            matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch, text, _)) if text == "two words")
         );
         assert!(a.take_music_request().is_none());
     }
@@ -548,10 +550,9 @@ fn music_sidebar_aligns_search_groups_and_mixes_without_account_controls() {
         a.set_browse_groups(&["Home", "Explore", "Charts"]);
         a.show_music(signed_page(false));
         let (x, y) = locate(&a, "Search");
-        let compact = height == 24;
-        let browse = y + 2 + gap; // Playlists follows the search field.
-        let home = if compact { y + 3 } else { browse + gap };
-        let mixes = home + 2 + if compact { 0 } else { gap };
+        let browse = y + 1 + gap;
+        let home = browse + gap;
+        let mixes = home + 2 + gap;
         for (label, row) in [
             ("Home", home),
             ("Explore", home + 1),
@@ -570,12 +571,12 @@ fn music_sidebar_aligns_search_groups_and_mixes_without_account_controls() {
                 .collect::<String>()
                 .contains("Account")
         );
-        if !compact {
-            assert_eq!(locate(&a, "BROWSE"), (x, browse));
-            assert_eq!(locate(&a, "MIXES"), (x, mixes));
-            assert!(!pointer(&mut a, Down(Left), x, browse, 0));
-            assert!(!pointer(&mut a, Down(Left), x, mixes, 0));
-        }
+        assert_eq!(locate(&a, "Playlists"), (x, y + 1));
+        assert_eq!(buf[(x, y)].style(), buf[(x, y + 1)].style());
+        assert_eq!(locate(&a, "BROWSE"), (x, browse));
+        assert_eq!(locate(&a, "MIXES"), (x, mixes));
+        assert!(!pointer(&mut a, Down(Left), x, browse, 0));
+        assert!(!pointer(&mut a, Down(Left), x, mixes, 0));
         type_text(&mut a, "a");
         press(&mut a, KeyCode::End);
         press(&mut a, KeyCode::Enter);
@@ -643,28 +644,46 @@ fn search_shortcut_and_header_keep_the_popup_even_with_browse_focused() {
 }
 
 #[test]
-fn sidebar_search_submits_the_same_query_without_opening_a_popup() {
+fn sidebar_and_header_open_the_same_provider_search_popup() {
+    for (mut a, title) in [
+        (
+            App::music(Config::default(), true),
+            "SEARCH   /   YouTube Music",
+        ),
+        (App::spotify(Config::default()), "SEARCH   /   Spotify"),
+    ] {
+        a.resize(120, 35);
+        a.show_music(signed_page(false));
+        click(&mut a, "Search");
+        assert_eq!(a.focus, Pane::Browse);
+        locate(&a, title);
+        a.paste("an especially long title with 風");
+        let popup = screen(&a);
+        a.resize(60, 15);
+        locate(&a, title);
+        locate(&a, "with 風");
+        a.resize(120, 35);
+        assert_eq!(screen(&a), popup);
+        press(&mut a, KeyCode::Esc);
+        assert_eq!(a.focus, Pane::Browse);
+        let (header, row) = locate(&a, "Playlists  Search");
+        let col = header + "Playlists  ".len() as u16;
+        assert!(pointer(&mut a, Down(Left), col, row, 0));
+        a.paste("an especially long title with 風");
+        assert_eq!(screen(&a), popup);
+        press(&mut a, KeyCode::Esc);
+        assert!(a.take_music_request().is_none());
+    }
+}
+
+#[test]
+fn sidebar_search_submits_once_with_the_shortcut_disabled() {
     use vibes::app::music::{CatalogQuery, MusicRequest};
     let mut a = App::music(Config::default(), true);
     a.resize(80, 24);
     a.pins.info = false;
-    a.set_browse_groups(&["For You", "Explore", "Charts"]);
     a.show_music(signed_page(false));
-    let search = locate(&a, "Search");
-    click(&mut a, "Search");
-    a.paste("an especially long title with 風");
-    assert_eq!(locate(&a, "… ").1, search.1);
-    assert_eq!(locate(&a, "with 風").1, search.1);
-    a.resize(60, 15);
-    let (x, y) = locate(&a, "with 風");
-    assert_eq!(locate(&a, "For You").1, y + 2);
-    assert!(locate(&a, "Cafe").0 > x);
-    assert!(
-        matches!(&a.layer, Some(Layer::Edit(_, text, _)) if text == "an especially long title with 風")
-    );
-    a.resize(80, 24);
-    assert_eq!(locate(&a, "with 風").1, search.1);
-    press(&mut a, KeyCode::Esc);
+    type_text(&mut a, "a");
     assert!(a.take_music_request().is_none());
     a.reconfigure(Config::parse("schema_version=1\n[keys]\nmusic_search=[]"));
     a.pins.browse = false;
@@ -704,7 +723,7 @@ fn search_help_tracks_remaps_and_explicitly_disabled_shortcuts() {
     press(&mut a, KeyCode::F(3));
     assert!(matches!(
         a.layer,
-        Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), ..))
+        Some(Layer::Edit(Editor::MusicSearch, ..))
     ));
     assert!(Config::parse("schema_version=1\n[keys]\nhelp='Ctrl+Space'").is_err());
 }
@@ -844,7 +863,11 @@ fn keyboard_hints_marks_and_metadata_are_inert() {
             "help",
             "quit",
             "1 marked",
-            "Window Seat  ·",
+            if w == 80 {
+                "Window Seat · North Ferry"
+            } else {
+                "Window Seat  ·  North Ferry"
+            },
             "01:18",
             "× 06",
         ];
@@ -959,7 +982,7 @@ fn volume_wheel_respects_mute_limits_and_focus() {
         a.player.set_volume(97);
         assert!(pointer(&mut a, ScrollUp, x, y, 60));
         if w >= 80 {
-            assert_eq!(locate(&a, "MUTED 100%"), (w - 15, y));
+            assert_eq!(locate(&a, "MUTED 100%"), (x + 5, y));
         } else {
             assert_eq!(locate(&a, "MUTED 100%"), (x, y));
         }
@@ -1023,7 +1046,9 @@ fn separate_playbar_keeps_its_gaps_corners_and_volume_alignment() {
             assert_eq!(locate(&a, "01:18"), (pad + 4, top + 1));
             assert_eq!(locate(&a, "󰒮"), (pad + 4, top + 3));
             assert_eq!(locate(&a, "−03:00"), (right - 9, top + 1));
-            let end = (right - 4, top + 3);
+            let end = (right - 12, top + 3);
+            assert_eq!(locate(&a, "󰑖"), (end.0 + 4, end.1));
+            assert_eq!(locate(&a, "󰒝"), (end.0 + 7, end.1));
             for volume in [0, 100, 80] {
                 a.player.set_volume(volume);
                 assert_eq!(locate(&a, "%"), end);
@@ -1041,6 +1066,83 @@ fn separate_playbar_keeps_its_gaps_corners_and_volume_alignment() {
 }
 
 #[test]
+fn compact_player_keeps_title_and_time_when_comments_resize() {
+    use vibes::playback::{Status, Update};
+    let mut a = App::music(Config::default(), true);
+    a.resize(66, 41);
+    a.enable_public_comments();
+    a.show_music(signed_page(true));
+    a.play_music(11);
+    a.refresh_side();
+    click(&mut a, "Comments");
+    a.display_comments(
+        Some(11),
+        vec![Comment {
+            author: "@reader".into(),
+            text: "A quiet song for a winter evening.".into(),
+            replies: 3,
+        }],
+        "",
+    );
+    let before = a.player.intent();
+    for (w, h) in [(66, 41), (52, 41), (64, 23), (64, 24), (64, 23)] {
+        a.resize(w, h);
+        let (x, y) = locate(&a, "Loading");
+        assert_eq!(locate(&a, "風と波").1, y, "{w}×{h}");
+        assert_eq!(locate(&a, "[+]").1, y);
+        assert!(x < locate(&a, "風と波").0);
+        assert!(locate(&a, "@reader").1 < y);
+        assert_eq!(a.focus, Pane::Comments);
+        assert_eq!(a.player.intent(), before);
+        locate(&a, "--:--");
+        if h >= 24 {
+            let buf = screen(&a);
+            let edge = u16::from(w >= 60);
+            let top = y - if w >= 60 { 3 } else { 2 };
+            for (col, first, last) in [(edge, "╭", "╰"), (w - edge - 1, "╮", "╯")] {
+                for (row, glyph) in [(top, first), (y + 1, last)] {
+                    assert_eq!(buf[(col, row)].symbol(), glyph);
+                    assert_eq!(buf[(col, row)].bg, buf[(0, 0)].bg);
+                }
+            }
+        }
+    }
+    for (seconds, duration, time) in [
+        (6001, 7200, "100:01 / 120:00"),
+        (60001, 72000, "1000:01/1200:00"),
+    ] {
+        a.player.apply(Update {
+            generation: before.generation,
+            seek: before.seek,
+            status: Status::Playing,
+            seconds,
+            duration,
+        });
+        let (_, y) = locate(&a, time);
+        assert_eq!(locate(&a, "風と波").1, y);
+        assert_eq!(locate(&a, "VOL 80%").1, y);
+    }
+}
+
+#[test]
+fn short_player_preserves_the_title_when_paused() {
+    use vibes::playback::Status;
+    let mut a = App::music(Config::default(), true);
+    a.show_music(signed_page(true));
+    a.play_music(12);
+    for (w, h) in [(40, 24), (52, 41), (64, 23), (64, 24)] {
+        a.resize(w, h);
+        a.player.paused = false;
+        a.player.status = Status::Playing;
+        let title = locate(&a, "Winter sun");
+        assert_eq!(title.1, locate(&a, "⏸").1, "{w}×{h}");
+        a.player.paused = true;
+        a.player.status = Status::Paused;
+        assert_eq!(locate(&a, "Winter sun"), title);
+    }
+}
+
+#[test]
 fn missing_channel_and_long_unicode_titles_leave_the_meter_clear() {
     use vibes::playback::Status;
     let mut a = App::music(Config::default(), true);
@@ -1052,15 +1154,15 @@ fn missing_channel_and_long_unicode_titles_leave_the_meter_clear() {
     a.show_music(page);
     a.play_music(12);
     a.player.status = Status::Playing;
-    let (x, y) = (26, 19);
+    let (x, y) = (20, 19);
     let buf = screen(&a);
     assert_eq!(buf[(x, y)].symbol(), "波");
     assert_eq!(buf[(x + 2, y)].symbol(), "と");
     assert_eq!(buf[(x + 4, y)].symbol(), "風");
-    assert_eq!(buf[(53, y)].symbol(), "…");
-    assert_eq!(locate(&a, "[+]"), (56, y));
-    assert!((x..60).all(|col| buf[(col, y)].symbol() != "·"));
-    assert_eq!(buf[(60, y)].symbol(), "▮");
+    assert_eq!(buf[(45, y)].symbol(), "…");
+    assert_eq!(locate(&a, "[+]"), (48, y));
+    assert!((x..52).all(|col| buf[(col, y)].symbol() != "·"));
+    assert_eq!(buf[(52, y)].symbol(), "▮");
     assert_eq!(locate(&a, "--:--").1, y - 2);
 }
 
@@ -1265,7 +1367,8 @@ fn pausing_keeps_the_playbar_title_in_place() {
                 "Winter sun  ·  Sundown"
             };
             let title = locate(&a, label);
-            assert_eq!(title, ((w - 22) / 2, h - 5));
+            // At 80 columns the title shifts left to clear [+] and volume.
+            assert_eq!(title, (if w == 80 { 24 } else { (w - 22) / 2 }, h - 5));
             let filter = locate(&a, "filter");
             let before = screen(&a);
             let key = if plain {
@@ -2231,17 +2334,16 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
         assert!(panels.browse.is_some() && panels.player.is_some());
         assert_eq!(panels.info.is_some(), width >= 100);
         assert!(panels.dialog.is_none());
-        let field = locate(&a, "Search");
         click(&mut a, "Search");
         a.paste("ocean");
-        assert_eq!(locate(&a, "ocean_"), field);
+        outlined_search(&a, "⌕ Search ocean_");
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         let mut hits = Default::default();
         let search = ui::render_into(&mut buf, &a, false, &mut hits);
         assert_eq!(search.browse, panels.browse);
         assert_eq!(search.info, panels.info);
         assert_eq!(search.player, panels.player);
-        assert!(search.dialog.is_none());
+        assert!(search.dialog.is_some());
         let click_cell = |a: &mut App, (column, row)| {
             a.mouse(
                 &hits,
@@ -2257,7 +2359,8 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
         let info = locate(&a, "Playlists");
         assert_eq!(buf[info].symbol(), "P");
         assert!(!click_cell(&mut a, info));
-        let close = (locate(&a, "[×]").0 + 1, field.1);
+        let (x, y) = locate(&a, "[×]");
+        let close = (x + 1, y);
         assert_eq!(buf[close].symbol(), "×");
         assert!(click_cell(&mut a, close));
         assert!(a.layer.is_none());
@@ -2266,10 +2369,7 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
         press(&mut a, KeyCode::Enter);
         assert!(matches!(
             a.layer,
-            Some(Layer::Edit(
-                Editor::MusicSearch(SearchPlacement::Sidebar),
-                ..
-            ))
+            Some(Layer::Edit(Editor::MusicSearch, ..))
         ));
         a.paste("Seaside");
         assert_eq!(surfaces(&a), search);
@@ -2353,7 +2453,7 @@ fn open_search_preserves_panel_choices_across_layout_thresholds() {
                 }
             }
             assert!(
-                matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), text, _)) if text == "風🎵")
+                matches!(&a.layer, Some(Layer::Edit(Editor::MusicSearch, text, _)) if text == "風🎵")
             );
             press(&mut a, KeyCode::Esc);
             assert!(a.layer.is_none());
@@ -3237,6 +3337,10 @@ fn mix_refresh_uses_the_song_chosen_in_search_and_ignores_other_mixes() {
 }
 
 fn mixed_search() -> App {
+    search_with_extra_albums(0)
+}
+
+fn search_with_extra_albums(extra: usize) -> App {
     use vibes::{app::music::MusicRow, navigation::SearchTab::*};
     let mut a = App::music(Config::default(), true);
     a.pins.browse = false;
@@ -3253,7 +3357,10 @@ fn mixed_search() -> App {
         (Playlists, "Winter mix"),
         (Albums, "Second album"),
         (Albums, "Hidden album"),
-    ] {
+    ]
+    .into_iter()
+    .chain(std::iter::repeat_n((Albums, "Winter album"), extra))
+    {
         let i = page.rows.len() as u16;
         page.search_folders.insert(i, tab);
         page.rows.push(MusicRow {
@@ -3316,6 +3423,34 @@ fn grouped_search_tabs_preserve_selection_and_open_folders_without_playback() {
     press(&mut a, KeyCode::Enter);
     assert_eq!(a.player.queue().len(), 2);
     assert_eq!(a.player.playing().track.get(), 12);
+}
+
+#[test]
+fn deep_album_return_preserves_search_scroll_and_playback() {
+    use vibes::{app::music::MusicRequest, navigation::SearchTab};
+    let mut a = search_with_extra_albums(60);
+    a.play_music(12);
+    let intent = a.player.intent();
+    let queue = a.player.queue().to_vec();
+    click(&mut a, "Albums 63");
+    type_text(&mut a, "/winter");
+    press(&mut a, KeyCode::Enter);
+    press(&mut a, KeyCode::End);
+    let saved = a.view().clone();
+    assert!(saved.top > 0);
+    assert_eq!(saved.search_tab, SearchTab::Albums);
+    assert_eq!(saved.selected(), Some(Item::Folder(67)));
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::Folder { page: 1, index: 67 })
+    );
+    a.show_music(signed_page(true));
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(a.view(), &saved);
+    locate(&a, "Albums 60");
+    assert_eq!(a.player.intent(), intent);
+    assert_eq!(a.player.queue(), queue);
 }
 
 #[test]
@@ -3400,7 +3535,7 @@ fn signed_in_search_uses_the_configured_binding_and_opens_playable_results() {
         press(&mut a, KeyCode::Enter);
         assert!(a.take_music_request().is_none());
         assert_eq!(a.view().rows, vec![Item::Track(12)]);
-        click(&mut a, "[+ Playlist copy]");
+        ctrl(&mut a, 'a');
         assert_eq!(a.take_music_request(), Some(MusicRequest::LoadDestinations));
         a.show_destinations(signed_page(false));
         assert!(matches!(a.layer, Some(Layer::Playlists(0))));
@@ -3600,7 +3735,7 @@ fn signed_in_home_offers_music_without_loading_owned_playlists() {
     click(&mut a, " ⌃␣  │");
     assert!(matches!(
         a.layer,
-        Some(Layer::Edit(Editor::MusicSearch(SearchPlacement::Popup), ..))
+        Some(Layer::Edit(Editor::MusicSearch, ..))
     ));
     press(&mut a, KeyCode::Esc);
     assert!(a.take_music_request().is_none());
@@ -4633,28 +4768,121 @@ fn queue_drag_is_a_single_undoable_edit_and_cancels_on_stale_or_outside_drops() 
 }
 
 #[test]
+fn mode_hover_explains_state_and_binding_without_changing_playback() {
+    for (w, h) in [(120, 35), (80, 24), (80, 23)] {
+        let mut a = left(w, h);
+        let before = screen(&a);
+        let playing = a.player.intent();
+        let (repeat, y) = locate(&a, "⇄");
+        let (shuffle, _) = locate(&a, "⤨");
+        let line = if h >= 24 { y - 1 } else { h - 1 };
+        assert!(!pointer(&mut a, Moved, repeat, y, 0));
+        assert_eq!(locate(&a, "Repeat off  ⌃U").1, line);
+        assert!(!pointer(&mut a, Moved, shuffle + 1, y, 0));
+        assert_eq!(locate(&a, "Shuffle off  ⌃X").1, line);
+        assert!(!pointer(&mut a, Moved, repeat - 1, y, 0));
+        assert_eq!(screen(&a), before);
+        assert_eq!(a.player.intent(), playing);
+
+        click(&mut a, "⇄");
+        assert_eq!(locate(&a, "Repeat all  ⌃U").1, line);
+        click(&mut a, "⇄");
+        assert_eq!(locate(&a, "Repeat one  ⌃U").1, line);
+        click(&mut a, "⤨");
+        assert_eq!(locate(&a, "Shuffle on  ⌃X").1, line);
+        let active = screen(&a);
+        assert_eq!(active[(shuffle + 1, y)].symbol(), " ");
+        assert_ne!(before[(shuffle, y)].fg, active[(shuffle, y)].fg);
+        a.resize(40, 10);
+        a.resize(w, h);
+        let text: String = screen(&a).content.iter().map(|c| c.symbol()).collect();
+        assert!(!text.contains("Shuffle on  ⌃X"));
+    }
+    let mut a = left(80, 24);
+    a.reconfigure(Config::parse(
+        "schema_version=1\n[ui]\nnerd_font=true\n[keys]\nrepeat='F7'",
+    ));
+    let (x, y) = locate(&a, "󰑖");
+    assert!(!pointer(&mut a, Moved, x, y, 0));
+    assert_eq!(locate(&a, "Repeat off  F7").1, y - 1);
+}
+
+#[test]
+fn playback_modes_follow_volume_across_resize_boundaries() {
+    use vibes::playback::Repeat;
+    for (plain, nerd, active) in [
+        (false, false, "⇄1 ⤨ "),
+        (false, true, "󰑘  󰒝 "),
+        (true, false, "R1 S*"),
+    ] {
+        let mut a = left(120, 35);
+        a.config.ui.plain = plain;
+        a.config.ui.nerd_font = nerd;
+        a.resize(40, 10);
+        ctrl(&mut a, 'u');
+        ctrl(&mut a, 'u');
+        ctrl(&mut a, 'x');
+        let short = if nerd { 78 } else { 70 };
+        for (w, h, visible) in [
+            (80, 24, true),
+            (67, 24, true),
+            (66, 24, false),
+            (64, 23, false),
+            (short, 23, true),
+            (short - 1, 23, false),
+            (40, 10, false),
+            (80, 23, true),
+            (120, 35, true),
+        ] {
+            a.resize(w, h);
+            let (x, y) = locate(&a, "%");
+            let mut mono = Buffer::empty(Rect::new(0, 0, w, h));
+            ui::render(&mut mono, &a, true);
+            let row: String = (0..w).map(|i| mono[(i, y)].symbol()).collect();
+            if visible {
+                assert!(row.contains(&format!("%   {active}")), "{row}");
+                assert_eq!(locate(&a, active), (x + 4, y));
+                for gap in x + 1..=x + 3 {
+                    assert_eq!(mono[(gap, y)].symbol(), " ");
+                    assert!(!pointer(&mut a, Down(Left), gap, y, 0));
+                    assert!(!pointer(&mut a, ScrollUp, gap, y, 0));
+                }
+            } else {
+                for label in active.split_whitespace() {
+                    assert!(!row.contains(label), "{row}");
+                }
+                assert!(!pointer(&mut a, Down(Left), x, y, 0));
+            }
+            assert_eq!(a.player.volume(), 80);
+            assert_eq!(a.player.repeat, Repeat::One);
+            assert!(a.player.shuffled());
+        }
+    }
+}
+
+#[test]
 fn playbar_modes_resize_and_streaming_repeat_one_restarts_the_same_song() {
     use vibes::playback::{Repeat, Status, Update};
     let mut a = left(120, 35);
-    click(&mut a, "Shuffle");
+    click(&mut a, "⤨");
     assert!(a.player.shuffled());
     a.resize(80, 24);
-    click(&mut a, "S*");
+    click(&mut a, "⤨");
     assert!(!a.player.shuffled());
-    click(&mut a, "RP");
+    click(&mut a, "⇄");
     assert_eq!(a.player.repeat, Repeat::All);
-    click(&mut a, "RA");
+    click(&mut a, "⇄");
     assert_eq!(a.player.repeat, Repeat::One);
-    click(&mut a, "R1");
+    click(&mut a, "⇄1");
     assert_eq!(a.player.repeat, Repeat::Off);
 
     let mut a = App::music(Config::default(), true);
     a.resize(120, 35);
     a.show_music(signed_page(true));
     a.play_music(11);
-    click(&mut a, "Repeat");
+    click(&mut a, "⇄");
     a.notice.clear();
-    click(&mut a, "Repeat all");
+    click(&mut a, "⇄");
     assert_eq!(a.player.repeat, Repeat::One);
     let live = a.player.intent();
     a.player.apply(Update {

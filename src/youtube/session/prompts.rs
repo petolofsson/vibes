@@ -200,23 +200,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                     dirty = interaction.pointer != Feedback::Idle;
                     interaction.pointer = Feedback::Idle;
-                    let Some(mut seq) = chord(key) else { continue };
-                    if keys.find(&seq) == Some(Quit) {
-                        prefix = None;
-                    }
-                    if let Some((first, _)) = prefix
-                        .take()
-                        .filter(|(_, t)| t.elapsed() < Duration::from_millis(1500))
-                    {
-                        if keys.find(&seq) == Some(Cancel) {
-                            continue;
-                        }
-                        seq = format!("{first} {seq}");
-                    } else if !keys.continuations(&seq).is_empty() {
-                        prefix = Some((seq, Instant::now()));
-                        continue;
-                    }
-                    if let Some(action) = keys.find(&seq) {
+                    if let Some(action) = crate::terminal::prompt_action(keys, key, &mut prefix) {
                         if confirming {
                             if action == Open && visible {
                                 return Ok(Quit);

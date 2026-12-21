@@ -6,6 +6,10 @@ See the [roadmap](../ROADMAP.md) for the latest verification and the [handoff](.
 
 ### Playback reliability
 
+**2026-12-21 · Linux · private playback update.** All 32 transfer checks passed, including interrupted requests, combined MP4 playback with video off and saved audio replay with lookup disabled. The [35-second release run and resolver measurements](performance.md#resolver-reuse-and-saved-audio) used generated audio and synthetic format data. The separate resolver process held about 58 MiB after 128 additional lookups. The [earlier live timings](performance.md#live-playback-timings), queue wrap and eight-hour run predate resolver reuse.
+
+The owner requested a restart and deferred further listening. The updated `--youtube` process started. Neither that launch nor a prefetch redirect warning confirms the result for the previously denied song. Live switch times, audible continuity, radio after a playlist and sustained memory with the resolver remain open.
+
 **2026-12-20 · Linux · working tree based on `c42a982`.** The [audio decision](decisions/0002-audio.md#phase-61--buffered-listening-and-queue-intros--2026-12-19) covers the RAM buffer and queue. The [provider decision](decisions/0003-providers.md) covers consent, link expiry and the single verified media redirect. See the [disconnect measurements](performance.md#buffered-playback-during-a-disconnect) and [automated check](../handoff.md#run-the-test).
 
 | Offline check | Result |
@@ -45,9 +49,11 @@ The [switch tests](performance.md#first-selection-and-manual-switches) verified 
 
 ### Spotify terminal player
 
+**2026-12-21 · Linux · source build.** The [separate test player](../examples/spotify_stream.rs) now asks for a Spotify Connect device by default. Use `--browser-player` to request browser audio. Simulated device selection, transfer and queue recovery passed. Live Connect playback still needs verification with an authorized Premium device. The December 16 ZIP is unchanged.
+
 **2026-12-16 · Private Linux x86_64 build** — The owner reported that the tester’s Spotify TUI run worked. The package supplied was `vibes-spotify-tui-linux-x86_64.zip`, build `9393e91-local-c2fd3090727c`. This is one overall result. The browser, distribution, use of other Spotify devices and individual checks for sound, navigation, queue transitions and exit were not reported separately.
 
-The [test procedure](../INSTALL_SPOTIFY_STREAM.md) uses a Premium account and a ten-minute session. After sign-in and **Enable audio**, the shared Ratatui player handles search, playlists, queue and playback controls. The browser tab plays the stream. Local verification covered extracted checksums, terminal consent and cancellation, simulated catalog and playback events, and the browser page with a simulated SDK in light and dark Firefox. Repeat the individual checks on the next build and record only the outcomes.
+The December 16 build used the browser path in the [test procedure](../INSTALL_SPOTIFY_STREAM.md) with a Premium account and a ten-minute session. After sign-in and **Enable audio**, the shared Ratatui player handled search, playlists, queue and playback controls. The browser tab played the stream. Local verification covered extracted checksums, terminal consent and cancellation, simulated catalog and playback events, and the browser page with a simulated SDK in light and dark Firefox. Repeat the individual checks on the next build and record only the outcomes.
 
 ### Two-launch check
 
