@@ -83,7 +83,7 @@ pub(super) fn binding(
     cache_enabled: bool,
 ) -> String {
     let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-    let revision = if audio { "v3" } else { "v2" };
+    let revision = if audio { "v4" } else { "v2" };
     let consent = format!("{revision}/{scope}/{audio}/{radio}/{cache_enabled}/{desktop}");
     URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
 }
@@ -270,7 +270,8 @@ esac
         let approved = binding(&client, scope, true, true, true);
         let old = |audio: bool, radio: bool| {
             let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-            let consent = format!("v2/{scope}/{audio}/{radio}/true/{desktop}");
+            let revision = if audio { "v3" } else { "v2" };
+            let consent = format!("{revision}/{scope}/{audio}/{radio}/true/{desktop}");
             URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
         };
         assert_ne!(approved, old(true, true));

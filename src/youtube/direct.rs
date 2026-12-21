@@ -4,6 +4,7 @@ mod streams;
 mod transfer;
 use super::{api, external::TrackId};
 use crate::audio::{Backend, Media, PipeSeek, startup};
+use crate::diagnostics::log;
 use std::{io, os::unix::fs::MetadataExt, path::Path, process::Stdio, time::Duration};
 pub(super) use streams::Streams;
 use streams::{Lookup, Preparation, Shared};
@@ -158,6 +159,62 @@ async fn resolve(
     if let Some(url) = links.lock().await.get(id) {
         return Ok(url);
     }
+    resolve_fresh(id, cancel, links, Preferred::Webm).await
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Preferred {
+    Webm,
+    M4a,
+}
+
+impl Preferred {
+    fn selector(self, saver: bool) -> &'static str {
+        match (self, saver) {
+            (Self::Webm, false) => {
+                "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]"
+            }
+            (Self::Webm, true) => {
+                "worstaudio[protocol=https][ext=webm]/worstaudio[protocol=https][ext=m4a]"
+            }
+            (Self::M4a, false) => {
+                "bestaudio[protocol=https][ext=m4a]/bestaudio[protocol=https][ext=webm]"
+            }
+            (Self::M4a, true) => {
+                "worstaudio[protocol=https][ext=m4a]/worstaudio[protocol=https][ext=webm]"
+            }
+        }
+    }
+
+    fn alternate(failed: &Url) -> Self {
+        // A MIME hint can only reorder the two fixed selections. Assume
+        // the normal WebM preference if the link has no format hint.
+        if failed
+            .query_pairs()
+            .any(|(k, v)| k == "mime" && v == "audio/mp4")
+        {
+            Self::Webm
+        } else {
+            Self::M4a
+        }
+    }
+}
+
+async fn resolve_fresh(
+    id: &TrackId,
+    cancel: &mut oneshot::Receiver<()>,
+    links: &Shared,
+    preferred: Preferred,
+) -> Result<Url, PlayError> {
+    #[cfg(test)]
+    {
+        let mut links = links.lock().await;
+        if let Some(mut url) = links.fixture.clone() {
+            url.query_pairs_mut().append_pair("id", id.as_str());
+            links.remember(id.clone(), &url, Zeroizing::new(url.to_string()));
+            return Ok(url);
+        }
+    }
     let cached = links.lock().await.verified.clone();
     let installation = resolver::select(cached.as_ref(), cancel)
         .await
@@ -170,11 +227,7 @@ async fn resolve(
     links.lock().await.verified = Some(installation);
     cmd.args([
         "--format",
-        if links.lock().await.saver {
-            "worstaudio[protocol=https][ext=webm]/worstaudio[protocol=https][ext=m4a]"
-        } else {
-            "bestaudio[protocol=https][ext=webm]/bestaudio[protocol=https][ext=m4a]"
-        },
+        preferred.selector(links.lock().await.saver),
         "--get-url",
         "--batch-file",
         "-",
@@ -236,18 +289,20 @@ enum Playback {
 #[derive(Default)]
 struct Recovery {
     retries: transfer::Retries,
-    refreshed: bool,
+    replacement: Option<Preferred>,
 }
 
 impl Recovery {
     fn refresh(&mut self, error: StreamError) -> Result<(), PlayError> {
-        match error {
-            StreamError::Retry(..) | StreamError::Refresh(..) if !self.refreshed => {
-                self.refreshed = true;
-                Ok(())
-            }
-            _ => Err(error.details()),
+        if self.replacement.is_some() {
+            return Err(error.details());
         }
+        self.replacement = Some(match error {
+            StreamError::Retry(..) => Preferred::Webm,
+            StreamError::Refresh(_, _, preferred) => preferred,
+            StreamError::Stop(..) => return Err(error.details()),
+        });
+        Ok(())
     }
 }
 
@@ -310,6 +365,7 @@ async fn decode(
                 }
             }
         }
+        let positioned = previous.is_none();
         if previous != Some(intent) {
             timeout(LIMIT, backend.control(intent, previous)).await??;
             previous = Some(intent);
@@ -320,6 +376,13 @@ async fn decode(
         // Only the owner of the transfer can authorize queue advance.
         if status.status == Status::Ended {
             return Ok(Playback::Ended(status));
+        }
+        if positioned {
+            log::timing(if status.status == Status::Paused {
+                "paused"
+            } else {
+                "playing"
+            });
         }
         events.send_if_modified(|o| {
             if *o == status {
@@ -455,14 +518,19 @@ async fn close_decoder(slot: &mut Option<Backend>) -> Result<(), StreamError> {
     Ok(())
 }
 
-async fn ready_decoder(slot: &mut Option<Backend>) -> Result<&mut Backend, StreamError> {
-    // At EOF the output can still be draining. Fence the old file's events
-    // and check the child is responsive before giving it the new pipe.
+async fn stop_or_retire(slot: &mut Option<Backend>, limit: Duration) -> Result<(), StreamError> {
     if let Some(backend) = slot
-        && !matches!(timeout(LIMIT, backend.stop()).await, Ok(Ok(())))
+        && !matches!(timeout(limit, backend.stop()).await, Ok(Ok(())))
     {
         close_decoder(slot).await?;
     }
+    Ok(())
+}
+
+async fn ready_decoder(slot: &mut Option<Backend>) -> Result<&mut Backend, StreamError> {
+    // At EOF the output can still be draining. A manual switch can also
+    // spend seconds resolving a link after the initial stop. Recheck mpv.
+    stop_or_retire(slot, LIMIT).await?;
     if let Some(backend) = slot {
         return Ok(backend);
     }
@@ -493,12 +561,19 @@ async fn play_attempt(
     events: &watch::Sender<Update>,
 ) -> Result<(), StreamError> {
     let open = async {
-        match prepared.stream.take().filter(|s| s.url() == &url) {
-            Some(stream) => Ok(stream),
-            None => transfer::open(url, retries).await,
+        match prepared.intro(&url).await {
+            Some(stream) => {
+                log::timing("intro_ready");
+                Ok(stream)
+            }
+            None => {
+                log::timing("link_ready");
+                transfer::open(url, retries).await
+            }
         }
     };
     let (backend, stream) = ready_stream(slot, open).await?;
+    log::timing("decoder_ready");
     play_stream(
         backend,
         stream,
@@ -517,12 +592,26 @@ async fn play(
     mut cancel: oneshot::Receiver<()>,
     mut prepared: Preparation,
     slot: &mut Option<Backend>,
+    closing: Option<Closing>,
 ) -> Result<(), PlayError> {
     let mut recovery = Recovery::default();
+    // Stop the old file while resolving the new link, even when lookup
+    // fails or this selection is cancelled. Only pass on a responsive mpv.
+    let mut closing = closing;
     loop {
-        let error = match lookup_url(&id, &mut cancel, &prepared.links, prepared.lookup.take())
-            .await
-        {
+        let link = if let Some(preferred) = recovery.replacement {
+            resolve_fresh(&id, &mut cancel, &prepared.links, preferred).await
+        } else {
+            let lookup = lookup_url(&id, &mut cancel, &prepared.links, prepared.lookup.take());
+            if let Some(worker) = closing.take() {
+                let (stopped, link) = tokio::join!(stop_previous(worker), lookup);
+                *slot = stopped?;
+                link
+            } else {
+                lookup.await
+            }
+        };
+        let error = match link {
             Ok(url) => tokio::select! {
                 biased;
                 _ = &mut cancel => return Ok(()),
@@ -532,7 +621,9 @@ async fn play(
                 }
             },
             Err(CANCELLED_LOOKUP) => return Ok(()),
-            Err(("resolver_timeout", message)) => StreamError::Refresh("resolver_timeout", message),
+            Err(("resolver_timeout", message)) => {
+                StreamError::Refresh("resolver_timeout", message, Preferred::Webm)
+            }
             Err(failure) => return Err(failure),
         };
         close_decoder(slot).await.map_err(|e| e.details())?;
@@ -542,9 +633,52 @@ async fn play(
         events.send_modify(|o| o.status = Status::Recovering);
         tokio::select! {
             _ = &mut cancel => return Ok(()),
-            _ = tokio::time::sleep(transfer::backoff(500)) => (),
+            _ = tokio::time::sleep(super::backoff(500)) => (),
         }
     }
+}
+
+type Worker = JoinHandle<Option<Backend>>;
+type Closing = (Worker, oneshot::Sender<()>);
+
+async fn stop_previous((task, done): Closing) -> Result<Option<Backend>, PlayError> {
+    let mut slot = task
+        .await
+        .map_err(|_| ("decoder_close", "Player stopped"))?;
+    // A skip can interrupt another IPC command. Discard the child if it
+    // replies out of sequence or cannot confirm the stop promptly.
+    stop_or_retire(&mut slot, Duration::from_millis(250))
+        .await
+        .map_err(|e| e.details())?;
+    let _ = done.send(());
+    Ok(slot)
+}
+
+#[derive(Default)]
+pub(super) struct Handoff {
+    decoder: Option<Backend>,
+    closing: Option<Worker>,
+}
+
+impl Handoff {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn decoder_pid(&self) -> Option<u32> {
+        self.decoder.as_ref().map(Backend::pid)
+    }
+
+    pub fn from_decoder(decoder: Option<Backend>) -> Self {
+        Self {
+            decoder,
+            closing: None,
+        }
+    }
+}
+
+async fn close_task(task: Worker) -> io::Result<()> {
+    if let Some(backend) = task.await.map_err(io::Error::other)? {
+        backend.close().await?;
+    }
+    Ok(())
 }
 
 pub(super) struct Active {
@@ -552,26 +686,28 @@ pub(super) struct Active {
     events: watch::Receiver<Update>,
     held: Option<Update>,
     stop: oneshot::Sender<()>,
-    task: JoinHandle<Option<Backend>>,
+    task: Worker,
+    retiring: Option<oneshot::Receiver<()>>,
 }
 
 impl Active {
-    pub fn start(
-        streams: &mut Streams,
-        id: TrackId,
-        intent: Intent,
-        decoder: Option<Backend>,
-    ) -> Self {
-        let lookup = streams.take(&id);
-        Self::start_prepared(id, intent, decoder, lookup)
+    pub fn start(streams: &mut Streams, id: TrackId, intent: Intent, handoff: Handoff) -> Self {
+        let lookup = if handoff.decoder.is_some() {
+            streams.take_at_end(&id)
+        } else {
+            streams.take(&id)
+        };
+        Self::start_prepared(id, intent, handoff, lookup)
     }
 
-    fn start_prepared(
-        id: TrackId,
-        intent: Intent,
-        mut decoder: Option<Backend>,
-        lookup: Preparation,
-    ) -> Self {
+    fn start_prepared(id: TrackId, intent: Intent, handoff: Handoff, lookup: Preparation) -> Self {
+        log::timing(if handoff.closing.is_some() {
+            "switch"
+        } else if handoff.decoder.is_some() {
+            "advance"
+        } else {
+            "start"
+        });
         let (commands, rx) = watch::channel(intent);
         let (tx, events) = watch::channel(Update {
             generation: intent.generation,
@@ -581,10 +717,23 @@ impl Active {
             duration: 0,
         });
         let (stop, cancel) = oneshot::channel();
+        let mut decoder = handoff.decoder;
+        let (closing, retiring) = handoff
+            .closing
+            .map(|task| {
+                let (done, wait) = oneshot::channel();
+                ((task, done), wait)
+            })
+            .unzip();
 
         let task = tokio::spawn(async move {
-            let result = play(id, rx, &tx, cancel, lookup, &mut decoder).await;
-            if result.is_ok() && tx.borrow().status == Status::Ended {
+            let result = play(id, rx, &tx, cancel, lookup, &mut decoder, closing).await;
+            if result.is_ok()
+                && matches!(
+                    tx.borrow().status,
+                    Status::Ended | Status::Playing | Status::Paused
+                )
+            {
                 return decoder;
             }
             let closed = close_decoder(&mut decoder).await.map_err(|e| e.details());
@@ -600,6 +749,7 @@ impl Active {
             held: None,
             stop,
             task,
+            retiring,
         }
     }
 
@@ -641,6 +791,7 @@ impl Active {
                 held: None,
                 stop,
                 task,
+                retiring: None,
             },
             rx,
             control,
@@ -648,6 +799,9 @@ impl Active {
     }
 
     pub fn send(&self, intent: Intent) {
+        if self.commands.borrow().seek != intent.seek {
+            log::timing("seek");
+        }
         self.commands.send_replace(intent);
     }
     // A replacement screen can outlive the stream. Coalesce progress and
@@ -679,6 +833,11 @@ impl Active {
             }
         }
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn observer(&self) -> watch::Receiver<Update> {
+        self.events.clone()
+    }
+
     #[cfg(test)]
     pub(super) async fn abort_for_test(&self) {
         self.task.abort();
@@ -687,22 +846,98 @@ impl Active {
         }
     }
 
+    pub async fn replace(self) -> Handoff {
+        let _ = self.stop.send(());
+        // Bound rapid skips to one retiring worker and one foreground lookup.
+        if let Some(wait) = self.retiring {
+            let _ = wait.await;
+        }
+        Handoff {
+            decoder: None,
+            closing: Some(self.task),
+        }
+    }
+
     pub async fn finish(self) -> io::Result<Option<Backend>> {
+        if self.events.borrow().status != Status::Ended {
+            self.close().await?;
+            return Ok(None);
+        }
         let _ = self.stop.send(());
         self.task.await.map_err(io::Error::other)
     }
 
     pub async fn close(self) -> io::Result<()> {
-        if let Some(backend) = self.finish().await? {
-            backend.close().await?;
-        }
-        Ok(())
+        let _ = self.stop.send(());
+        close_task(self.task).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn switch_overlaps_lookup_with_shutdown_and_joins_both_on_cancel() {
+        let intent = Player::local(&[1], true).intent();
+        let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+        let mut streams = Streams::default();
+        let mut prepared = streams.take(&id);
+        let (started, lookup_started) = oneshot::channel();
+        let (dropped, lookup_dropped) = oneshot::channel::<()>();
+        prepared.lookup = Some(Box::pin(async move {
+            let _guard = dropped;
+            started.send(()).unwrap();
+            std::future::pending().await
+        }));
+        let (mut old, _) = Active::simulated(intent, Status::Playing);
+        let (release, wait) = oneshot::channel();
+        let worker = old.task;
+        old.task = tokio::spawn(async move {
+            let result = worker.await.unwrap();
+            wait.await.unwrap();
+            result
+        });
+        let handoff = old.replace().await;
+        let next = Active::start_prepared(id, intent, handoff, prepared);
+        lookup_started.await.unwrap();
+        let mut close = tokio::spawn(next.close());
+        assert!(lookup_dropped.await.is_err());
+        assert!(timeout(Duration::from_secs(1), &mut close).await.is_err());
+        release.send(()).unwrap();
+        close.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_fast_link_cannot_start_a_second_decoder_during_shutdown() {
+        let intent = Player::local(&[1], true).intent();
+        let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+        let mut prepared = Streams::default().take(&id);
+        let (started, lookup_started) = oneshot::channel();
+        prepared.lookup = Some(Box::pin(async move {
+            started.send(()).unwrap();
+            Ok(Some(Url::parse("https://example.invalid/audio").unwrap()))
+        }));
+        let (release, wait) = oneshot::channel();
+        let handoff = Handoff {
+            decoder: None,
+            closing: Some(tokio::spawn(async move {
+                wait.await.unwrap();
+                None
+            })),
+        };
+        let mut active = Active::start_prepared(id, intent, handoff, prepared);
+        lookup_started.await.unwrap();
+        assert!(
+            timeout(Duration::from_secs(1), active.update())
+                .await
+                .is_err()
+        );
+        let closing = tokio::spawn(active.close());
+        tokio::task::yield_now().await;
+        release.send(()).unwrap();
+        closing.await.unwrap().unwrap();
+    }
 
     #[test]
     fn only_one_new_link_per_track_even_after_partial_recovery() {
@@ -712,14 +947,22 @@ mod tests {
             Err(("rate_limited", "rate limited"))
         );
         recovery
-            .refresh(StreamError::Refresh("link_gone", "expired"))
+            .refresh(StreamError::Refresh(
+                "link_gone",
+                "expired",
+                Preferred::Webm,
+            ))
             .unwrap();
         assert_eq!(
             recovery.refresh(StreamError::Retry("connection_lost", "lost")),
             Err(("connection_lost", "lost"))
         );
         assert_eq!(
-            recovery.refresh(StreamError::Refresh("link_gone", "expired")),
+            recovery.refresh(StreamError::Refresh(
+                "link_gone",
+                "expired",
+                Preferred::Webm
+            )),
             Err(("link_gone", "expired"))
         );
     }
@@ -781,7 +1024,22 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires the reviewed local resolver, offline version check only"]
     async fn resolver_preflight() {
-        preflight().await.unwrap();
+        let (_hold, mut cancel) = oneshot::channel();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let installation = resolver::select(None, &mut cancel).await.unwrap();
+            let probe = start.elapsed();
+            let start = std::time::Instant::now();
+            let verified = resolver::select(Some(&installation), &mut cancel)
+                .await
+                .unwrap();
+            eprintln!(
+                "probe_us={} recheck_us={}",
+                probe.as_micros(),
+                start.elapsed().as_micros()
+            );
+            assert_eq!(verified, installation);
+        }
     }
 
     #[test]
@@ -861,14 +1119,22 @@ mod tests {
                     rx.wait_for(|u| u.status == Status::Playing && u.seconds >= 1)
                         .await
                         .unwrap();
-                    Err(StreamError::Refresh("link_gone", "expired"))
+                    Err(StreamError::Refresh(
+                        "link_gone",
+                        "expired",
+                        Preferred::Webm,
+                    ))
                 },
             );
             let failure = timeout(Duration::from_secs(8), fail).await;
             backend.close().await.unwrap();
             assert_eq!(
                 failure.unwrap(),
-                Err(StreamError::Refresh("link_gone", "expired"))
+                Err(StreamError::Refresh(
+                    "link_gone",
+                    "expired",
+                    Preferred::Webm
+                ))
             );
             let position = rx.borrow().seconds;
             assert!(position > intent.seconds);

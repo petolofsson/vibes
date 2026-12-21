@@ -1,10 +1,10 @@
 //! Credential-free, bounded media reads. Only verified contiguous bytes reach mpv.
-use super::{LIMIT, MAX_AUDIO, api};
+use super::{LIMIT, MAX_AUDIO, Preferred, api};
 use reqwest::{
     Client, Response,
     header::{
         ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderValue,
-        IF_RANGE, RANGE,
+        IF_RANGE, LOCATION, RANGE,
     },
 };
 use std::{
@@ -19,9 +19,9 @@ use tokio::{
 use url::Url;
 
 const WINDOW: u64 = 10 * 1024 * 1024;
-const MAX_PREFIX: u64 = 512 * 1024;
+pub(super) const MAX_PREFIX: u64 = 512 * 1024;
 
-// Estimate ten seconds of encoded bytes. The response headers, never these
+// Estimate fifteen seconds of encoded bytes. The response headers, never these
 // optional URL hints, determine the actual representation and its size.
 fn prefix_size(url: &Url) -> u64 {
     let duration = u64::from(super::duration_hint(url));
@@ -31,9 +31,9 @@ fn prefix_size(url: &Url) -> u64 {
         && sizes.next().is_none()
         && duration > 0
     {
-        (size * 10).div_ceil(duration).min(size).min(MAX_PREFIX)
+        (size * 15).div_ceil(duration).min(size).min(MAX_PREFIX)
     } else {
-        200_000 // 160 kbit/s
+        300_000 // 160 kbit/s
     }
 }
 
@@ -42,22 +42,26 @@ const READ_LIMIT: Duration = Duration::from_secs(8);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Error {
     Retry(&'static str, &'static str),
-    Refresh(&'static str, &'static str),
+    Refresh(&'static str, &'static str, Preferred),
     Stop(&'static str, &'static str),
 }
 use Error::*;
 
 #[derive(Default)]
-pub(super) struct Retries(u8);
+pub(super) struct Retries {
+    attempts: u8,
+    redirected: bool,
+}
 
 impl Retries {
     pub(super) async fn retry(&mut self, error: Error) -> Result<(), Error> {
-        match error {
-            Retry(code, _) if self.0 < 3 => {
+        // Give a short outage time to clear without adding requests.
+        let delays = [250, 1_000, 4_000];
+        match (error, delays.get(usize::from(self.attempts))) {
+            (Retry(code, _), Some(&base_ms)) => {
                 crate::diagnostics::log::warn("stream_resume", code);
-                let delay = backoff(250 << self.0);
-                self.0 += 1;
-                sleep(delay).await;
+                self.attempts += 1;
+                sleep(super::super::backoff(base_ms)).await;
                 Ok(())
             }
             _ => Err(error),
@@ -70,30 +74,87 @@ impl Error {
     // to the listener. Neither field accepts data from the HTTP response.
     pub(super) fn details(self) -> super::PlayError {
         match self {
-            Retry(code, message) | Refresh(code, message) | Stop(code, message) => (code, message),
+            Retry(code, message) | Refresh(code, message, _) | Stop(code, message) => {
+                (code, message)
+            }
         }
     }
 }
 
-pub(super) fn backoff(base_ms: u64) -> Duration {
-    let mut byte = [0];
-    // Jitter is for spacing requests. The base delay is sufficient if
-    // system randomness is unavailable.
-    let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut byte);
-    Duration::from_millis(base_ms + u64::from(byte[0]))
+fn moved(code: u16) -> bool {
+    matches!(code, 301 | 302 | 303 | 307 | 308)
+}
+
+// Only the first foreground request may move. Never splice bytes from
+// different URLs or send a credential, referrer or previous request header.
+fn redirect_target(original: &Url, headers: &reqwest::header::HeaderMap) -> Option<Url> {
+    let mut locations = headers.get_all(LOCATION).iter();
+    let target = super::media_url(locations.next()?.to_str().ok()?).ok()?;
+    if locations.next().is_some() || &target == original || super::streams::expired(&target) {
+        return None;
+    }
+    // Both URLs must identify the same representation. Reject duplicates,
+    // including encoded aliases. Routing parameters may legitimately change.
+    fn field<'a>(url: &'a Url, name: &str) -> Option<Option<std::borrow::Cow<'a, str>>> {
+        let mut values = url.query_pairs().filter(|(k, _)| k == name);
+        let value = values.next().map(|(_, v)| v);
+        if values.next().is_some()
+            || value
+                .as_ref()
+                .is_some_and(|v| !super::super::printable(v, super::MAX_LINK))
+        {
+            return None;
+        }
+        Some(value)
+    }
+    for key in [
+        "id", "itag", "expire", "mime", "clen", "lmt", "dur", "source",
+    ] {
+        let value = field(original, key)?;
+        if value != field(&target, key)? {
+            return None;
+        }
+        match key {
+            "id" => {
+                value?;
+            }
+            "itag" | "expire" => {
+                value?.parse::<u64>().ok()?;
+            }
+            "mime" if !matches!(value.as_deref(), None | Some("audio/webm" | "audio/mp4")) => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    Some(target)
 }
 
 fn check_status(code: u16, url: &Url) -> Result<(), Error> {
     match code {
         200 | 206 => Ok(()),
-        // Never follow Location. Discard this source and let the existing
-        // single refresh resolve the original track ID independently.
-        301 | 302 | 303 | 307 | 308 => Err(Refresh("link_moved", "Audio link moved. Retry track")),
-        403 | 410 if super::streams::expired(url) => {
-            Err(Refresh("link_expired", "Audio link denied or expired"))
-        }
-        403 => Err(Refresh("link_denied", "Audio link denied or expired")),
-        410 => Err(Refresh("link_gone", "Audio link denied or expired")),
+        // A chain, an unverified destination or a mid-song move can only
+        // use the existing independent resolution of the original song.
+        code if moved(code) => Err(Refresh(
+            "link_moved",
+            "Audio redirected. Try another track",
+            Preferred::alternate(url),
+        )),
+        403 | 410 if super::streams::expired(url) => Err(Refresh(
+            "link_expired",
+            "Audio link expired. Retry track",
+            Preferred::Webm,
+        )),
+        403 => Err(Refresh(
+            "link_denied",
+            "Audio link denied (403). Try another track",
+            Preferred::alternate(url),
+        )),
+        410 => Err(Refresh(
+            "link_gone",
+            "Audio link gone (410). Try another track",
+            Preferred::alternate(url),
+        )),
         408 | 500 | 502..=504 => Err(Retry("server_unavailable", "Audio server unavailable")),
         429 => Err(Stop("rate_limited", "Audio rate limited. Try later")),
         300..=399 => Err(Stop("redirect_refused", "Audio redirect refused")),
@@ -115,7 +176,7 @@ fn match_family(url: &Url, peers: &mut Vec<SocketAddr>) {
 struct Source {
     url: Url,
     peers: Vec<SocketAddr>,
-    client: Client,
+    client: Option<Client>,
 }
 
 struct Audio {
@@ -130,7 +191,7 @@ struct Part {
 }
 
 impl Part {
-    async fn read(mut self, mut offset: u64, mut append: impl FnMut(&[u8])) -> Result<(), Error> {
+    async fn read(&mut self, mut offset: u64, mut append: impl FnMut(&[u8])) -> Result<(), Error> {
         while offset < self.end {
             let bytes = timeout(READ_LIMIT, self.response.chunk())
                 .await
@@ -207,15 +268,27 @@ fn range_total(value: &str, start: u64, length: u64, window: u64) -> Result<u64,
 
 impl Source {
     async fn connect(url: Url) -> Result<Self, Error> {
+        #[cfg(test)]
+        if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
+            return Ok(Self {
+                peers: vec![SocketAddr::from(([127, 0, 0, 1], url.port().unwrap()))],
+                url,
+                client: Some(api::https().unwrap().https_only(false).build().unwrap()),
+            });
+        }
         let host = url
             .domain()
             .ok_or(Stop("invalid_host", "Invalid audio host"))?;
         let mut peers = api::addresses(host)
             .await
-            .map_err(|_| Refresh("host_unavailable", "Audio host unavailable"))?;
+            .map_err(|_| Retry("host_unavailable", "Audio host unavailable"))?;
         match_family(&url, &mut peers);
         if peers.is_empty() {
-            return Err(Refresh("network_changed", "Audio network changed"));
+            return Err(Refresh(
+                "network_changed",
+                "Audio network changed",
+                Preferred::Webm,
+            ));
         }
         let client = api::https()
             .map_err(|_| Stop("tls_setup", "Audio TLS unavailable"))?
@@ -223,7 +296,11 @@ impl Source {
             .resolve_to_addrs(host, &peers)
             .build()
             .map_err(|_| Stop("client_setup", "Audio client unavailable"))?;
-        Ok(Self { url, peers, client })
+        Ok(Self {
+            url,
+            peers,
+            client: Some(client),
+        })
     }
 
     async fn request(
@@ -232,9 +309,21 @@ impl Source {
         window: u64,
         expected: Option<&Audio>,
     ) -> Result<(Part, Audio), Error> {
+        let response = self.send(start, window, expected).await?;
+        self.validate(response, start, window, expected)
+    }
+
+    async fn send(
+        &self,
+        start: u64,
+        window: u64,
+        expected: Option<&Audio>,
+    ) -> Result<Response, Error> {
         let end = (start + window).min(expected.map_or(MAX_AUDIO, |a| a.total));
         let mut request = self
             .client
+            .as_ref()
+            .ok_or(Stop("client_setup", "Audio client unavailable"))?
             .get(self.url.clone())
             .header(RANGE, format!("bytes={start}-{}", end - 1))
             .header(ACCEPT_ENCODING, "identity");
@@ -251,6 +340,16 @@ impl Source {
         {
             return Err(Stop("unexpected_peer", "Unexpected audio server"));
         }
+        Ok(response)
+    }
+
+    fn validate(
+        &self,
+        response: Response,
+        start: u64,
+        window: u64,
+        expected: Option<&Audio>,
+    ) -> Result<(Part, Audio), Error> {
         let code = response.status().as_u16();
         check_status(code, &self.url)?;
         let length = response
@@ -289,7 +388,11 @@ impl Source {
         } else if start != 0 {
             // A server ignoring Range or rejecting If-Range sent a whole new
             // representation. Never append its header to the middle of a file.
-            return Err(Refresh("range_ignored", "Audio source needs restarting"));
+            return Err(Refresh(
+                "range_ignored",
+                "Audio source needs restarting",
+                Preferred::Webm,
+            ));
         } else {
             length
         };
@@ -302,7 +405,11 @@ impl Source {
                 || old.total != total
                 || (old.etag.is_some() && old.etag != etag))
         {
-            return Err(Refresh("source_changed", "Audio source changed"));
+            return Err(Refresh(
+                "source_changed",
+                "Audio source changed",
+                Preferred::Webm,
+            ));
         }
         Ok((
             Part {
@@ -318,7 +425,12 @@ impl Source {
     }
 
     async fn open(self) -> Result<Stream, Error> {
-        let (first, audio) = self.request(0, WINDOW, None).await?;
+        let response = self.send(0, WINDOW, None).await?;
+        self.start(response)
+    }
+
+    fn start(self, response: Response) -> Result<Stream, Error> {
+        let (first, audio) = self.validate(response, 0, WINDOW, None)?;
         Ok(Stream {
             source: self,
             audio,
@@ -327,36 +439,79 @@ impl Source {
         })
     }
 
-    async fn preload(self) -> Result<Stream, Error> {
+    async fn preload(self, promote: impl Future) -> Result<Stream, Error> {
         let limit = prefix_size(&self.url);
-        let (part, audio) = self.request(0, limit, None).await?;
+        let (mut part, audio) = self.request(0, limit, None).await?;
         if part.end > limit {
             // The server ignored Range. Never read a full song speculatively.
             return Err(BAD_RANGE);
         }
         let mut prefix = Vec::with_capacity(part.end as usize);
-        part.read(0, |bytes| prefix.extend_from_slice(bytes))
-            .await?;
+        // Each chunk is validated and appended before the next await. At
+        // promotion hand off the remaining response with the bytes so far.
+        let partial = tokio::select! {
+            biased;
+            result = part.read(0, |bytes| prefix.extend_from_slice(bytes)) => {
+                result?;
+                false
+            }
+            _ = promote => true,
+        };
         Ok(Stream {
             source: self,
             audio,
-            first: None,
+            first: partial.then_some(part),
             prefix,
         })
     }
 }
 
-pub(super) async fn preload(url: Url) -> Option<Stream> {
-    timeout(LIMIT, async { Source::connect(url).await?.preload().await })
-        .await
-        .ok()?
-        .ok()
+pub(super) async fn preload(
+    url: Url,
+    promote: tokio::sync::oneshot::Receiver<()>,
+) -> Option<Stream> {
+    timeout(LIMIT, async {
+        let mut stream = Source::connect(url).await?.preload(promote).await?;
+        // Never keep a connection pool per song. A promoted partial response
+        // still needs its live connection, a finished intro only needs bytes.
+        if stream.first.is_none() {
+            stream.source.client = None;
+            stream.source.peers = Vec::new();
+        }
+        Ok::<_, Error>(stream)
+    })
+    .await
+    .unwrap_or(Err(Retry("preload_timeout", "Audio preload timed out")))
+    .inspect_err(|error| crate::diagnostics::log::warn("stream_preload", error.details().0))
+    .ok()
 }
 
 pub(super) async fn open(url: Url, retries: &mut Retries) -> Result<Stream, Error> {
+    open_with(url, retries, Source::connect).await
+}
+
+async fn open_with(
+    mut url: Url,
+    retries: &mut Retries,
+    connect: impl AsyncFn(Url) -> Result<Source, Error>,
+) -> Result<Stream, Error> {
     loop {
         let connection = timeout(LIMIT, async {
-            Source::connect(url.clone()).await?.open().await
+            let source = connect(url.clone()).await?;
+            let response = source.send(0, WINDOW, None).await?;
+            if !retries.redirected
+                && moved(response.status().as_u16())
+                && let Some(target) = redirect_target(&url, response.headers())
+            {
+                drop(response);
+                drop(source);
+                retries.redirected = true;
+                url = target;
+                // Re-pin DNS and validate the TLS peer with a new anonymous
+                // client. A transport retry stays on this destination.
+                return connect(url.clone()).await?.open().await;
+            }
+            source.start(response)
         })
         .await
         .unwrap_or(Err(Retry("connect_timeout", "Audio connection timed out")));
@@ -368,6 +523,28 @@ pub(super) async fn open(url: Url, retries: &mut Retries) -> Result<Stream, Erro
 }
 
 impl Stream {
+    #[cfg(test)]
+    pub(super) fn cached_intro(url: Url, len: usize) -> Self {
+        Self {
+            source: Source {
+                url,
+                peers: Vec::new(),
+                client: None,
+            },
+            audio: Audio {
+                format: "matroska",
+                total: len as u64,
+                etag: None,
+            },
+            first: None,
+            prefix: vec![0; len],
+        }
+    }
+
+    pub(super) fn prefix_capacity(&self) -> usize {
+        self.prefix.capacity()
+    }
+
     pub(super) fn url(&self) -> &Url {
         &self.source.url
     }
@@ -396,7 +573,7 @@ impl Stream {
         mut progress: impl FnMut(u8),
     ) -> Result<(), Error> {
         let Self {
-            source,
+            mut source,
             audio,
             first: mut initial,
             prefix,
@@ -407,9 +584,18 @@ impl Stream {
         progress(percent);
         while offset < audio.total {
             let result = async {
-                let part = match initial.take() {
+                let mut part = match initial.take() {
                     Some(part) => part,
-                    None => source.request(offset, WINDOW, Some(&audio)).await?.0,
+                    None => {
+                        if source.client.is_none() {
+                            source = timeout(LIMIT, Source::connect(source.url.clone()))
+                                .await
+                                .map_err(|_| {
+                                Retry("connect_timeout", "Audio connection timed out")
+                            })??;
+                        }
+                        source.request(offset, WINDOW, Some(&audio)).await?.0
+                    }
                 };
                 part.read(offset, |bytes| {
                     data.send_modify(|track| track.extend_from_slice(bytes));

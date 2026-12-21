@@ -585,6 +585,8 @@ impl Load {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    mod soak;
     use super::*;
     use crossterm::event::{
         KeyCode::{Char, Down, Enter, Esc, F},
@@ -1169,7 +1171,7 @@ mod tests {
         assert!(!ui.consent(false).await.unwrap());
         let frame = rendered(ui.screen.backend());
         assert!(frame.contains("I have provider permission"));
-        assert!(frame.contains("~10s of the next song preloaded"));
+        assert!(frame.contains("~15s intros from queued songs"));
         assert!(frame.contains("Unofficial tools get song links"));
         assert!(frame.contains("searches and song IDs"));
         assert!(!ui.prepare_allowed);
@@ -2059,6 +2061,119 @@ mod tests {
             "{screen}"
         );
         assert!(!screen.contains("PRIVATE"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn eight_hours_of_repeat_and_navigation_survive_failed_playlist_reads() {
+        use vibes::playback::Status as Audio;
+        let config = Config::parse("schema_version=1\n[keys]\nrepeat='F3'\nrefresh='F4'").unwrap();
+        let mut account = songs(0);
+        let source = account.replies[1].0.clone();
+        let mut keys = vec![(0, Enter), (0, Char(' ')), (10, F(3))];
+        for _ in 0..16 {
+            account
+                .replies
+                .push_back(Reply(source.clone(), None, Err(Error::Network)));
+            keys.extend([
+                (1_800_000, Char('?')),
+                (0, Esc),
+                (0, Char('/')),
+                (0, Char('s')),
+                (0, Esc),
+                (0, Char('z')),
+                (0, Char('z')),
+                (0, F(4)),
+                (10, Esc),
+                (0, Enter),
+            ]);
+        }
+        keys.push((100, KeyCode::Null));
+        let mut ui = timed_prompt(&config, keys);
+        ui.authorized_audio = true;
+        let mut external = FakePlayer(Status::Opened, vec![]);
+        let mut starts = Vec::new();
+        let start = Instant::now();
+        let exit = ui
+            .play_session(&mut account, &mut external, |_, track, intent, _| {
+                starts.push(track.link());
+                let (active, _, tx) = Active::controlled(intent, Audio::Playing);
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(300)).await;
+                    tx.send_modify(|event| event.status = Audio::Ended);
+                });
+                active
+            })
+            .await
+            .unwrap();
+        ui.stop_audio().await.unwrap();
+        assert_eq!(exit, Exit::Close);
+        assert!(start.elapsed() >= Duration::from_secs(8 * 3600));
+        assert!(account.replies.is_empty() && external.1.is_empty());
+        assert_eq!(starts.len(), 97);
+        for (index, link) in starts.iter().enumerate() {
+            assert!(link.ends_with(if index % 2 == 0 {
+                "aZ03x-_9876"
+            } else {
+                "bZ03x-_9876"
+            }));
+        }
+        assert!(rendered(ui.screen.backend()).contains("Same title"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn late_playlist_check_after_eviction_does_not_close_the_player() {
+        use super::super::library::Library;
+        use vibes::app::App;
+        let home = tempfile::tempdir().unwrap();
+        let path = home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("youtube/playlists-v1.json");
+        let mut library = Library::default();
+        library.cache = Some(cache::Cache::open(&path, cache::owner("client", "one")).unwrap());
+        let mut app = App::music(Default::default(), true);
+        let mut account = songs(0);
+        let root = account.read(Read::default()).await.unwrap();
+        let source = account.replies[0].0.clone();
+        let entries = account
+            .read(Read {
+                source: source.clone(),
+                page: None,
+            })
+            .await
+            .unwrap();
+        app.show_music(library.store(root, None).unwrap());
+        let cache = library.cache.as_mut().unwrap();
+        cache.record(&source, entries.rows.into());
+        let changed = br#"{"items":[{"id":"PRIVATE-ID","etag":"changed","snippet":{"title":"First Light"}}]}"#;
+        cache.record(
+            &Source::Playlists,
+            Read::default().parse(changed).unwrap().rows.into(),
+        );
+        account
+            .refreshes
+            .get_mut()
+            .push_back(Reply(source.clone(), None, Ok(br#"{"items":[]}"#)));
+        let mut sync = sync::Refresh::default();
+        sync.collection_updated(&library);
+        sync.schedule(&app, &library, &account);
+        assert!(account.refreshes.borrow().is_empty());
+        // Lose the cached rows while the read is in flight. Unchanged IDs
+        // normally mean the job can reuse the existing rows.
+        library
+            .cache
+            .as_mut()
+            .unwrap()
+            .record(&Source::Playlists, Default::default());
+        sync.complete(
+            Ok(None),
+            &mut library,
+            &mut app,
+            &mut preload::Preload::default(),
+        )
+        .unwrap();
+        assert!(library.cache.unwrap().get(&source).is_none());
     }
 
     #[tokio::test(start_paused = true)]

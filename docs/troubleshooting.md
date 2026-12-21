@@ -20,10 +20,19 @@ Look for the UTC time of the exit. A Rust panic has `code=panic`, a source locat
 
 ### Reading signed-in player errors
 
-Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. The player never follows the redirect.
+The [timing configuration](../examples/playback-timing.toml) enables local measurements for a diagnostic session. Pass `--config examples/playback-timing.toml` in place of `--no-config` from the repository root. The default `warn` setting omits timing events. A past run with logging disabled cannot be reconstructed.
+
+On Linux, `python3 -B tools/check_streaming.py --live-log` summarizes the current log locally. It groups complete sequences by action and prepared versus ordinary opening. A recovered attempt appears under `refresh`. Its total includes the rejected attempt, with `before_refresh` and `refresh_to_link` showing time before the warning and time from that warning to the replacement link. The tool also counts diagnostic codes across the file. Earlier sessions can contribute to those counts. The command leaves the log untouched and excludes raw lines and timestamps. Do not combine overlapping player runs.
+
+Compare the UTC timestamps on `TIMING component=stream` lines. A new `start`, `switch`, `advance` or `seek` begins a measurement. For a song change, `intro_ready` indicates prepared audio and `link_ready` indicates the ordinary lookup path. This interval can include stopping a previous decoder. The next `decoder_ready` marks the stream and decoder becoming available. A positioned `playing` or `paused` ends the interval. These events measure player state. Speaker output can start later. Ignore interrupted sequences and overlapping sessions. No song IDs or session identifiers are logged. Keep the timestamps private.
+
+Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. Before audio starts, the player allows one verified move to the same recording and format on a Google media host. A second redirect, an unverifiable destination or a redirect during a continuation can trigger the fresh lookup.
+
+For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)**, vibes has already used its one fresh lookup. It can request a different audio format for the same track. For **Audio link expired**, check the system clock. Press Space to retry at the saved position or choose another song. A failed track leaves the queue in place. If failures persist, ordinary `vibes login --read-only --no-cache --no-config` lets you open a selected song in the official YouTube Music player. The browser manages its own queue. Keep signed links, full logs and account details private.
 
 | Component | Meaning |
 |---|---|
+| `stream_preload` (warning) | A background lookup or opening range failed. Queue preparation backs off for five minutes. A selection can still play, but may need a fresh lookup. |
 | `stream_resume` (warning) | The player is requesting the remaining bytes from the same source. |
 | `stream_refresh` (warning) | The player is preparing a fresh link and restarting the song buffer. |
 | `stream` (error) | This playback attempt stopped. Try the track again or skip it. The player may still be open. |
@@ -33,6 +42,7 @@ Read the component and the code together. For example, `WARN component=stream_re
 
 | Code | What to check |
 |---|---|
+| `preload_timeout` | Preparing an opening range took more than 12 seconds. The current song can continue. |
 | `connect_timeout`, `connect_failed`, `host_unavailable`, `network_changed` | Connection setup, host lookup or a change in the available network addresses. Check connectivity. |
 | `read_timeout`, `connection_lost`, `early_eof` | Data stopped arriving during a transfer. Look for a resume or refresh attempt. |
 | `link_expired` | The server denied the request or reported the link gone, and the link's expiry time had passed according to the local clock. Check the system clock. |

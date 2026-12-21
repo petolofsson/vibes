@@ -114,7 +114,7 @@ impl Access {
         ];
         let music = if self.private_audio {
             [
-                "Playback, lyrics & catalog · ~10s of the next song preloaded",
+                "Playback, lyrics & catalog · ~15s intros from queued songs",
                 "Unofficial tools get song links, searches and song IDs.",
                 if radio {
                     "Radio uses up to 5 recent song IDs when the queue ends."
@@ -550,10 +550,10 @@ pub fn details(buf: &mut Buffer, config: &Config, mono: bool, access: Access, pa
                 "You need provider permission for these methods and media.",
                 "Personal use alone does not grant that permission.",
                 "The usual YouTube API terms restrict separate audio playback.",
-                "yt-dlp and YouTube get the current and next queue links.",
+                "yt-dlp and YouTube get song requests across your queue.",
                 "Stream links stay briefly in memory. mpv stops on sign-out.",
                 "Playback advances through the queue. Failed songs stop it.",
-                "Once buffered, we load ~10s of the next song in memory.",
+                "After this song loads, queue intros use up to 8 MiB RAM.",
                 "Unofficial ytmusicapi sends searches and song IDs to YouTube",
                 "Music for search, Top Picks, radio, lyrics and Related.",
                 "Discovery reads releases and trends.",
@@ -776,7 +776,7 @@ mod tests {
                     assert!(row.bottom() < controls.terms.y);
                 }
                 let text = |b: &Buffer| b.content.iter().map(|c| c.symbol()).collect::<String>();
-                assert!(text(&buf).contains("~10s of the next song preloaded"));
+                assert!(text(&buf).contains("~15s intros from queued songs"));
                 assert!(text(&buf).contains("Agree & sign in"));
                 assert!(text(&buf).contains("Decline & exit"));
                 assert!(

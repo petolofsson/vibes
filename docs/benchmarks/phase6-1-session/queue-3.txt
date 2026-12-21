@@ -1,0 +1,21 @@
+seconds=20 size=408121 duration=330 prepare=true
+start=1 elapsed_ms=0 intros=0 fds=12
+resumed_at=102030
+start=2 elapsed_ms=19668 intros=5815729 fds=14
+start=3 elapsed_ms=39703 intros=7958366 fds=14
+start=4 elapsed_ms=59741 intros=7958366 fds=14
+start=5 elapsed_ms=79774 intros=7958366 fds=14
+start=6 elapsed_ms=99807 intros=7958366 fds=14
+start=7 elapsed_ms=119841 intros=7958366 fds=14
+start=8 elapsed_ms=139875 intros=7958366 fds=14
+start=9 elapsed_ms=159910 intros=7958366 fds=14
+start=10 elapsed_ms=179945 intros=7958366 fds=14
+start=11 elapsed_ms=199980 intros=7958366 fds=14
+start=12 elapsed_ms=220015 intros=7958366 fds=14
+start=13 elapsed_ms=240049 intros=7958366 fds=14
+start=14 elapsed_ms=260086 intros=7958366 fds=14
+start=15 elapsed_ms=280122 intros=7958366 fds=14
+start=16 elapsed_ms=300162 intros=7958366 fds=14
+start=17 elapsed_ms=320197 intros=7958366 fds=14
+playing_at=10
+closed_after_ms=330768

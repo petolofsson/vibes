@@ -1,8 +1,8 @@
 //! Run the normal player inside the consented account's lifetime. Account
 //! operations remain cancellable and only a successful read changes the view.
+use super::super::direct::Handoff;
 use super::super::library::{Library, details};
 use super::*;
-use crate::audio::Backend as AudioDecoder;
 use crossterm::event::MediaKeyCode;
 use vibes::{
     app::{
@@ -48,7 +48,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         &mut self,
         session: &mut impl Account,
         external: &mut impl Player,
-        mut start_audio: impl FnMut(&mut Streams, TrackId, Intent, Option<AudioDecoder>) -> Active,
+        mut start_audio: impl FnMut(&mut Streams, TrackId, Intent, Handoff) -> Active,
     ) -> Result<Exit, Error> {
         let mut library = Library::default();
         let mut app = App::music(self.config.clone(), self.authorized_audio);
@@ -170,6 +170,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut related = related::Related::default();
         let mut radio = radio::Radio::default();
         let mut streams = Streams::default();
+        if self.authorized_audio && !cfg!(test) {
+            streams.warm_resolver();
+        }
         let mut hits = HitMap::default();
         let start = Instant::now();
         let mut dirty = true;
@@ -196,27 +199,38 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     self.radio_allowed && !loading.extending_queue(&app),
                 );
                 streams.quality(app.data_saver).await;
-                if self.prepare_allowed {
-                    let p = &app.player;
-                    streams.sync_queue(p.revision());
-                    let intent = p.intent();
-                    let next = p
-                        .queue()
-                        .get(p.current() + 1)
-                        .or_else(|| {
-                            p.queue()
-                                .first()
-                                .filter(|_| p.repeat == Repeat::All && p.queue().len() > 1)
-                        })
-                        .filter(|_| {
-                            p.status == AudioStatus::Playing
-                                && !intent.paused
-                                && !intent.stopped
-                                && p.repeat != Repeat::One
-                        })
-                        .and_then(|entry| library.track(entry.track.get())?.track.clone());
-                    streams.prepare(next);
+            }
+            // Completing an intro wakes the loop without dirtying the frame.
+            // Start the next delay now, independent of the playback clock.
+            if self.prepare_allowed {
+                let p = &app.player;
+                streams.sync_queue(p.revision());
+                let intent = p.intent();
+                if intent.stopped || matches!(p.status, AudioStatus::Failed(_) | AudioStatus::Ended)
+                {
+                    streams.clear();
+                } else if p.status == AudioStatus::Playing
+                    && !intent.paused
+                    && p.repeat != Repeat::One
+                {
+                    let current = library
+                        .track(intent.entry.track.get())
+                        .and_then(|row| row.track.as_ref());
+                    let (before, after) = p.queue().split_at(p.current());
+                    // Walk the active queue once, next song first. Browsing
+                    // another page never authorizes speculative audio.
+                    let queue = after
+                        .iter()
+                        .skip(1)
+                        .chain(before)
+                        .filter_map(|entry| library.track(entry.track.get())?.track.as_ref())
+                        .filter(|id| Some(*id) != current);
+                    streams.schedule(queue, p.duration(), p.seconds, p.speed);
+                } else {
+                    streams.prepare(None);
                 }
+            }
+            if dirty {
                 app.refresh_side();
                 let _frame = begin_frame().map_err(|_| Failure::Worker)?;
                 crate::terminal::frame::present(
@@ -494,31 +508,35 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         before: Intent,
         streams: &mut Streams,
         natural_end: bool,
-        start_audio: &mut impl FnMut(&mut Streams, TrackId, Intent, Option<AudioDecoder>) -> Active,
+        start_audio: &mut impl FnMut(&mut Streams, TrackId, Intent, Handoff) -> Active,
     ) -> Result<(), Error> {
-        if self.authorized_audio {
-            let intent = app.player.intent();
-            let mut decoder = None;
-            if before.generation != intent.generation {
-                if !natural_end || intent.stopped || intent.paused {
-                    self.stop_audio().await?;
-                } else if let Some(active) = self.active.take() {
-                    decoder = active.finish().await.map_err(|_| Failure::PlaybackTask)?;
-                }
-            }
-            if let Some(active) = &self.active {
-                if before != intent {
-                    active.send(intent);
-                }
-            } else if !intent.stopped && !intent.paused && intent != before {
-                let track = library
-                    .track(intent.entry.track.get())
-                    .and_then(|row| row.track.clone())
-                    .ok_or(Error::Response)?;
-                streams.sync_queue(app.player.revision());
-                self.active = Some(start_audio(streams, track, intent, decoder));
-            }
+        let intent = app.player.intent();
+        if !self.authorized_audio || before == intent {
+            return Ok(());
         }
+        if before.generation == intent.generation
+            && let Some(active) = &self.active
+        {
+            active.send(intent);
+            return Ok(());
+        }
+        if intent.stopped || intent.paused {
+            return self.stop_audio().await;
+        }
+        // Validate the new track before taking ownership of the old worker.
+        let track = library
+            .track(intent.entry.track.get())
+            .and_then(|row| row.track.clone())
+            .ok_or(Error::Response)?;
+        let handoff = match self.active.take() {
+            None => Handoff::default(),
+            Some(active) if natural_end => {
+                Handoff::from_decoder(active.finish().await.map_err(|_| Failure::PlaybackTask)?)
+            }
+            Some(active) => active.replace().await,
+        };
+        streams.sync_queue(app.player.revision());
+        self.active = Some(start_audio(streams, track, intent, handoff));
         Ok(())
     }
 

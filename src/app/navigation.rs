@@ -167,12 +167,22 @@ impl App {
         }
     }
     fn open_entry(&mut self, at: usize) {
-        if self.music.is_some() && self.player.status.failed() && at == self.player.current() {
-            // Same retry as the play button. A different occurrence starts at zero.
-            self.player.toggle();
-        } else {
-            self.player.play(at);
+        use crate::playback::Status;
+        if self.music.is_some() && at == self.player.current() {
+            if self.player.status.failed() {
+                // Same retry as the play button. A different occurrence starts at zero.
+                self.player.toggle();
+                return;
+            }
+            // Repeated clicks or Enter during startup must keep the in-flight lookup.
+            if !self.player.paused
+                && self.player.seconds == 0
+                && matches!(self.player.status, Status::Loading | Status::Buffering(_))
+            {
+                return;
+            }
         }
+        self.player.play(at);
     }
 
     pub(super) fn finish_list_action(&mut self) {

@@ -63,3 +63,29 @@ On advance, reuse a completed preload only for the matching track and URL. Conti
 The [transition measurements](../performance.md#private-audio-transitions) showed that restarting mpv cost about 37 ms even when the next song was ready. Hand the existing process to the next playing generation only after the transfer succeeds, the decoder reaches EOF and the player accepts the end. Use a fresh pipe and a new mpv playlist entry. Check the old process with a bounded stop command and replace it on failure. Open the foreground request concurrently so a cache miss can overlap output drain or initial decoder startup.
 
 A skip, a superseded seek, a failed transfer, a stop or a session exit still retires the decoder. Keep existing limits on connections, retries and buffered audio. Measure output timing separately before promising gapless playback.
+
+## Phase 6.1 · Incomplete next-song transfers · 2026-12-18
+
+The owner asked for smoother transitions on slow connections. For known durations, begin preparation within the last ten minutes of listening time so that a newly resolved link fits inside its 15-minute cache lifetime. Recalculate on seek or speed changes. Keep the 600 ms delay for ordinary selections and waive it in the final ten seconds. An unknown duration keeps the ordinary delay. Wait for the current song to finish transferring before requesting the next opening range.
+
+At a confirmed natural end, the player can reuse an unfinished opening range after validating the response headers. Transfer the contiguous bytes and remaining response together. Keep the existing fresh-link and track identity checks. Finish reading that response before requesting the next range. A missing response cannot delay the foreground request. An early skip still cancels an unfinished transfer. The 512 KiB limit, one upcoming song, single decoder and prohibition on joining different links remain in effect.
+
+## Phase 6.1 · Manual song changes · 2026-12-19
+
+An explicit switch cancels the previous worker immediately. Allow the selected song’s link lookup to overlap decoder shutdown. Wait for shutdown before opening a new media transfer or starting another decoder. Limit overlap to one retiring worker and one foreground lookup, and join cleanup on cancellation. Single-click selection remains local. Repeated activation of the same queue entry during initial loading or buffering keeps the existing request.
+
+## Phase 6.1 · Buffered listening and queue intros · 2026-12-19
+
+The owner requested immediate playback through media connection loss and approved a rolling 8 MiB for roughly 15 seconds per other song, next song first. This replaces the single ten-second preload. Read from the same growing RAM buffer during transfer, retries and complete playback. Disable [mpv cache pauses](https://mpv.io/manual/stable/#options-cache-pause) on the pipe. An exhausted buffer still needs decodable bytes.
+
+After the current transfer succeeds, walk the active queue from the next song and wrap to earlier entries. Skip the playing ID and reuse a single intro for duplicate IDs. Run one request at a time. Estimate 15 seconds from size and duration or use 300,000 bytes. Reserve up to 512 KiB before each range. Limit the number to 64 to bound overhead on very short clips. On a jump, make space for the new successor first. Keep the current track’s separate 128 MiB maximum. Neither limit covers decoder memory.
+
+A finished intro releases its network client. Recheck the track and fresh URL before playback. For a partial song, play its bytes while a new client pins the destination and continues from the first missing byte with the existing representation checks. A fully loaded song needs no client. Preserve natural handoff for a validated unfinished response. Stop, failure, queue edits, quality changes and exit clear queued audio. Pause suspends preparation.
+
+## Phase 6.1 · Manual switches · 2026-12-20
+
+To reduce time to playback, allow one healthy mpv process to survive a manual change from playing or paused audio. This supersedes mandatory shutdown on each skip. Cancel the previous song, discard its buffer and close its pipe. While resolving the next link, require a matching Stop acknowledgement within 250 ms. Reap an unresponsive child or one with an outstanding reply before starting another. Recheck the decoder at load and give each generation a fresh pipe. A cancelled load or failed lookup still cleans up. Stop and sign-out still close mpv. The [measurements](../performance.md#first-selection-and-manual-switches) cover decoder state with silent output.
+
+Reconsider preparation after each completed intro, independently of screen redraws. The owner asked to reduce the [immediate skip time](../performance.md#automated-playback-checks). Start the next eligible lookup as soon as playback begins. Keep at least 600 ms between background lookup starts across skips, edits and quality changes. Later queue entries wait 600 ms after the previous intro finishes. An unknown duration keeps the ordinary delay until full transfer. The current song still has priority over every intro request.
+
+This supersedes cancelling all unfinished transfers on manual skips. A manual selection can take over one already started intro for the same track. Allow up to 15 ms for validated headers, then fall back to a foreground request. This small allowance covers a reply arriving alongside the keypress. A slower response can cost that additional wait and a second request. A natural end still polls only once. In both cases check the signed URL against the current link before playback, keep contiguous bytes with their remaining response and discard unrelated work.

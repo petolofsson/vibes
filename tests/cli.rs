@@ -82,6 +82,11 @@ fn log_config_only_accepts_supported_settings() {
     let defaults = Config::parse("schema_version=1").unwrap().logging;
     assert!(defaults.enabled);
     assert_eq!(defaults.level, LogLevel::Warn);
+    let timing = Config::parse(include_str!("../examples/playback-timing.toml"))
+        .unwrap()
+        .logging;
+    assert!(timing.enabled);
+    assert_eq!(timing.level, LogLevel::Timing);
     for field in ["level='debug'", "enabled='false'", "path='other'"] {
         assert!(Config::parse(&format!("schema_version=1\n[logging]\n{field}")).is_err());
     }

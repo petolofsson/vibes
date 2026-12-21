@@ -24,6 +24,14 @@ use zeroize::{Zeroize, Zeroizing};
 const SCOPE: &str = "https://www.googleapis.com/auth/youtube.readonly";
 const COMMENTS_SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
 
+fn backoff(base_ms: u64) -> Duration {
+    let mut byte = [0];
+    // Jitter is for spacing requests. The base delay is sufficient if
+    // system randomness is unavailable.
+    let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut byte);
+    Duration::from_millis(base_ms + u64::from(byte[0]))
+}
+
 fn scope(comments: bool) -> &'static str {
     if comments { COMMENTS_SCOPE } else { SCOPE }
 }
@@ -117,6 +125,8 @@ enum Error {
     Forbidden,
     CommentsDisabled,
     Busy,
+    // The refresh request has definitely not reached the token endpoint.
+    RenewalConnect,
     Network,
     Response,
     Revoke,
@@ -195,7 +205,7 @@ impl Error {
                 "library_unavailable",
                 "Check the selected YouTube channel, Data API v3 access and project quota",
             ),
-            Self::Network => (
+            Self::RenewalConnect | Self::Network => (
                 6,
                 "network_error",
                 "Could not reach Google securely. Check connectivity and retry with vibes login",

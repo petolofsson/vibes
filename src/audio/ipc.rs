@@ -218,6 +218,11 @@ impl Backend {
         self.child.id().expect("running test decoder")
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) async fn leave_reply_pending(&mut self) -> io::Result<()> {
+        self.send(json!(["get_property", "pause"])).await
+    }
+
     pub async fn spawn(silent: bool) -> io::Result<Self> {
         super::startup(move || Self::start(silent)).await
     }
@@ -366,6 +371,9 @@ impl Backend {
         if media.is_pipe {
             // The input itself is forward-only. Keep a bounded, in-memory seek window.
             options["cache"] = json!("yes");
+            // The producer already buffers and reconnects independently.
+            // Play each available packet without waiting for a refill threshold.
+            options["cache-pause"] = json!("no");
             options["demuxer-seekable-cache"] = json!("yes");
             options["demuxer-max-bytes"] = json!("4MiB");
             options["demuxer-max-back-bytes"] = json!("2MiB");

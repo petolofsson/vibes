@@ -29,7 +29,7 @@ enabled = true
 level = "warn"
 ```
 
-`warn` includes warnings and errors. Set `level = "error"` to keep only errors, including panics. Set `enabled = false` to stop new reports. The interactive player applies valid changes on reload. An invalid edit keeps the previous settings. Background playback reads the file at startup. `--no-config` also disables the log for that run. Existing files are left in place.
+`warn` includes warnings and errors. Set `level = "error"` to keep only errors, including panics. For a temporary [playback timing trace](troubleshooting.md#reading-signed-in-player-errors), set `level = "timing"`. This adds timestamped stream events to warnings and errors. It can reveal when you listen and change songs. Set `enabled = false` to stop new reports. The interactive player applies valid changes on reload. An invalid edit keeps the previous settings. Background playback reads the file at startup. `--no-config` also disables the log for that run. Existing files are left in place.
 
 The [private log](troubleshooting.md#unexpected-exits) shares the sidebar state directory. It is separate from the music cache. `login --no-cache` and `cache clear` leave logging settings and files alone. Startup validation errors and offline checks such as `doctor` and `login --check` use command output only.
 

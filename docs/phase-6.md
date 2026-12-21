@@ -4,6 +4,45 @@ See the [roadmap](../ROADMAP.md) for the latest verification and the [handoff](.
 
 ## Phase 6.1 checkpoint
 
+### Playback reliability
+
+**2026-12-20 · Linux · working tree based on `c42a982`.** The [audio decision](decisions/0002-audio.md#phase-61--buffered-listening-and-queue-intros--2026-12-19) covers the RAM buffer and queue. The [provider decision](decisions/0003-providers.md) covers consent, link expiry and the single verified media redirect. See the [disconnect measurements](performance.md#buffered-playback-during-a-disconnect) and [automated check](../handoff.md#run-the-test).
+
+| Offline check | Result |
+|---|---|
+| Default and all-feature workspaces | 379 passed and 34 ignored in each |
+| Minimal workspace | 377 passed and 31 ignored |
+| Media transfer tests including loopback and silent playback | 25 passed |
+| Additional silent decoder tests | 4 passed |
+| Formatting, strict Clippy for full and minimal features, release build | Passed |
+
+The [release runner](performance.md#automated-playback-checks) pairs immediate skips with and without preparation, checks for duplicate opening requests, tests timing diagnostics against a known failure and runs the focused transfer and decoder suites.
+
+To repeat the workspace checks from the repository root, use cached dependencies, isolated XDG directories, local loopback access, FFmpeg and mpv. The focused transfer suite also runs ordinary tests counted in the workspace totals. The commands below skip the separate performance measurements and resolver installation check.
+
+```sh
+cargo fmt --all -- --check
+for features in --all-features --no-default-features; do
+    cargo clippy --locked --offline --workspace --all-targets "$features" -- -D warnings || exit 1
+done
+cargo test --locked --offline --workspace -- --test-threads=1
+cargo test --locked --offline --workspace --all-features -- --test-threads=1
+cargo test --locked --offline --workspace --no-default-features -- --test-threads=1
+cargo test --locked --offline --bin vibes youtube::direct::transfer::tests:: -- --include-ignored --skip measurements --test-threads=1
+cargo test --locked --offline --bin vibes youtube::direct::tests:: -- --ignored --skip resolver_preflight --test-threads=1
+cargo build --locked --offline --release --bin vibes
+```
+
+WebM and MP4 advanced from one to three seconds in 1.979 and 1.961 seconds respectively while the server withheld the resumed response. After an underrun and two 503 replies, the WebM clock reached five seconds within 436 ms of a short refill. A new [offline test](../src/youtube/direct/transfer/tests.rs) waits for full transfer, closes the listener and pauses playback. A seek to six seconds stayed paused. Both formats resumed, reached the end without retrying and advanced one queue entry. The rate-limit case stayed on the current entry.
+
+The release passed the desktop registration, mpv path and resolver version check with `login --authorized-audio --read-only --no-cache --no-config --check`. The [session measurements](performance.md#session-memory-and-recovery) separate generated audio from live counters.
+
+The [switch tests](performance.md#first-selection-and-manual-switches) verified reuse across WebM and MP4. An interrupted IPC command left a pending reply. The worker rejected that decoder and playback started on its replacement. A 65-second release session after the timing changes exercised four starts, reconnected at byte 102,030 and closed cleanly.
+
+**2026-12-21 · Live YouTube Music.** The owner previously heard the affected song, retained the queue and confirmed seeking in both directions. An error from a launch with logging disabled remains unidentified. On the optimized release, the [read-only session with timing enabled](performance.md#live-playback-timings) recorded 11 actions reaching Playing. Two prepared switches took 7–8 ms. One switch with an available link took 53 ms. Two others took 1.26–1.30 seconds, including more than a second in the combined lookup and shutdown stage. The first song recovered from a denied link in 2.87 seconds. The [log summary](troubleshooting.md#reading-signed-in-player-errors) now includes recovered attempts and excludes failed or interrupted ones from successful timings. First audible sound, live connection loss and remembered renewal remain unverified.
+
+**Sustained playback.** The [eight-hour test](performance.md#eight-hour-playback-check) on the earlier build made 160 starts with one decoder and closed cleanly. The updated release passed a separate [905-second queue wrap](performance.md#session-memory-and-recovery). A six-minute live sample peaked at 24.0 MiB core RSS. The 30-minute generated recording exceeded the 40 MiB core target in all six trials.
+
 ### Spotify terminal player
 
 **2026-12-16 · Private Linux x86_64 build** — The owner reported that the tester’s Spotify TUI run worked. The package supplied was `vibes-spotify-tui-linux-x86_64.zip`, build `9393e91-local-c2fd3090727c`. This is one overall result. The browser, distribution, use of other Spotify devices and individual checks for sound, navigation, queue transitions and exit were not reported separately.
@@ -74,7 +113,7 @@ The dated results below describe earlier builds unless marked otherwise.
 
 ## Interrupted audio
 
-The owner reported “Audio redirect refused” during playback. A loopback 302 reproduced the terminal error. Standard redirect responses now discard the link and use the existing one fresh lookup for the original track ID. The test checks that the redirect destination receives no connection, that a 307 during a resumed read appends no body bytes and that a second failure exhausts the budget. The provider may return another unusable link. No live redirect chain was inspected.
+On 2026-12-13 the owner reported “Audio redirect refused” during playback. A loopback 302 reproduced the terminal error. At that checkpoint, redirect responses discarded the link and triggered one fresh lookup for the original track ID. The [current policy](#playback-reliability) permits one verified initial media redirect. The test checks that the redirect destination receives no connection, that a 307 during a resumed read appends no body bytes and that a second failure exhausts the budget. The provider may return another unusable link. No live redirect chain was inspected.
 
 On 2026-12-13 the Linux host passed formatting, strict Clippy for both feature sets, 187 default and 182 minimal tests including ignored cases, the release build and the input, login and silent playback PTY checks. No live service, account or audio output was used.
 

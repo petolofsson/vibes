@@ -47,6 +47,27 @@ A generated 750 ms WebM/Opus tone leads into a 12 s tone. A loopback server dela
 
 mpv reported the first end about 346 ms after Playing on a 750 ms tone. The event interval includes time for queued audio to finish. Start-to-start timing also depends on decoder reporting. Neither measure establishes audible silence or gapless playback. With reuse, the 150 ms delay fit inside the remaining output time. A completed prefix can still help on a slower connection.
 
+#### Buffered playback during a disconnect
+
+**Phase 6.1 · Linux · 2026-12-19** — [Silent mpv tests](../src/youtube/direct/transfer/tests.rs) held the resumed response after a disconnect at one second. WebM and MP4 both remained Playing and reached three seconds about 1.98 seconds later. In a separate WebM run, two temporary server failures exhausted playable bytes. The server then supplied about 0.8 seconds and withheld the tail. Before disabling the pipe cache pause the decoder missed the 1.5 second deadline. With the change it reached the five-second mark in 496 ms. These are playback clock observations on loopback. Audible continuity and live YouTube response times still need a listening check.
+
+The [queue tests](../src/youtube/direct/streams.rs) use 16 maximum-size prefixes to fill 8 MiB and 64 tiny prefixes to hit the count limit. A jump prioritizes its successor. Separate checks cover nonadjacent reuse, duplicates, expiry, link replacement, stop, queue revision and quality changes. These limits apply to encoded intro allocations. Measure full process RSS separately. The transition tests now use an 18-second song after the first tone so a 15-second preload still needs a continuation. The December 18 measurements used 12 seconds.
+
+#### Slow next-song handoff
+
+**Phase 6.1 · Linux · 2026-12-18** — Modified `c42a982`, same host, generated tracks and silent decoder as above. The [release measurement](../src/youtube/direct/transfer/tests/measurements.rs) compares opening a new request at the transition with taking over an unfinished preload. Both use a single mpv and an 800 ms header delay. In the preload case the request has already received headers before the intro plays. The server sends only half the requested prefix and withholds the rest through the next Playing event. Five interleaved pairs, other builds and tests running concurrently.
+
+```sh
+cargo test --locked --offline --release --bin vibes measure_slow_handoff -- --ignored --nocapture --test-threads=1
+```
+
+| Opening | End to Playing, p50 / max, ms | Playing to Playing, p50 / max, ms | Raw first song / transition pairs, µs |
+|---|---:|---:|---|
+| New request | 803.74 / 803.99 | 1150.29 / 1150.59 | 346760/803833, 346337/803988, 346556/802794, 346551/803741, 346632/802678 |
+| Partial preload | 446.12 / 446.34 | 792.81 / 793.04 | 346694/446113, 346689/446293, 346683/446122, 346697/446340, 346513/446015 |
+
+Reusing the partial response saved about 358 ms at the median in this slow-start case. The test isolates work that can move before the transition. A late resolver or missing headers can still require a new request. These are player events. The test cannot measure audible silence. A separate [transfer check](../src/youtube/direct/transfer/tests.rs) held the second half of a WebM or MP4 prefix until one second of playback, then completed the same response and verified the next range. Both tracks finished without retries.
+
 #### Half-hour recording
 
 The fixture allocates a 36,652,436-byte WebM/Opus tone at 160 kbit/s before taking the test process baseline. Each 10 MiB range incurs a 150 ms header delay. Timing starts when decoder startup and the initial request begin together. The test samples Linux VmRSS every 10 ms after the first headers, until the transfer is complete and playback reports at least one second. The core delta subtracts the fixture baseline. The simultaneous sum includes the full mpv process and can double-count shared pages. Samples can miss short spikes.
@@ -58,6 +79,165 @@ The fixture allocates a 36,652,436-byte WebM/Opus tone at 160 kbit/s before taki
 | 3 | 161 | 1202 | 44712 | 37636 | 63860 | 101496 |
 
 Median time to Playing was 161 ms, with a maximum of 163 ms. Median peak core growth was 36.8 MiB and median peak mpv RSS was 62.4 MiB. The simultaneous increase peaked at 99.4 MiB. A long buffer alone can use most of the proposed 40 MiB active core budget. This test excludes normal UI costs and cannot establish sustained memory use or compliance with that target.
+
+#### Successive long tracks
+
+**Phase 6.1 · Linux · 2026-12-18** — Modified `c42a982`, same kernel and lockfile as the transition measurements. The [release fixture](../src/youtube/direct/transfer/tests/measurements.rs) generates one 36,652,436-byte, 30-minute WebM/Opus recording in memory. It queues eight occurrences, serves every byte over loopback with 50 ms per range and reuses a single silent mpv process after natural ends. Each track must reach Playing, finish its transfer without retries and reach Ended. After the second track, the core descriptor count must stay constant and retained growth must stay below one additional recording. Closing the decoder must restore the initial descriptor count and reap the child.
+
+```sh
+cargo test --locked --offline --release --bin vibes measure_long_queue -- --ignored --nocapture --test-threads=1
+VIBES_TEST_REALTIME=1 cargo test --locked --offline --release --bin vibes measure_long_queue -- --ignored --nocapture --test-threads=1
+```
+
+The first command seeks to 29:58 on each track and samples RSS every 20 ms. The second plays all four hours at normal speed and samples every 500 ms. Core figures are increases over the test process after generating the recording. mpv figures are absolute RSS. The test excludes the terminal UI, resolver, credentials, actual service and speakers.
+
+The accelerated run after the handoff change took 17 seconds of queue time. Baseline RSS was 42,904 KiB. Core growth peaked at 40,088 KiB. After-track growth was 4,000, 4,052, 4,156, 4,156, 4,288, 4,292, 4,292 and 4,292 KiB. mpv peaked at 76,904 KiB. The core had 12 open descriptors at each boundary. Both cleanup assertions passed.
+
+A normal-speed run started before the handoff change. Four tracks completed in 7,199 seconds with 12 descriptors at each boundary. The test process received SIGTERM (exit 143) during track five. The cause is unknown. This is partial evidence only. The run did not reach its final cleanup checks. With a 42,832 KiB baseline, peak core growth per completed track was 39,920, 38,552, 38,116 and 37,084 KiB. After-track growth was 0, 1,308, 0 and 0 KiB, with values below baseline reported as zero. mpv peaked at 76,260 KiB. Neither queue measurement exercises next-song preloading or represents a full eight-hour player session.
+
+### Session memory and recovery
+
+**Phase 6.1 · Linux · 2026-12-20** — Modified `c42a982`, same host, toolchain, default release profile and lockfile as [private audio transitions](#private-audio-transitions). The [session test](../src/youtube/session/tests/soak.rs) runs the signed-in player loop with a fake account, 40 distinct queue IDs, repeat all and an 80×24 Ratatui test terminal. It sends Help, filter and Queue keys during startup. The session, scheduler, range reader and silent mpv run at normal speed. The core includes the test harness and loopback server. FFmpeg writes a generated 160 kbit/s Opus tone to an anonymous file before playback so the server keeps no second recording in the heap. No Google traffic, credentials, real resolver, TLS, physical terminal or audible output.
+
+The server drops the first transfer at one quarter of the file or 512 KiB, whichever comes first. It returns 503 on the first retry and checks that both retries request the same missing byte. Each natural end must select the next ID, reuse the decoder and stay within two seconds of the track length. The test checks intro capacity at starts, descriptor stability from the third start and descriptor restoration after shutdown. See [separate WebM and MP4 checks](phase-6.md#playback-reliability) for disconnects after full transfer.
+
+Run from the repository root with host loopback access, cached dependencies and trusted helpers. The [sampler](../tools/sample_player.py) reads Linux process counters without recording command lines, environment, links or song metadata. Use a fresh output name per trial. A nonzero exit means the recording is incomplete.
+
+```sh
+python3 -B tools/sample_player.py --synthetic --seconds 330 --track 20 > target/queue.jsonl
+python3 -B tools/sample_player.py --synthetic --seconds 65 --track 1800 > target/long.jsonl
+python3 -B tools/sample_player.py --synthetic --seconds 65 --track 1800 --no-intros > target/control.jsonl
+python3 -B tools/sample_player.py --synthetic --seconds 28800 --track 180 --interval 5 > target/soak.jsonl
+python3 -B tools/sample_player.py --summary target/queue.jsonl --settle 30 --until 330
+python3 -B tools/sample_player.py --summary target/long.jsonl --settle 35 --until 65
+```
+
+[Raw counters and run markers](benchmarks/phase6-1-session/) use the trial names below. The summary command also reads `.jsonl.gz`. Short runs sampled every second. Queue trials used 408,121-byte, 20-second songs and a five-minute window after 30 seconds. Long and control trials played the first 65 seconds of a 36,652,436-byte, 30-minute recording. Their 35–65 second window allows for fixture generation and intro preparation. Only controls disable intros. The last column includes startup. All other columns cover the indicated window. Nearest-rank percentiles, KiB. Tree RSS counts shared pages more than once. Samples include PSS to compare proportional cost.
+
+| Trial | Samples | Core RSS p50 / p95 / max | mpv RSS p50 / p95 / max | Peak simultaneous tree RSS | Peak sampled core RSS, whole run |
+|---|---:|---:|---:|---:|---:|
+| queue-1 | 300 | 20188 / 20284 / 20284 | 63004 / 63088 / 63096 | 83380 | 20284 |
+| queue-2 | 300 | 20056 / 20056 / 20056 | 63084 / 63128 / 63132 | 83188 | 20056 |
+| queue-3 | 300 | 20320 / 20320 / 20320 | 63320 / 63496 / 63500 | 83820 | 20320 |
+| long-1 | 30 | 15712 / 15724 / 15724 | 46544 / 47584 / 47624 | 63336 | 54800 |
+| long-2 | 30 | 55488 / 55488 / 55488 | 65452 / 66128 / 66176 | 121664 | 55488 |
+| long-3 | 30 | 55436 / 55436 / 55436 | 66212 / 66876 / 66904 | 122340 | 55436 |
+| control-1 | 30 | 48028 / 48028 / 48028 | 65920 / 66584 / 66608 | 114636 | 48028 |
+| control-2 | 30 | 47840 / 47840 / 47840 | 65892 / 66560 / 66588 | 114428 | 47840 |
+| control-3 | 30 | 47776 / 47776 / 47776 | 65992 / 66652 / 66684 | 114460 | 47776 |
+
+**The long recording exceeded the 40 MiB active core target in all six trials.** Median whole-run peak RSS was 54.1 MiB with intros and 46.7 MiB without them. The 7.4 MiB difference is close to the cost of the queued prefixes. The [current buffer](../src/youtube/direct/transfer.rs) retains 35.0 MiB of encoded audio for offline playback and rewind. In long-3, anonymous RSS was 45,692 KiB compared with 38,112 KiB in control-3. Neither process reported swap during that window. Disabling queue preparation alone cannot close the gap. A lower current-song cap would affect offline playback and rewind and needs a separate decision.
+
+Each completed short queue run started 17 songs in order, reused one decoder and closed cleanly. The first retry and successful continuation requested byte 102,030 for short songs and 524,288 for long songs. Ready prefixes reached 7,958,366 bytes at queue boundaries, within 8 MiB. The test counted 14 core descriptors at warm handoffs, including its open descriptor directory. FFmpeg peaked at 52,820 KiB in the long recording setup. No helper besides mpv appeared during the measurement windows.
+
+The host ran concurrent jobs and used compressed swap. Several processes lost resident pages together, particularly during queue-1 and long-1. A lower late RSS alone cannot establish that the allocator returned memory. Swap and anonymous RSS counters were added partway through testing. Missing fields mean unmeasured. Helpers shorter than the sampling interval may be missed.
+
+A separate control ran without the external sampler. With 40 distinct ten-second songs on repeat, all 42 starts stayed in order through a wrap. The first retry resumed at byte 51,127 after the injected cutoff and 503. The test recorded 14 descriptors at warm handoffs, one decoder, a maximum of 7,975,929 bytes of intros and clean shutdown at 417.77 seconds. This checks queue behavior without sampling. The shorter tracks preclude a direct memory comparison.
+
+The three 330-second runs had 5,815,729 bytes ready at the first natural end, enough for 19 intros. After [scheduling](../src/youtube/session/player.rs) was decoupled from redraws, three 65-second runs with the same 20-second fixture reached 7,958,366 bytes or 26 intros at the first transition (19,645, 19,677 and 19,672 ms from session start). All three stayed at that level for starts three and four, resumed at byte 102,030 and closed cleanly. The header delay on loopback is negligible. Live preparation still depends on resolver and media latency.
+
+**Queue wrap after the [immediate skip change](#automated-playback-checks).** The [905-second session](benchmarks/phase6-1-session/early-skip.txt) played the same 20-second fixture with normal preparation. It resumed at byte 102,030, made 46 starts in order with one decoder, wrapped the queue and closed cleanly. All 45 handoffs had 7,958,366 intro bytes and 14 descriptors. Across [874 samples](benchmarks/phase6-1-session/early-skip.jsonl.gz) from seconds 30–905, core RSS stayed at 20,224 KiB, peak mpv RSS was 63,080 KiB and peak combined PSS was 65,483 KiB. Core CPU averaged 0.063% of one CPU. Core anonymous RSS ended at 10,392 KiB with no reported swap. This test covers sustained natural playback. The paired manual skips run separately.
+
+#### Eight-hour playback check
+
+**2026-12-20 to 2026-12-21 · Linux.** This normal-speed run began before the resolver, decoder and skip changes. The [run log](benchmarks/phase6-1-session/soak.txt) records 160 starts in order with one decoder, three queue wraps and 175 seconds of playback on the last song. The test stopped at 28,800.798 seconds and verified that mpv exited and the core descriptor count returned to baseline. All 159 handoffs recorded 14 descriptors and 7,943,000 intro bytes. The initial transfer resumed at byte 524,288 after the disconnect and 503. Each generated song was 180 seconds and 3,665,996 bytes.
+
+The [five-second samples](benchmarks/phase6-1-session/soak.jsonl.gz) gave 5,753 observations from seconds 30–28,800. Core RSS measured 18,420 / 19,476 / 23,136 KiB at p50 / p95 / max. The peak including startup was 22.6 MiB, under the 40 MiB core target for this fixture. mpv RSS measured 24,804 / 30,520 / 67,264 KiB. Simultaneous tree RSS peaked at 90,400 KiB and combined PSS at 52,906 KiB. Core CPU averaged 0.043% of one CPU.
+
+Median core RSS rose from 12,340 KiB in the first five minutes after settling to 18,140 KiB in the last 60 samples. The host used swap, so RSS alone overstates the change in retained memory. A [second sampler](benchmarks/phase6-1-session/swap.jsonl.gz) started about 194 seconds into the same run and took 2,861 samples ten seconds apart. Core anonymous RSS plus swap rose from 13,696 to 14,332 KiB and held at 14,332 KiB for the last 3½ hours. This is a proxy for retained memory. The test found no continuing growth in that period. It covers generated playback, one injected failure and normal shutdown. Live provider recovery, repeated failures under sustained load and long recordings remain separate questions.
+
+#### Live listening on Linux
+
+The owner heard the affected song, retained the queue and confirmed forward and backward seeking in the read-only, no-cache, no-config release before the timing changes. One six-minute observation began during that signed-in session. The [sampler](../tools/sample_player.py) polled at 250 ms intervals. It identified mpv separately and combined other children without reading arguments. Only aggregates are published. Raw counters stay local. Rows below count samples where that role was present. Values are KiB.
+
+| Role | Samples | RSS p50 / p95 / max | Peak PSS | Descriptor range |
+|---|---:|---:|---:|---:|
+| Core | 1,432 | 16360 / 19880 / 19880 | 16352 | 13–22 |
+| mpv | 1,375 | 70852 / 76412 / 76412 | 58873 | 4–28 |
+| Other helpers combined | 62 | 65176 / 106764 / 116512 | 90860 | 3–9 |
+| Simultaneous tree | 1,432 | 87204 / 96292 / 198180 | 152422 | 13–58 |
+
+The core averaged 0.075% of one CPU and peaked at 19.4 MiB RSS. At most one mpv and two other children appeared together. The combined tree peaked at 193.5 MiB summed RSS and 148.8 MiB proportional memory. A second observer sampled every five seconds. It saw the same core peak in 60 samples from seconds 140–440 after attachment but missed the short tree peak. The windows overlap. No process counter establishes uninterrupted sound or which response the service returned.
+
+After the resolver and decoder changes, the owner restarted and reported faster playback, some remaining delay and an error. A new six-minute window used the same 250 ms interval. This build preceded the queue scheduling change. Song choices and the timing of requests were uncontrolled, so the two windows cannot isolate the cost of the changes.
+
+| Role | Samples | RSS p50 / p95 / max | Peak PSS | Descriptor range |
+|---|---:|---:|---:|---:|
+| Core | 1,431 | 21048 / 21060 / 21060 | 17619 | 13–19 |
+| mpv | 1,400 | 79336 / 81912 / 81944 | 65306 | 7–28 |
+| Other helpers combined | 51 | 48044 / 105972 / 113352 | 89642 | 3–8 |
+| Simultaneous tree | 1,431 | 100396 / 102964 / 205832 | 162491 | 13–55 |
+
+Core CPU averaged 0.036% of one CPU. Core RSS peaked at 20.6 MiB, with up to one mpv and two other children. The tree peaked at 201.0 MiB summed RSS and 158.7 MiB proportional memory.
+
+#### Live playback timings
+
+**2026-12-21 · Linux.** The owner used the optimized release with a read-only, no-cache sign-in and the [timing configuration](../examples/playback-timing.toml). The first 11 completed actions in this session reached Playing. The [local markers](troubleshooting.md#reading-signed-in-player-errors) measure worker start or seek intent to positioned decoder state at millisecond resolution. These measurements exclude time spent handling input before the worker starts and audio device latency. No earlier live timing baseline is available. The [loopback test](#automated-playback-checks) uses different conditions.
+
+| Path | Observations | Time to Playing, ms |
+|---|---:|---:|
+| Initial start with denied link and successful refresh | 1 | 2,874 |
+| Switch with prepared intro | 2 | 7–8 |
+| Switch with link ready in the same millisecond | 1 | 53 |
+| Switch waiting for link and previous decoder | 2 | 1,255–1,299 |
+| Other starts with link ready in the same millisecond | 4 | 53–54 |
+| Seek | 1 | 47 |
+
+The first link was denied 1,052 ms into startup. A replacement took another 1,582 ms, opening took 228 ms and positioning took 12 ms. The two slow switches spent 1,143 and 1,128 ms respectively waiting for the link and previous decoder, then 107 and 166 ms opening and 5 ms positioning. The log measures lookup and shutdown together. This small sample shows the advantage of prepared audio but cannot predict how frequently the queue will be ready. A successful link refresh does not test recovery from a live network outage.
+
+A separate six-minute sample began after these actions. Across 1,432 observations at 250 ms intervals, core RSS peaked at 24.0 MiB, mpv at 73.8 MiB and the simultaneous tree at 167.8 MiB summed RSS or 137.0 MiB PSS. Raw timing and memory logs remain local.
+
+### Automated playback checks
+
+**Phase 6.1 · Linux · 2026-12-20** — Run [check_streaming.py](../tools/check_streaming.py) from the repository root on the same host as the [session runs](#session-memory-and-recovery). It builds the default release with locked, cached dependencies, uses the [PTY demo](../tools/baseline.py), runs the local resolver version check with empty input and exercises the player on loopback with generated audio and silent mpv. It needs no login, external requests or manual inputs. The desktop account, cache and normal settings stay untouched.
+
+```sh
+python3 -B tools/check_streaming.py
+```
+
+A successful run replaces `target/phase61/streaming.json`. The [recorded run](benchmarks/phase6-1-session/streaming.json) includes raw microseconds, nearest-rank statistics, recovery tests and memory counters. The runner verifies the expected number of observations. It checks a successful seek followed by a rate-limited switch against the private log writer. A failed switch must produce an error and no successful duration. The final session samples memory every second from seconds 5–65 and verifies reconnect, natural transitions and cleanup. For a sustained run use `--seconds 28800 --track 180`. The [standalone sampler](../tools/sample_player.py) also retains time series.
+
+The [control test](../src/youtube/session/tests/soak.rs) sends keys to the real session with a fake playlist, fresh decoder on the first song and a 100 ms delay per HTTP response. It skips 100 ms after Playing, waits 1.1 seconds on the second song for queue preparation, then skips again. Each early skip is paired with an identical skip with preparation disabled. Both must open exactly two ranges starting at byte zero, one per song. With preparation enabled the second request must already be in progress or complete before the skip. The timer begins when the test sends the key and ends at Playing on that generation or a confirmed five-second seek. The 100 ms, 1.1 s and seek settling waits are outside the timers. The test bypasses live resolution. The separate demo uses 120×35, five warm-ups and 50 fresh processes with warm OS caches.
+
+| Measurement | Trials | Median ms | p95 ms |
+|---|---:|---:|---:|
+| Demo launch to frame | 50 | 1.295 | 1.548 |
+| First selection | 5 | 108.687 | 109.420 |
+| Immediate skip with preparation disabled | 5 | 105.761 | 106.359 |
+| Immediate skip | 5 | 2.331 | 2.383 |
+| Prepared skip | 5 | 4.811 | 4.892 |
+| Seek forward | 5 | 1.339 | 1.454 |
+| Seek backward | 5 | 1.303 | 1.551 |
+
+**Immediate skip.** The [previous run](benchmarks/phase6-1-session/before-early-skip.json) measured 105.768 ms median and 106.253 ms p95. Starting the next eligible lookup earlier and taking over a matching response cut the median by 97.8% with this timing. All five skips reused the opening request. This case lets the player overlap nearly the entire simulated round trip with playback. A skip before preparation, a different selection or a slower server can still require a new request. An in-flight intro can add up to 15 ms waiting for headers before fallback. A [clock-controlled test](../src/youtube/direct/streams.rs) started two background requests across 12 selections spaced 100 ms apart with a queue revision on each.
+
+The [prepared format switch](#first-selection-and-manual-switches) took 1.833 ms with reuse and 34.417 ms with restart at the median. On the [750 ms natural-end fixture](#private-audio-transitions), the median Playing-to-Playing interval was 792.610 ms with a ready intro and decoder reuse. The 446.154 ms end-to-Playing interval includes draining the previous output. These measurements cannot establish the silent gap, speaker latency or live YouTube response time. Small samples have p95 equal to max. The longer synthetic session ran concurrently.
+
+### First selection and manual switches
+
+**Phase 6.1 · Linux · 2026-12-20** — Same working tree, host and release profile as the [session runs](#session-memory-and-recovery). Run with the reviewed local yt-dlp installation for the first check. Neither command makes a provider request.
+
+```sh
+cargo test --locked --offline --release --bin vibes resolver_preflight -- --ignored --nocapture
+cargo test --locked --offline --release --bin vibes measure_manual_switch -- --ignored --nocapture
+```
+
+**First song.** Five pairs on the same host measured [version verification](../src/youtube/direct/resolver.rs) from an empty session cache and then the path and installation recheck. The median fell from 267.446 ms to 0.015 ms for this step if the local check finished before selection. An earlier click shares the unfinished probe. This measures a cold application cache with an uncontrolled OS cache. Sign-in, actual link resolution, fetching media and audio output remain outside this timer.
+
+**Manual switch.** The [fixture](../src/youtube/direct/transfer/tests/measurements.rs) switches from playing an eight-second WebM tone to a prepared eight-second MP4. Both songs are in RAM. The timer starts at replacement and ends when silent mpv reports Playing for the next generation. The control closes the old worker and starts a fresh decoder with the same ready audio. The test verifies the original PID survives only in reuse trials and disappears on close. Three runs of five alternating pairs gave a combined median of 35.804 ms with restart and 1.876 ms with reuse. The last run measured the final build after extracting the shared stop and test helpers. These times exclude input, rendering, service latency and physical audio output. An uncached song still needs a resolver and media request.
+
+Raw timings in microseconds, in collection order. With these sample sizes nearest-rank p95 equals max.
+
+| Step | Run | Samples | p50 | p95 / max |
+|---|---|---|---:|---:|
+| Version probe | 1 | 326394, 264335, 264800, 271155, 267446 | 267446 | 326394 |
+| Recheck | 1 | 14, 15, 15, 15, 15 | 15 | 15 |
+| Restart | 1 | 35037, 33882, 34338, 35396, 34736 | 34736 | 35396 |
+| Reuse | 1 | 1773, 1731, 1951, 1784, 1906 | 1784 | 1951 |
+| Restart | 2 | 36357, 35808, 35883, 35508, 39342 | 35883 | 39342 |
+| Reuse | 2 | 1853, 2208, 1799, 1886, 1852 | 1853 | 2208 |
+| Restart | 3 | 40460, 36737, 35804, 37855, 35706 | 36737 | 40460 |
+| Reuse | 3 | 1979, 1933, 1860, 1876, 2062 | 1933 | 2062 |
 
 ### Resolver selection
 

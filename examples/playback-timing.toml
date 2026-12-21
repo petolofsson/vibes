@@ -1,0 +1,6 @@
+# Opt in for one diagnostic run. Timestamps can reveal listening activity.
+schema_version = 1
+
+[logging]
+enabled = true
+level = "timing"

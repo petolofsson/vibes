@@ -85,7 +85,7 @@ impl Refresh {
             });
             if Instant::now() >= at {
                 self.collection = true;
-                self.wake = Some(at + INTERVAL);
+                self.wake = Some(Instant::now() + INTERVAL);
                 self.active = Some((
                     Source::Playlists,
                     Box::pin(account.refresh(Job::Collection)),
@@ -136,11 +136,13 @@ impl Refresh {
         preload: &mut Preload,
     ) -> Result<(), Error> {
         let (source, _) = self.active.take().ok_or(Error::Response)?;
+        if matches!(result, Err(Error::Expired)) {
+            return Err(Error::Expired);
+        }
         let Some(cache) = library.cache.as_mut() else {
             return Ok(());
         };
         match result {
-            Err(Error::Expired) => return Err(Error::Expired),
             Err(error) => {
                 error.warn();
                 self.stopped = error != Error::Network;
@@ -151,6 +153,9 @@ impl Refresh {
                 }
                 app.notice = "Playlist sync paused. Showing cached lists".into();
             }
+            // Opening another list can evict the rows being checked. A late
+            // success must neither resurrect that list nor end playback.
+            Ok(_) if matches!(&source, Source::Entries(id) if cache.saved(id).is_none()) => {}
             Ok(None) => {
                 let old = cache.get(&source).ok_or(Error::Response)?;
                 cache.record(&source, old);

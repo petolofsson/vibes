@@ -29,6 +29,7 @@ const LIMIT: u64 = 1024 * 1024;
 const OFF: u8 = 0;
 const ERROR: u8 = 1;
 const WARN: u8 = 2;
+const TIMING: u8 = 3;
 static LEVEL: AtomicU8 = AtomicU8::new(OFF);
 static SIZE: AtomicU32 = AtomicU32::new(0);
 static WRITER: OnceLock<Option<SyncSender<Job>>> = OnceLock::new();
@@ -39,6 +40,7 @@ pub(crate) fn configure(config: Logging) {
             (false, _) => OFF,
             (_, LogLevel::Error) => ERROR,
             (_, LogLevel::Warn) => WARN,
+            (_, LogLevel::Timing) => TIMING,
         },
         Relaxed,
     );
@@ -50,6 +52,12 @@ pub(crate) fn frame(width: u16, height: u16) {
 
 pub(crate) fn warn(component: &'static str, code: &'static str) {
     record(WARN, component, code, None);
+}
+
+// Measure intervals between UTC markers without storing media IDs,
+// playback positions, input events or a session identifier.
+pub(crate) fn timing(code: &'static str) {
+    record(TIMING, "stream", code, None);
 }
 
 pub(crate) fn error(component: &'static str, code: &'static str) {
@@ -132,7 +140,11 @@ fn record(level: u8, component: &'static str, code: &'static str, source: Option
         return;
     };
     let now = OffsetDateTime::now_utc();
-    let severity = if level == WARN { "WARN" } else { "ERROR" };
+    let severity = match level {
+        TIMING => "TIMING",
+        WARN => "WARN",
+        _ => "ERROR",
+    };
     let line = format!(
         "{}T{:02}:{:02}:{:02}.{:03}Z {severity} component={component} code={code} version={}{}\n",
         now.date(),

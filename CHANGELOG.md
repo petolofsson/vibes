@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-### 2026-12-17 · YouTube Music recovery and library
+### 2026-12-21 · Faster YouTube Music switches
+
+- Check the local resolver version in the background after private playback consent. Reuse mpv on manual switches when it confirms the previous song has stopped.
+- Prepare the next eligible song sooner. A skip can continue a matching download already in progress. Songs that need a fresh link can still take longer to start.
+- Add optional [playback timing logs](docs/troubleshooting.md#reading-signed-in-player-errors) and [automated Linux playback checks](docs/performance.md#automated-playback-checks). The local summary includes time spent recovering from a rejected link.
+
+### 2026-12-19 · YouTube Music playback reliability
 
 - Renew matching remembered sign-ins during playback. Resume interrupted transfers with up to three retries and one fresh link.
+- Allow one verified Google media redirect for the same audio before the first byte. A failed preload drops the rejected link. Some tracks can still be unavailable.
+- Start looking up a selected song while the old decoder closes. Repeated clicks or Enter during startup keep the pending request.
+- Keep playing buffered audio during connection loss and resume on a small refill. Once the song is fully buffered, preload about 15 seconds per queued song, next song first, within 8 MiB of RAM. This requires a new sign-in for remembered private playback sessions.
+
+### 2026-12-17 · YouTube Music buffering and library
+
 - Start authorized in-app audio as soon as the decoder is ready. Keep filling the current song buffer in RAM while playing or paused. Rewind without reconnecting.
-- Once the current song is fully buffered, preload about ten seconds of the next queued song. This requires a new sign-in for remembered private playback sessions.
 - Reuse mpv after a song finishes and open the next audio request while the previous output drains.
 - Refresh Your playlists or a single playlist. Keep the last complete list on interrupted sync.
 - Open [Liked Songs](docs/authentication.md#streaming-library) through signed-in Music Browse. In authorized in-app playback, choose whether to save the queue or record history on this device.
@@ -151,7 +162,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 - Reopen Top Picks, Radio and Discovery from memory for the signed-in session. Click Refresh to update a list without interrupting playback.
 - Show one Playlists row in the sidebar. Keep the header picker available outside the main playlist list and preserve both configurable shortcuts.
 - Open playlists after the first batch. Keep scrolling, filtering and playing while more songs arrive. Control playback during catalog searches and press Esc to cancel an opening request.
-- Prepare the next queued link during authorized playback and reuse recent stream links in memory. Start the decoder while the selected song resolves.
+- Prepare queued links one at a time during authorized playback and reuse recent stream links in memory. Start the decoder while the selected song resolves.
 - Reuse the channel's saved playlists after sign-in. Refresh changed lists in the background and fetch full details for new entries. Use `login --no-cache` to skip storage or `vibes cache clear` to delete local metadata.
 - Advance the private audio queue after each song. Prepare related songs near the end when automatic radio is enabled and repeat is off.
 

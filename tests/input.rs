@@ -2527,6 +2527,45 @@ fn signed_in_help_groups_all_playlist_bindings_on_one_row() {
 }
 
 #[test]
+fn double_click_starts_on_second_press_and_keeps_pending_audio() {
+    use vibes::playback::Status;
+    for (w, h) in [(80, 24), (120, 35)] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(w, h);
+        a.show_music(signed_page(true));
+        let (x, y) = locate(&a, "Winter sun");
+        let before = a.player.intent();
+        assert!(pointer(&mut a, Down(Left), x, y, 0));
+        pointer(&mut a, Up(Left), x, y, 30);
+        pointer(&mut a, Moved, x + 1, y, 40);
+        assert_eq!(a.player.intent(), before);
+        assert!(pointer(&mut a, Down(Left), x + 1, y, 60));
+        let pending = a.player.intent();
+        assert_eq!(pending.entry.track.get(), 12);
+        assert!(!pending.paused);
+        assert_eq!(a.player.status, Status::Loading);
+        pointer(&mut a, Up(Left), x + 1, y, 90);
+        for (start, status) in [(110, Status::Loading), (350, Status::Buffering(10))] {
+            a.player.status = status;
+            for ms in [start, start + 80] {
+                assert!(pointer(&mut a, Down(Left), x, y, ms));
+                pointer(&mut a, Up(Left), x, y, ms + 30);
+            }
+            assert_eq!(a.player.intent(), pending);
+            assert_eq!(a.player.status, status);
+        }
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.player.intent(), pending);
+        a.player.status = Status::Playing;
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.player.intent().generation, pending.generation + 1);
+        a.play_music(11);
+        assert_eq!(a.player.playing().track.get(), 11);
+        assert!(!a.player.paused);
+    }
+}
+
+#[test]
 fn signed_in_playlists_and_transport_share_the_main_hit_map() {
     use vibes::app::music::MusicRequest;
     for (w, h) in [(80, 24), (120, 35)] {

@@ -1,0 +1,5 @@
+seconds=1800 size=36652436 duration=65
+start=1 elapsed_ms=0 intros=0 fds=12
+resumed_at=524288
+playing_at=65
+closed_after_ms=65785

@@ -22,6 +22,38 @@ fn resolve_again_for_denied_or_moved_links_and_retry_only_transient_failures() {
 }
 
 #[test]
+fn rejected_or_redirected_audio_prefers_another_encoding_on_the_single_refresh() {
+    use super::super::Recovery;
+    for (mime, preferred) in [
+        ("audio%2Fwebm", Preferred::M4a),
+        ("audio%2Fmp4", Preferred::Webm),
+        ("", Preferred::M4a),
+    ] {
+        let url = Url::parse(&format!("https://example.invalid/audio?mime={mime}")).unwrap();
+        for status in [301, 302, 303, 307, 308, 403, 410] {
+            let failure = check_status(status, &url).unwrap_err();
+            let mut recovery = Recovery::default();
+            recovery.refresh(failure).unwrap();
+            assert_eq!(recovery.replacement, Some(preferred));
+            assert_eq!(recovery.refresh(failure), Err(failure.details()));
+        }
+    }
+    for (saver, quality) in [(true, "worstaudio"), (false, "bestaudio")] {
+        let webm = format!("{quality}[protocol=https][ext=webm]");
+        let m4a = format!("{quality}[protocol=https][ext=m4a]");
+        assert_eq!(Preferred::Webm.selector(saver), format!("{webm}/{m4a}"));
+        assert_eq!(Preferred::M4a.selector(saver), format!("{m4a}/{webm}"));
+    }
+    let url = Url::parse("https://example.invalid/audio?expire=1").unwrap();
+    for status in [403, 410, 503] {
+        let failure = check_status(status, &url).unwrap_err();
+        let mut recovery = Recovery::default();
+        recovery.refresh(failure).unwrap();
+        assert_eq!(recovery.replacement, Some(Preferred::Webm));
+    }
+}
+
+#[test]
 fn denial_is_not_proof_of_expiry_and_diagnostics_never_include_link_data() {
     for (status, query, expected) in [
         (403, "expire=1", "link_expired"),
@@ -94,16 +126,12 @@ fn signed_family_can_only_narrow_pinned_peers() {
     }
 }
 
-// Exercise the real HTTP reader, including interrupted transfers. Only
-// this test module can inject a loopback source instead of signed HTTPS.
+// Only test builds can connect to a loopback fixture instead of signed HTTPS.
 async fn fixture() -> (TcpListener, Source) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let source = Source {
-        url: Url::parse(&format!("http://{addr}/audio")).unwrap(),
-        peers: vec![addr],
-        client: api::https().unwrap().https_only(false).build().unwrap(),
-    };
+    let url = Url::parse(&format!("http://{addr}/audio")).unwrap();
+    let source = Source::connect(url).await.unwrap();
     (listener, source)
 }
 
@@ -115,7 +143,11 @@ async fn read_request(socket: &mut TcpStream) -> String {
     }
     let request = request.to_ascii_lowercase();
     assert!(request.contains("accept-encoding: identity\r\n"));
-    assert!(!request.contains("authorization:") && !request.contains("cookie:"));
+    assert!(
+        !request.contains("authorization:")
+            && !request.contains("cookie:")
+            && !request.contains("referer:")
+    );
     request
 }
 
@@ -125,22 +157,24 @@ async fn retry_budget_is_shared_and_never_retries_rate_limits() {
     let failure = Retry("early_eof", "short");
     let limit = Stop("rate_limited", "busy");
     assert_eq!(budget.retry(limit).await, Err(limit));
-    for _ in 0..3 {
+    for delay in [250, 1_000, 4_000] {
+        let start = tokio::time::Instant::now();
         budget.retry(failure).await.unwrap();
+        assert!((delay..=delay + 256).contains(&start.elapsed().as_millis()));
     }
     assert_eq!(budget.retry(failure).await, Err(failure));
 }
 
 #[test]
-fn ten_second_estimate_caps_short_large_and_ambiguous_hints() {
+fn fifteen_second_estimate_caps_short_large_and_ambiguous_hints() {
     for (query, expected) in [
-        ("clen=4800000&dur=240", 200_000),
-        ("clen=1680001&dur=120", 140_001),
+        ("clen=4800000&dur=240", 300_000),
+        ("clen=1680001&dur=120", 210_001),
         ("clen=45000&dur=5", 45_000),
         ("clen=6000000&dur=60", MAX_PREFIX),
-        ("clen=500&clen=800&dur=10", 200_000),
-        ("clen=4800000&dur=0", 200_000),
-        ("dur=40", 200_000),
+        ("clen=500&clen=800&dur=10", 300_000),
+        ("clen=4800000&dur=0", 300_000),
+        ("dur=40", 300_000),
     ] {
         let url = Url::parse(&format!("https://example.test/?{query}")).unwrap();
         assert_eq!(prefix_size(&url), expected);
@@ -151,7 +185,7 @@ fn ten_second_estimate_caps_short_large_and_ambiguous_hints() {
 #[ignore = "requires loopback HTTP"]
 async fn preload_is_one_range_and_playback_continues_from_its_end() {
     let (listener, mut source) = fixture().await;
-    source.url.set_query(Some("clen=15&dur=30"));
+    source.url.set_query(Some("clen=15&dur=45"));
     let server = async {
         for (start, end, body) in [(0, 4, "abcde"), (5, 14, "fghijklmno")] {
             let (mut socket, _) = listener.accept().await.unwrap();
@@ -181,9 +215,9 @@ async fn preload_is_one_range_and_playback_continues_from_its_end() {
         streams.prepare(Some(next.clone()));
         current.complete.send_replace(true);
         streams
-            .advance_with(move |requested| async move {
+            .advance_with(move |requested, promote| async move {
                 assert_eq!(requested, url);
-                source.preload().await.ok()
+                source.preload(promote).await.ok()
             })
             .await;
         streams.advance().await;
@@ -210,7 +244,7 @@ async fn preload_is_one_range_and_playback_continues_from_its_end() {
 #[ignore = "requires loopback HTTP"]
 async fn preload_abandons_an_ignored_range_without_waiting_for_the_body() {
     let (listener, mut source) = fixture().await;
-    source.url.set_query(Some("clen=15&dur=30"));
+    source.url.set_query(Some("clen=15&dur=45"));
     let server = async {
         let (mut socket, _) = listener.accept().await.unwrap();
         assert!(
@@ -226,7 +260,7 @@ async fn preload_abandons_an_ignored_range_without_waiting_for_the_body() {
     };
     tokio::select! {
         () = server => unreachable!(),
-        result = timeout(Duration::from_secs(2), source.preload()) => assert!(matches!(result, Ok(Err(BAD_RANGE)))),
+        result = timeout(Duration::from_secs(2), source.preload(std::future::pending::<()>())) => assert!(matches!(result, Ok(Err(BAD_RANGE)))),
     }
 }
 
@@ -268,12 +302,12 @@ async fn interrupted(second: &str) -> Result<Vec<u8>, Error> {
         let result = stream
             .fill(writer, &mut resumed, |p| progress.push(p))
             .await;
-        assert!(resumed.0 > 0);
+        assert!(resumed.attempts > 0);
         assert!(progress.starts_with(&[0, 40]));
         assert_eq!(progress.last() == Some(&100), result.is_ok());
         result.map(|()| track.bytes.borrow().clone())
     };
-    timeout(Duration::from_secs(4), async {
+    timeout(Duration::from_secs(8), async {
         tokio::join!(server, client)
     })
     .await
@@ -281,9 +315,114 @@ async fn interrupted(second: &str) -> Result<Vec<u8>, Error> {
     .1
 }
 
+const ORIGINAL: &str = "https://a.googlevideo.com/videoplayback?id=abc&itag=251&expire=9999999999&mime=audio%2Fwebm&clen=4&lmt=10&dur=1&route=one";
+
+#[test]
+fn media_redirect_requires_one_canonical_matching_representation() {
+    let url = Url::parse(ORIGINAL).unwrap();
+    let valid = ORIGINAL
+        .replace("a.googlevideo", "b.googlevideo")
+        .replace("route=one", "route=two");
+    let mut headers = reqwest::header::HeaderMap::new();
+    assert!(redirect_target(&url, &headers).is_none());
+    headers.insert(LOCATION, valid.parse().unwrap());
+    assert_eq!(redirect_target(&url, &headers).unwrap().as_str(), valid);
+    headers.append(LOCATION, valid.parse().unwrap());
+    assert!(redirect_target(&url, &headers).is_none());
+    for bad in [
+        ORIGINAL.to_owned(),
+        "/videoplayback?id=abc".to_owned(),
+        valid.replace("https:", "http:"),
+        valid.replace("b.googlevideo.com", "127.0.0.1"),
+        valid.replace(".com/", ".com.example/"),
+        valid.replace(".com/", ".com:443/"),
+        valid.replace("//b.", "//user@b."),
+        valid.replace("videoplayback", "other"),
+        valid.replace("abc", "xyz"),
+        valid.replace("id=abc&", ""),
+        valid.replace("251", "140"),
+        valid.replace("webm", "mp4"),
+        valid.replace("clen=4", "clen=3"),
+        valid.replace("lmt=10", "lmt=11"),
+        valid.replace("dur=1", "dur=2"),
+        valid.replace("9999999999", "1"),
+        format!("{valid}&%69d=abc"),
+        format!("{valid}&expire=9999999999"),
+        format!("{valid}#fragment"),
+        format!("{valid}{}", "a".repeat(super::super::MAX_LINK)),
+    ] {
+        headers.insert(LOCATION, bad.parse().unwrap());
+        assert!(redirect_target(&url, &headers).is_none());
+    }
+    for missing in ["id=abc&", "itag=251&", "expire=9999999999&"] {
+        let url = Url::parse(&ORIGINAL.replace(missing, "")).unwrap();
+        headers.insert(LOCATION, valid.replace(missing, "").parse().unwrap());
+        assert!(redirect_target(&url, &headers).is_none());
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires loopback HTTP"]
-async fn redirect_discards_the_response_and_spends_only_one_fresh_resolution() {
+async fn one_verified_move_restarts_at_zero_and_cannot_chain_or_reset_on_refresh() {
+    for chain in [false, true] {
+        let original = Url::parse(ORIGINAL).unwrap();
+        let target = ORIGINAL.replace("a.googlevideo", "b.googlevideo");
+        let (listener, local) = fixture().await;
+        let server = async {
+            for n in 0..3 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let request = read_request(&mut socket).await;
+                assert!(request.contains("range: bytes=0-"));
+                let reply = if n == 1 && !chain {
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: audio/webm\r\nContent-Length: 4\r\n\r\ngood".to_owned()
+                } else {
+                    let location = if n == 1 { ORIGINAL } else { target.as_str() };
+                    format!(
+                        "HTTP/1.1 302 Found\r\nConnection: close\r\nLocation: {location}\r\nContent-Length: 4\r\n\r\njunk"
+                    )
+                };
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+        };
+        let calls = std::cell::Cell::new(0);
+        let connect = async |destination: Url| {
+            let n = calls.get();
+            assert_eq!(destination.as_str(), [ORIGINAL, &target, ORIGINAL][n]);
+            calls.set(n + 1);
+            Ok(Source {
+                url: local.url.clone(),
+                peers: local.peers.clone(),
+                client: local.client.clone(),
+            })
+        };
+        let client = async {
+            let mut retries = Retries::default();
+            let first = open_with(original.clone(), &mut retries, &connect).await;
+            if chain {
+                assert_eq!(first.err().unwrap().details().0, "link_moved");
+            } else {
+                let stream = first.unwrap();
+                let (track, writer) = stream.buffer().unwrap();
+                stream.fill(writer, &mut retries, |_| {}).await.unwrap();
+                assert_eq!(*track.bytes.borrow(), b"good");
+            }
+            assert!(retries.redirected);
+            assert_eq!(retries.attempts, 0);
+            let second = open_with(original, &mut retries, &connect).await;
+            assert_eq!(second.err().unwrap().details().0, "link_moved");
+            assert_eq!(calls.get(), 3);
+        };
+        timeout(Duration::from_secs(3), async {
+            tokio::join!(server, client)
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires loopback HTTP"]
+async fn unverified_redirect_discards_the_response_and_spends_only_one_fresh_resolution() {
     let (listener, source) = fixture().await;
     let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = destination.local_addr().unwrap();
@@ -307,7 +446,7 @@ async fn redirect_discards_the_response_and_spends_only_one_fresh_resolution() {
     .await;
     assert_eq!(
         recovery.refresh(result.unwrap_err()),
-        Err(("link_moved", "Audio link moved. Retry track"))
+        Err(("link_moved", "Audio redirected. Try another track"))
     );
 }
 
@@ -330,11 +469,15 @@ async fn refuses_duplicate_or_changed_audio_and_bounds_retries() {
     for (response, expected) in [
         (
             "200 OK\r\nContent-Length: 10\r\n\r\nabcdefghij",
-            Refresh("range_ignored", "Audio source needs restarting"),
+            Refresh(
+                "range_ignored",
+                "Audio source needs restarting",
+                Preferred::Webm,
+            ),
         ),
         (
             "206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nETag: \"b\"\r\n\r\nefghij",
-            Refresh("source_changed", "Audio source changed"),
+            Refresh("source_changed", "Audio source changed", Preferred::Webm),
         ),
         (
             "206 Partial Content\r\nContent-Range: bytes 3-9/10\r\nContent-Length: 7\r\n\r\ndefghij",
@@ -342,7 +485,11 @@ async fn refuses_duplicate_or_changed_audio_and_bounds_retries() {
         ),
         (
             "403 Forbidden\r\nContent-Length: 0\r\n\r\n",
-            Refresh("link_denied", "Audio link denied or expired"),
+            Refresh(
+                "link_denied",
+                "Audio link denied (403). Try another track",
+                Preferred::M4a,
+            ),
         ),
         (
             "429 Too Many Requests\r\nContent-Length: 0\r\n\r\n",
@@ -386,7 +533,7 @@ async fn next_window_reuses_connection_and_finishes_at_total_length() {
         // Leave the decoder idle while both ranges arrive.
         stream.fill(writer, &mut resumed, |_| {}).await.unwrap();
         assert_eq!(track.format, "mov");
-        assert_eq!(resumed.0, 0);
+        assert_eq!(resumed.attempts, 0);
         let bytes = track.bytes.borrow();
         let (head, tail) = bytes.split_at(WINDOW as usize);
         assert!(head.iter().all(|byte| *byte == 0));
@@ -411,6 +558,117 @@ async fn plays_before_last_byte_and_resumes_after_disconnect() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn resumes_after_buffer_runs_out_during_two_server_failures() {
+    playback_case("webm", "libopus", Scenario::Outage).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn fresh_mp4_resumes_a_redirected_webm_without_skipping_the_queue_entry() {
+    use super::super::{
+        Player, Recovery, Status, Update, close_decoder, play_stream, ready_stream, tests::tone,
+    };
+    let webm = tone("webm", "libopus", "6");
+    let mp4 = tone("mp4", "aac", "6");
+    let (listener, source) = fixture().await;
+    let (replacement, next) = fixture().await;
+    let split = webm.len() / 2;
+    let server = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        assert!(
+            read_request(&mut socket)
+                .await
+                .contains(&format!("range: bytes={split}-"))
+        );
+        socket
+            .write_all(b"HTTP/1.1 302 Found\r\nLocation: /wrong\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        let (mut socket, _) = replacement.accept().await.unwrap();
+        assert!(read_request(&mut socket).await.contains("range: bytes=0-"));
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/mp4\r\nContent-Length: {}\r\n\r\n",
+            mp4.len()
+        );
+        socket.write_all(header.as_bytes()).await.unwrap();
+        socket.write_all(&mp4).await.unwrap();
+    };
+    let client = async {
+        let mut player = Player::local(&[1, 2], true);
+        let intent = player.intent();
+        let (_tx, mut commands) = watch::channel(intent);
+        let mut slot = None;
+        let mut recovery = Recovery::default();
+        let stream = Stream {
+            source,
+            first: None,
+            prefix: webm[..split].to_vec(),
+            audio: Audio {
+                format: "matroska",
+                total: webm.len() as u64,
+                etag: None,
+            },
+        };
+        let (backend, stream) = ready_stream(&mut slot, async { Ok(stream) }).await.unwrap();
+        let (events, mut rx) = watch::channel(Update {
+            status: Status::Loading,
+            ..backend.update(intent)
+        });
+        let (full, ready) = watch::channel(false);
+        let error = play_stream(
+            backend,
+            stream,
+            &mut recovery.retries,
+            &mut commands,
+            &events,
+            &full,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.details().0, "link_moved");
+        recovery.refresh(error).unwrap();
+        assert_eq!(recovery.replacement, Some(Preferred::M4a));
+        assert!(!*ready.borrow());
+        close_decoder(&mut slot).await.unwrap();
+        events.send_modify(|o| o.status = Status::Recovering);
+        player.apply(*events.borrow());
+        let at = player.intent().seconds;
+        assert!(at >= 1);
+        assert_eq!(player.current(), 0);
+        let (backend, stream) = ready_stream(&mut slot, next.open()).await.unwrap();
+        let resumed = async {
+            let update = *rx.wait_for(|u| u.status == Status::Playing).await.unwrap();
+            assert!(update.seconds >= at, "{update:?} after {at}");
+        };
+        let ((), result) = tokio::join!(
+            resumed,
+            play_stream(
+                backend,
+                stream,
+                &mut recovery.retries,
+                &mut commands,
+                &events,
+                &full
+            )
+        );
+        result.unwrap();
+        assert!(*ready.borrow());
+        assert_eq!(events.borrow().status, Status::Ended);
+        player.apply(*events.borrow());
+        assert_eq!(player.current(), 1);
+        close_decoder(&mut slot).await.unwrap();
+    };
+    timeout(Duration::from_secs(16), async {
+        tokio::join!(server, client)
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
 async fn drains_partial_audio_without_advancing_on_rate_limit() {
     playback_case("webm", "libopus", Scenario::RateLimit).await;
 }
@@ -425,30 +683,101 @@ async fn plays_from_preloaded_bytes_before_the_continuation_arrives() {
 }
 
 #[cfg(target_os = "linux")]
+async fn partial_preload(source: Source) -> Stream {
+    use super::super::{Streams, TrackId};
+    use tokio::sync::oneshot;
+    use zeroize::Zeroizing;
+
+    let mut streams = Streams::default();
+    let current = streams.take(&TrackId::parse("aZ03x-_9876".into()).unwrap());
+    let next = TrackId::parse("bZ03x-_9876".into()).unwrap();
+    let url =
+        Url::parse("https://rr1.example.googlevideo.com/videoplayback?expire=9999999999").unwrap();
+    current
+        .links
+        .lock()
+        .await
+        .remember(next.clone(), &url, Zeroizing::new(url.to_string()));
+    streams.schedule(Some(&next), 1, 0, 100);
+    current.complete.send_replace(true);
+    let (started, reading) = oneshot::channel();
+    streams
+        .advance_with(move |requested, promote| async move {
+            assert_eq!(requested, url);
+            source
+                .preload(async {
+                    started.send(()).unwrap();
+                    promote.await.unwrap();
+                })
+                .await
+                .ok()
+        })
+        .await;
+    tokio::select! {
+        _ = streams.advance() => panic!("prefix should still be arriving"),
+        result = reading => result.unwrap(),
+    }
+    let stream = streams.take_at_end(&next).stream.unwrap();
+    assert!(stream.first.is_some());
+    stream
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn natural_end_plays_a_partial_prefix_while_the_same_response_is_still_open() {
+    for (container, codec) in [("webm", "libopus"), ("mp4", "aac")] {
+        playback_case(container, codec, Scenario::Partial).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn fully_loaded_song_pauses_seeks_and_finishes_after_server_shutdown() {
+    for (container, codec) in [("webm", "libopus"), ("mp4", "aac")] {
+        playback_case(container, codec, Scenario::Offline).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
 enum Scenario {
     Resume,
+    Outage,
+    Offline,
     RateLimit,
     Preloaded,
+    Partial,
 }
 
 #[cfg(target_os = "linux")]
 async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
     use super::super::{Backend, Player, Status, Update, play_stream, tests::tone};
-    let preloaded = matches!(scenario, Scenario::Preloaded);
+    let partial = matches!(scenario, Scenario::Partial);
+    let preloaded = partial || matches!(scenario, Scenario::Preloaded);
+    let outage = matches!(scenario, Scenario::Outage);
+    let offline = matches!(scenario, Scenario::Offline);
     let resume = !matches!(scenario, Scenario::RateLimit);
-    let bytes = tone(container, codec, if preloaded { "12" } else { "10" });
+    let bytes = tone(container, codec, if preloaded { "18" } else { "10" });
     let (listener, mut source) = fixture().await;
     let size = bytes.len();
     let split = if preloaded {
-        source.url.set_query(Some(&format!("clen={size}&dur=12")));
-        (size * 10).div_ceil(12)
+        source.url.set_query(Some(&format!("clen={size}&dur=18")));
+        (size * 15).div_ceil(18)
+    } else if offline {
+        size
+    } else if outage {
+        // Stop just before the fifth second of the constant-bitrate WebM.
+        size * 46 / 100
     } else {
         size / 2
     };
     let mut backend = Backend::spawn(true).await.unwrap();
     backend.init().await.unwrap();
-    let intent = Player::local(&[1], true).intent();
-    let (_tx, mut commands) = watch::channel(intent);
+    let mut player = Player::local(&[1, 2, 3], true);
+    let intent = player.intent();
+    let (tx, mut commands) = watch::channel(intent);
+    let (complete, mut done) = watch::channel(false);
     let (events, mut rx) = watch::channel(Update {
         status: Status::Loading,
         ..backend.update(intent)
@@ -469,16 +798,70 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
         };
         socket.write_all(header.as_bytes()).await.unwrap();
         let (start, end) = bytes.split_at(split);
-        socket.write_all(start).await.unwrap();
+        let sent = if partial {
+            start.len() / 2
+        } else {
+            start.len()
+        };
+        socket.write_all(&start[..sent]).await.unwrap();
         // Withhold the tail until actual playback has advanced.
         rx.wait_for(|u| u.status == Status::Playing && u.seconds >= 1)
             .await
             .unwrap();
+        socket.write_all(&start[sent..]).await.unwrap();
         drop(socket);
+        if offline {
+            done.wait_for(|ready| *ready).await.unwrap();
+            drop(listener);
+            player.apply(*rx.borrow());
+            player.toggle();
+            tx.send_replace(player.intent());
+            player.apply(*rx.wait_for(|u| u.status == Status::Paused).await.unwrap());
+            player.seek_stream(6);
+            tx.send_replace(player.intent());
+            let ack = *rx.wait_for(|u| u.seek == intent.seek + 1).await.unwrap();
+            assert_eq!((ack.status, ack.seconds), (Status::Paused, 6));
+            player.apply(ack);
+            player.toggle();
+            tx.send_replace(player.intent());
+            rx.wait_for(|u| u.status == Status::Playing && u.seconds >= 7)
+                .await
+                .unwrap();
+            return;
+        }
+        if matches!(scenario, Scenario::Resume) {
+            // Leave the resumed request unanswered. The original buffered
+            // audio alone must keep the playback clock advancing in real time.
+            let lost = tokio::time::Instant::now();
+            timeout(Duration::from_millis(2600), async {
+                loop {
+                    rx.changed().await.unwrap();
+                    let update = *rx.borrow_and_update();
+                    assert_eq!(update.status, Status::Playing);
+                    if update.seconds >= 3 {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("playback waited for the connection despite buffered audio");
+            eprintln!(
+                "{container} buffered_1_to_3_us={}",
+                lost.elapsed().as_micros()
+            );
+        }
+        let range = format!("range: bytes={}-{}\r\n", start.len(), size - 1);
+        if outage {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                assert!(read_request(&mut socket).await.contains(&range));
+                socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            }
+        }
         let (mut socket, _) = listener.accept().await.unwrap();
         drop(listener);
         let request = read_request(&mut socket).await;
-        assert!(request.contains(&format!("range: bytes={}-{}\r\n", start.len(), size - 1)));
+        assert!(request.contains(&range));
         if resume {
             let header = format!(
                 "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/{container}\r\nContent-Range: bytes {}-{}/{size}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -487,7 +870,25 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
                 end.len()
             );
             socket.write_all(header.as_bytes()).await.unwrap();
-            socket.write_all(end).await.unwrap();
+            if outage {
+                // After a real underrun, supply less than one second of
+                // playable audio and withhold the rest until mpv uses it.
+                assert!(rx.borrow().seconds < 5);
+                let (refill, rest) = end.split_at(size * 8 / 100);
+                let resumed = tokio::time::Instant::now();
+                socket.write_all(refill).await.unwrap();
+                timeout(
+                    Duration::from_millis(1500),
+                    rx.wait_for(|u| u.status == Status::Playing && u.seconds >= 5),
+                )
+                .await
+                .expect("decoder waited for a larger refill")
+                .unwrap();
+                eprintln!("refill_to_5_us={}", resumed.elapsed().as_micros());
+                socket.write_all(rest).await.unwrap();
+            } else {
+                socket.write_all(end).await.unwrap();
+            }
         } else {
             socket
                 .write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")
@@ -496,14 +897,15 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
         }
     };
     let client = async {
-        let stream = if preloaded {
-            source.preload().await
+        let stream = if partial {
+            Ok(partial_preload(source).await)
+        } else if preloaded {
+            source.preload(std::future::pending::<()>()).await
         } else {
             source.open().await
         }
         .unwrap();
         let mut retries = Retries::default();
-        let (complete, done) = watch::channel(false);
         let result = play_stream(
             &mut backend,
             stream,
@@ -513,8 +915,15 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
             &complete,
         )
         .await;
-        assert_eq!(*done.borrow(), resume);
-        assert_eq!(retries.0, u8::from(!preloaded));
+        assert_eq!(*complete.borrow(), resume);
+        assert_eq!(
+            retries.attempts,
+            if outage {
+                3
+            } else {
+                u8::from(!preloaded && !offline)
+            }
+        );
         let last = *events.borrow();
         if resume {
             result.unwrap();
@@ -525,12 +934,14 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
             assert!(last.seconds >= 3, "{last:?}");
         }
     };
-    let result = timeout(Duration::from_secs(16), async {
+    let result = timeout(Duration::from_secs(24), async {
         tokio::join!(server, client)
     })
     .await;
     backend.close().await.unwrap();
     result.unwrap();
+    player.apply(*events.borrow());
+    assert_eq!(player.current(), usize::from(resume));
 }
 
 #[cfg(target_os = "linux")]
@@ -538,9 +949,134 @@ mod measurements;
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
+#[ignore = "isolated player log with loopback HTTP, ffmpeg and silent mpv"]
+async fn timing_log_distinguishes_a_failed_switch_from_a_successful_seek() {
+    use super::super::{Active, Handoff, Player, Status, Streams, TrackId, tests::tone};
+    use crate::diagnostics::log;
+    use vibes::config::Config;
+
+    // Logger configuration and its writer are process-wide. Only enable
+    // timing in a child with private, disposable state.
+    if std::env::var_os("VIBES_TEST_TIMING_CHILD").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("XDG_STATE_HOME", &root)
+            .env("HOME", &root)
+            .env("VIBES_TEST_TIMING_CHILD", "1")
+            .args([
+                "--ignored",
+                "--exact",
+                std::thread::current().name().unwrap(),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let text = std::fs::read_to_string(root.join("vibes/vibes.log")).unwrap();
+        assert!(!text.contains("CANARY") && !text.contains("127.0.0.1") && !text.contains('/'));
+        let codes: Vec<_> = text
+            .lines()
+            .map(|line| {
+                let (_, rest) = line.split_once(" component=stream code=").unwrap();
+                rest.split_once(" version=").unwrap().0
+            })
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "start",
+                "intro_ready",
+                "decoder_ready",
+                "playing",
+                "seek",
+                "playing",
+                "switch",
+                "link_ready",
+                "rate_limited"
+            ]
+        );
+        assert!(text.contains("ERROR component=stream code=rate_limited "));
+        return;
+    }
+
+    log::configure(Config::default().logging);
+    log::timing("disabled");
+    log::configure(
+        Config::parse(include_str!("../../../../examples/playback-timing.toml"))
+            .unwrap()
+            .logging,
+    );
+    let mut streams = Streams::default();
+    let id = TrackId::parse("CANARY12345".into()).unwrap();
+    let intent = Player::local(&[1, 2], true).intent();
+    let prepared = complete_track(&mut streams, &id, tone("webm", "libopus", "8"), "matroska");
+    let mut active = Active::start_prepared(id.clone(), intent, Handoff::default(), prepared);
+    playing(&mut active, intent.generation).await;
+    let seek = intent.seek + 1;
+    active.send(vibes::playback::Intent {
+        seek,
+        seconds: 2,
+        ..intent
+    });
+    timeout(Duration::from_secs(5), async {
+        while active.update().await.seek != seek {}
+    })
+    .await
+    .unwrap();
+
+    let (listener, mut source) = fixture().await;
+    source.url.set_query(Some("private=CANARY"));
+    let mut prepared = streams.take(&id);
+    prepared.lookup = Some(Box::pin(async move { Ok(Some(source.url)) }));
+    let mut next = Active::start_prepared(id, intent, active.replace().await, prepared);
+    timeout(Duration::from_secs(5), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_request(&mut socket).await;
+        socket
+            .write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        assert!(matches!(next.update().await.status, Status::Failed(_)));
+    })
+    .await
+    .unwrap();
+    next.close().await.unwrap();
+    log::flush();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires host ffmpeg and silent mpv"]
+async fn switch_reaps_a_decoder_with_a_pending_reply_before_replacement() {
+    use super::super::{Active, Backend, Handoff, Player, Streams, TrackId, tests::tone};
+    let mut previous = Backend::spawn(true).await.unwrap();
+    previous.init().await.unwrap();
+    let child = std::path::PathBuf::from(format!("/proc/{}", previous.pid()));
+    // Simulate cancellation after writing a control but before its reply.
+    previous.leave_reply_pending().await.unwrap();
+    let handoff = Handoff {
+        decoder: None,
+        closing: Some(tokio::spawn(async move { Some(previous) })),
+    };
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    let prepared = complete_track(
+        &mut Streams::default(),
+        &id,
+        tone("webm", "libopus", "8"),
+        "matroska",
+    );
+    let intent = Player::local(&[1], true).intent();
+    let mut active = Active::start_prepared(id, intent, handoff, prepared);
+    playing(&mut active, intent.generation).await;
+    assert!(!child.exists());
+    active.close().await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
 #[ignore = "requires host ffmpeg and silent mpv, generates audio in memory"]
 async fn clean_end_hands_off_one_decoder_across_formats_and_skip_reaps_it() {
-    use super::super::{Active, Player, Status, Streams, TrackId, tests::tone};
+    use super::super::{Active, Handoff, Player, Status, Streams, TrackId, tests::tone};
     let mut player = Player::local(&[1, 2, 3], true);
     let mut streams = Streams::default();
     let mut decoder = None;
@@ -551,26 +1087,10 @@ async fn clean_end_hands_off_one_decoder_across_formats_and_skip_reaps_it() {
         ("webm", "libopus", "matroska", "8"),
     ] {
         let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
-        let mut prepared = streams.take(&id);
-        let prefix = tone(container, codec, length);
-        let url = Url::parse("https://example.invalid/audio").unwrap();
-        prepared.stream = Some(Stream {
-            source: Source {
-                url: url.clone(),
-                peers: vec![],
-                client: api::https().unwrap().build().unwrap(),
-            },
-            audio: Audio {
-                format,
-                total: prefix.len() as u64,
-                etag: None,
-            },
-            first: None,
-            prefix,
-        });
-        prepared.lookup = Some(Box::pin(async move { Ok(Some(url)) }));
+        let prepared = complete_track(&mut streams, &id, tone(container, codec, length), format);
         let intent = player.intent();
-        let mut active = Active::start_prepared(id, intent, decoder.take(), prepared);
+        let mut active =
+            Active::start_prepared(id, intent, Handoff::from_decoder(decoder.take()), prepared);
         let mut played = false;
         loop {
             let update = timeout(Duration::from_secs(5), active.update())
@@ -598,4 +1118,49 @@ async fn clean_end_hands_off_one_decoder_across_formats_and_skip_reaps_it() {
         }
     }
     panic!("last song should have been skipped");
+}
+
+#[cfg(target_os = "linux")]
+fn complete_track(
+    streams: &mut super::super::Streams,
+    id: &super::super::TrackId,
+    prefix: Vec<u8>,
+    format: &'static str,
+) -> super::super::Preparation {
+    let mut prepared = streams.take(id);
+    let url = Url::parse("https://example.invalid/audio").unwrap();
+    prepared.stream = Some(Stream {
+        source: Source {
+            url: url.clone(),
+            peers: vec![],
+            client: None, // A complete song needs no media connection.
+        },
+        audio: Audio {
+            format,
+            total: prefix.len() as u64,
+            etag: None,
+        },
+        first: None,
+        prefix,
+    });
+    prepared.lookup = Some(Box::pin(async move { Ok(Some(url)) }));
+    prepared
+}
+
+#[cfg(target_os = "linux")]
+async fn playing(active: &mut super::super::Active, generation: u64) {
+    use super::super::Status;
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let update = active.update().await;
+            assert_eq!(update.generation, generation);
+            match update.status {
+                Status::Playing => break,
+                Status::Loading | Status::Buffering(_) => (),
+                status => panic!("unexpected {status:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
 }

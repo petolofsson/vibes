@@ -77,6 +77,7 @@ pub enum LogLevel {
     Error,
     #[default]
     Warn,
+    Timing,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]

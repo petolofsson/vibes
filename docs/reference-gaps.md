@@ -28,7 +28,7 @@ Reviewed public [overview](https://github.com/peternaame-boop/ytm-player#feature
 | Local transport and resume | mpv, seek, mute, resume | Local implemented | Playback, seek, mute, child recovery and opt-in paused queue recovery |
 | Open a song in YouTube Music | External playback | Preview | [Browser handoff](authentication.md) from owned playlist entries. Linux controls require one matching desktop player. Live sound unverified |
 | Direct live playback, free and paid tiers | Both account tiers advertised | Blocked · C4 | No tier support assumed |
-| Prefetch and gapless | Both advertised | Private preload · Gapless unverified | Once the current song is buffered, prepare about ten seconds of the next. [Silent streaming checks](performance.md#private-audio-transitions) measure decoder status. Check sample continuity separately |
+| Prefetch and gapless | Both advertised | Private preload · Gapless unverified | Once the current song is buffered, prepare roughly 15 seconds per queued song within 8 MiB, next song first. [Silent streaming checks](performance.md#private-audio-transitions) measure decoder status. Check sample continuity separately |
 | Speed, quality, normalization, sleep timer | — | Source dependent | [Playback settings](local-library.md#playback-settings) adapt to the active player |
 | Lyrics, sync, follow, seek, transliteration | Timed display, scrolling, transliteration, fallback | Private preview · C6 open | Local files and [YouTube Music](authentication.md#youtube-music-catalog) support timed or plain lyrics. Verify live availability. LRCLIB remains deferred |
 | Audio caching | Bounded local downloads | Blocked · C4 | No offline YouTube cache. Evaluate separately licensed media only |

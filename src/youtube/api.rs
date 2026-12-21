@@ -207,19 +207,25 @@ impl Request<'_> {
 
     async fn send_once(&self, cache: &mut Option<Endpoint>) -> Result<Zeroizing<Vec<u8>>, Error> {
         let host = self.host();
+        let connection_error = || match self {
+            Self::Renew(..) => Error::RenewalConnect,
+            _ => Error::Network,
+        };
         let endpoint = match cache {
             Some(current)
                 if current.host == host && current.created.elapsed() < Duration::from_secs(60) =>
             {
                 current
             }
-            _ => cache.insert(Endpoint::new(host).await?),
+            _ => cache.insert(Endpoint::new(host).await.map_err(|_| connection_error())?),
         };
-        let mut response = self
-            .build(&endpoint.client)
-            .send()
-            .await
-            .map_err(|_| Error::Network)?;
+        let mut response = self.build(&endpoint.client).send().await.map_err(|error| {
+            if error.is_connect() {
+                connection_error()
+            } else {
+                Error::Network
+            }
+        })?;
         if !response
             .remote_addr()
             .is_some_and(|peer| endpoint.peers.contains(&peer))
@@ -372,6 +378,34 @@ struct Access {
 
 type SharedAccess = std::rc::Rc<std::cell::RefCell<Access>>;
 
+// Share two delayed retries across connection setup and the read-only owner
+// check. Never resubmit a refresh after an ambiguous response or rotation.
+async fn renew_verified<T>(
+    mut renew: impl AsyncFnMut() -> Result<Option<T>, Error>,
+    mut verify: impl AsyncFnMut(&mut T) -> Result<(), Error>,
+) -> Result<Option<T>, Error> {
+    let mut delays = [2_000, 10_000].into_iter();
+    let mut next = loop {
+        match renew().await {
+            Err(Error::RenewalConnect) => {
+                let delay = delays.next().ok_or(Error::RenewalConnect)?;
+                sleep(super::backoff(delay)).await;
+            }
+            Ok(Some(next)) => break next,
+            other => return other,
+        }
+    };
+    loop {
+        match verify(&mut next).await {
+            Err(Error::Network) => {
+                let delay = delays.next().ok_or(Error::Network)?;
+                sleep(super::backoff(delay)).await;
+            }
+            result => return result.map(|()| Some(next)),
+        }
+    }
+}
+
 // Keep existing requests and quota budgets intact. New requests snapshot the
 // current token. Never retry a failed write or silently switch accounts.
 async fn maintain(
@@ -521,13 +555,16 @@ impl Account for Session {
         let scope = super::scope(self.public_comments);
         Box::pin(async move {
             maintain(access, async || {
-                let Some(mut next) = super::session::renew_saved(&client, scope, &binding).await?
+                let Some(next) = renew_verified(
+                    async || super::session::renew_saved(&client, scope, &binding).await,
+                    async |session: &mut Session| session.owner().await.map(|_| ()),
+                )
+                .await?
                 else {
                     // Local logout or a changed agreement leaves the existing access
                     // token to expire normally. It does not revoke or erase the cache.
                     return Ok(None);
                 };
-                next.owner().await?;
                 Ok(Some(
                     std::rc::Rc::into_inner(next.access)
                         .ok_or(Error::Response)?
@@ -541,7 +578,7 @@ impl Account for Session {
     fn read(&mut self, query: Read<'_>) -> impl Future<Output = Result<Page, Error>> + 'static {
         let page = query.page.map(str::to_owned);
         let source = query.source;
-        let token = self.token();
+        let access = self.access.clone();
         let data = self.data.clone();
         let budget = self.refresh_budget.clone();
         async move {
@@ -549,17 +586,16 @@ impl Account for Session {
                 source,
                 page: page.as_deref(),
             };
+            let token = access.borrow().token.clone();
             let read = Request::Data(&token, &query);
             let mut endpoint = data.borrow().clone();
             let bytes = match read.send(&mut endpoint).await {
                 Err(Error::Network) => {
                     endpoint = None;
                     // A single jittered retry for an idempotent read. Respect rate limits by stopping.
-                    let mut byte = [0];
-                    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut byte)
-                        .map_err(|_| Error::Network)?;
-                    sleep(Duration::from_millis(500 + u64::from(byte[0]))).await;
-                    read.send(&mut endpoint).await
+                    sleep(super::backoff(500)).await;
+                    let current = access.borrow().token.clone();
+                    Request::Data(&current, &query).send(&mut endpoint).await
                 }
                 other => other,
             }
@@ -575,11 +611,12 @@ impl Account for Session {
     ) -> impl Future<Output = Result<Page, Error>> + 'static {
         // Share the authenticated session's existing HTTP pool. Speculative
         // reads never retry or follow a continuation in the background.
-        let token = self.token();
+        let access = self.access.clone();
         let budget = self.refresh_budget.clone();
         let mut endpoint = self.data.borrow().clone();
         async move {
             budget.check()?;
+            let token = access.borrow().token.clone();
             let bytes = Request::Data(&token, &query)
                 .send(&mut endpoint)
                 .await
@@ -595,14 +632,15 @@ impl Account for Session {
     ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static {
         // This cancellable read can coexist with the player and playlist requests.
         let mut endpoint = self.data.borrow().clone();
-        let token = self.public_comments.then(|| self.token());
+        let access = self.public_comments.then(|| self.access.clone());
         async move {
-            let token = token.ok_or(Error::Scope)?;
+            let access = access.ok_or(Error::Scope)?;
             if let Some(parent) = parent {
                 let mut result = Vec::new();
                 let mut token_page = None;
                 // Bound both the response and request count for a single thread.
                 for _ in 0..5 {
+                    let token = access.borrow().token.clone();
                     let bytes = Request::Comments(
                         &token,
                         Operation::Replies(&parent, token_page.as_deref()),
@@ -618,6 +656,7 @@ impl Account for Session {
                 }
                 return Ok(result);
             }
+            let token = access.borrow().token.clone();
             let bytes = Request::Comments(&token, Operation::List(&id))
                 .send(&mut endpoint)
                 .await?;
@@ -960,13 +999,78 @@ mod tests {
         let mut count = 0;
         let result = maintain(access.clone(), async || {
             count += 1;
-            Ok(Some(credentials(if count <= 8 { "one" } else { "two" })))
+            let mut attempts = 0;
+            let mut checks = 0;
+            let result = renew_verified(
+                async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        return Err(Error::RenewalConnect);
+                    }
+                    Ok(Some(credentials(if count <= 8 { "one" } else { "two" })))
+                },
+                async |_: &mut Access| {
+                    checks += 1;
+                    if checks == 1 {
+                        Err(Error::Network)
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .await;
+            assert_eq!((attempts, checks), (2, 2));
+            result
         })
         .await;
         assert_eq!(result, Some(Error::Expired));
         assert_eq!(count, 9);
         assert!(start.elapsed() > Duration::from_secs(8 * 3600));
         assert_eq!(access.borrow().owner.as_deref(), Some("one"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn renewal_never_replays_an_uncertain_exchange_or_exceeds_its_budget() {
+        for error in [
+            Error::Network,
+            Error::Expired,
+            Error::Scope,
+            Error::Busy,
+            Error::RenewalConnect,
+        ] {
+            let retryable = error == Error::RenewalConnect;
+            let mut attempts = 0;
+            let mut failure = Some(error);
+            let result = renew_verified(
+                async || {
+                    attempts += 1;
+                    Err(failure.take().unwrap_or(Error::RenewalConnect))
+                },
+                async |_: &mut ()| panic!("no token was issued"),
+            )
+            .await;
+            assert!(result.is_err());
+            assert_eq!(attempts, if retryable { 3 } else { 1 });
+        }
+        let mut attempts = 0;
+        let mut checks = 0;
+        let result = renew_verified(
+            async || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(Error::RenewalConnect)
+                } else {
+                    Ok(Some(()))
+                }
+            },
+            async |_: &mut ()| {
+                checks += 1;
+                Err(Error::Network)
+            },
+        )
+        .await;
+        assert_eq!(result, Err(Error::Network));
+        assert_eq!((attempts, checks), (2, 2));
     }
 
     #[tokio::test(start_paused = true)]
