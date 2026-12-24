@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) · 2026-12-24
+
+The first public Linux x86-64 preview is available through [Homebrew or direct download](README.md#try-it). Try `vibes --demo` without an account. Playback requires system mpv 0.42+ at `/usr/bin/mpv`. The [YouTube Music preview](docs/authentication.md) requires your own Google Desktop client and yt-dlp. The Spotify experiment remains separate.
 
 ### 2026-12-24 · Terminal theme and Vibes Mono
 

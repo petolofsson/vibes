@@ -4,6 +4,8 @@ Phase numbers indicate earliest meaningful execution. The first working release 
 
 ## Phase 6.1 verification
 
+**2026-12-24 · Public Linux preview.** [Archive and Homebrew checks](phase-6.md#linux-preview-1) passed. Interactive setup and the silent demo restored the terminal on exit in an isolated Linux Homebrew installation. Consent, live playback and [native desktop checks](platforms.md#compatibility-ledger) remain open.
+
 **2026-12-22 first-run gate:** `python3 -B tools/check_welcome.py` reached the synthetic in-app consent case after passing the isolated chooser, cancellation, local and demo relaunch steps. The test environment's `/usr/bin/mpv` is owned by `nobody`, so the release's root-owned protected-executable check blocks consent. An approved user yt-dlp at `2026.12.06` exists, but the test's temporary HOME hides it; the system copy is `2026.12.12`. A temporary copy still cannot pass the mpv gate. This is a host test-environment blocker, not evidence that consent or live sign-in passed. No live player was restarted. Continue the UI matrix in an environment with trusted mpv and keep real account and grant actions with the owner.
 
 - **Search and recovery** — Open Search from Browse, the header and Ctrl+Space. Check that the same popup keeps a draft across resizing and Esc returns to the previous view. At 80×24 and 40×10, check sign-in, an empty playlist, no matches and a failed song with keyboard and mouse. Repeat with plain text and no color. Confirm a visible next action and way back.

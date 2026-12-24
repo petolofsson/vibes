@@ -19,6 +19,12 @@ The [workflow](../.github/workflows/ci.yml) runs on PRs into main and pushes to 
 
 The public repository skips the private preview job. In a private repository, after successful main checks, Actions builds two Linux x86_64 previews on Ubuntu 22.04. Each download contains an archive and SHA-256 checksum. The archive includes a commit ID, compiler details and instructions. Artifacts expire after seven days. There is no automatic release, deployment or invitation.
 
+## Public Linux preview
+
+The owner approved manual publication of [v0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1). The player comes from `af1fc73`. The [formula](../Formula/vibes.rb) landed on `main` in `09a950e` after the assets were available. The [public tap](../README.md#homebrew-on-linux) uses this repository directly. The archive excludes Spotify, Google credentials and user data.
+
+For a future approved preview, use a new tag. Record the source commit and compiler in the archive, verify both font editions and publish the archive with `SHA256SUMS`. Compare both public downloads with the originals before updating the formula’s URL, version and digest. Repeat the [installation checks](phase-6.md#linux-preview-1) against a clean prefix and check the workflow on the formula commit.
+
 ## Invite a Spotify tester
 
 The owner can share an approved Linux x86_64 build privately without granting repository access. Send its SHA-256 through a separate trusted channel. Choose the package that matches the test.

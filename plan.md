@@ -6,17 +6,20 @@ The [brief](BRIEF.md) defines the requirements. The [roadmap](ROADMAP.md) record
 
 **Feature freeze · 2026-12-23.** The owner chose the audio meter and Vibes Mode as the final additions. Limit remaining work to verification, bug fixes and release readiness. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
 
+**Linux preview · 2026-12-24.** [Preview 1](docs/phase-6.md#linux-preview-1) shipped for Linux x86-64 through GitHub Releases and Homebrew. Keep [macOS](docs/platforms.md#macos-today--2026-12-24) listed as offline only. A stable release and Phase 7 still need owner approval.
+
 1. **Finish the first-run experience.** Check [Terminal theme](docs/themes.md) on light and dark terminals and return to it after previewing a built-in theme. Verify both optional font editions and keep Vibes Mode unbound. Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
 2. **Check a complete listening session.** Follow [T01–T08](docs/acceptance.md) through search, album return, playback, queue edits, recovery and exit. Check help and controls against the active bindings. Record remaining accessibility and real desktop gaps.
 3. **Review what can ship.** Track provider authorization, recovery and diagnostic checks in [T09–T12](docs/acceptance.md) and native package and playback evidence in [T13](docs/platforms.md#compatibility-ledger). Keep the private preview separate from public release claims. Review outstanding blockers with the owner before Phase 7.
 
 ## Playback follow-up
 
-The owner deferred further listening after the December 21 restart. Wait for a request before live testing or restarting. The earlier live and sustained runs predate [resolver reuse and optional saved audio](docs/performance.md#resolver-reuse-and-saved-audio).
+Leave running players alone until the owner requests a restart or listening test. The earlier live and sustained runs predate [resolver reuse and optional saved audio](docs/performance.md#resolver-reuse-and-saved-audio).
 
 1. **Measure slow switches.** The [live sample](docs/performance.md#live-playback-timings) includes two switches that took over a second. Time link lookup and decoder shutdown separately while they overlap. Keep the total from selection to Playing and report first audible sound separately when measured. Use the [automated suite](docs/performance.md#automated-playback-checks) to check for regressions.
 2. **Review long recordings.** The [30-minute fixture](docs/performance.md#session-memory-and-recovery) exceeded the 40 MiB core target with and without intro preparation. Assess the cost to offline playback and rewind before changing retention.
-3. **Verify live recovery.** Check queue and position after a real connection loss. Verify remembered renewal, expiry, revocation and channel changes only with separate authorization. A failed refresh must leave usable rows and the queue intact.
+3. **Verify live recovery.** Check the queue and playback position after a real disconnect or mid-song HTTP 403. If a link is denied twice, check the final automatic resume attempt. Verify remembered renewal, expiry, revocation and channel changes only with separate authorization. A failed refresh must leave usable rows and the queue intact.
+4. **Measure Info preloading.** Compare first and repeat opens of Lyrics, Comments and Related. Check next-track lyrics, confirm Queue stays local and measure CPU and memory separately for vibes, mpv and the resolver.
 
 ## Completed
 
@@ -27,7 +30,7 @@ The owner deferred further listening after the December 21 restart. Wait for a r
 - The [Linux release checks](docs/phase-6.md#playback-reliability) covered early and prepared skips, seeking, interrupted transfers, rate limits and decoder cleanup. The optimized player reached Playing on all 11 initial live actions, including recovery from a denied link.
 - The [eight-hour generated run](docs/performance.md#eight-hour-playback-check) passed on the earlier build. The optimized release completed 46 starts across a queue wrap in a separate 905-second test.
 - The player uses a responsive terminal layout, grouped search, inline filters, immediate queue edits with Undo and a single playlist picker for the playing song or the selection. See the [design principles](docs/design-principles.md).
-- The workspace isolates Spotify access in [vibes-spotify](crates/vibes-spotify/). GitHub checks the dependency boundary and builds private previews. The owner reviews contributions before merge.
+- The workspace isolates Spotify access in [vibes-spotify](crates/vibes-spotify/). GitHub checks the dependency boundary and skips private previews on the public repository. The owner reviews contributions before merge.
 - The tester reported that the [private Spotify TUI build worked](docs/phase-6.md#spotify-terminal-player). It uses the shared player and a browser tab for audio. The standard player still uses YouTube Music for streaming.
 
 ## Product backlog in priority order
@@ -36,7 +39,7 @@ The current milestone takes priority over new features in this backlog.
 
 1. **Everyday controls · implemented** · [Filters, mouse selection, playbar controls and queue drag and drop](docs/keybindings.md#mouse) passed offline checks. Verify streaming repeat with a live account when authorized.
 2. **Session recovery · implemented by source** · [Library mode](docs/local-library.md) and optional [YouTube queue saving](docs/authentication.md#streaming-library) restore playback paused. Remembered YouTube sessions attempt renewal during use. Live renewal, extended live playback and historical exit causes need verification.
-3. **Library · implemented by source** · Likes, favourites, ratings and playlist creation, renaming, editing and deletion persist in library mode. Optional history feeds recent plays and statistics. YouTube Music supports read-only playlist refresh, Liked Songs with signed-in Browse and optional device history. Confirmed additions persist on YouTube Music. History sync stays off.
+3. **Library · implemented by source** · Likes, favourites, ratings and playlist creation, renaming, editing and deletion persist in library mode. Optional history feeds recent plays and statistics. YouTube Music supports read-only playlist refresh, Liked Songs with signed-in Browse and optional device history. Confirmed additions and removals persist on YouTube Music. History sync stays off.
 4. **Finding and managing songs · implemented** · Right-click or F10 opens the song menu and Settings. Sort by title, artist, album and duration where supplied. Import local files explicitly with `play --library`.
 5. **Playback options · implemented by source** · [Sleep timer, speed, normalization and quality](docs/local-library.md#playback-settings) adapt to the player. See separate measurements for [local files](docs/local-library.md#track-transitions) and [private streaming](docs/performance.md#private-audio-transitions). Gapless playback is unverified. Crossfade requires overlapping audio and remains deferred.
 6. **Desktop and integrations · after playback review** · Notifications, optional alternative lyrics, Last.fm and Discord. Activity sharing stays off by default.

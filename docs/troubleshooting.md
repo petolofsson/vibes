@@ -76,7 +76,7 @@ Earlier builds used `screen_clear` during expiry and also reported `terminal_err
 
 ## First checks
 
-Run `target/release/vibes doctor` or add `--json`. This reports version, TTY status, the offline demo, whether the system mpv path passes ownership checks, and which services are unused. It leaves the audio device and network untouched. The demo is silent. If the demo cannot start, run it directly in an interactive terminal with both input and output attached. Use `--no-config` to recover defaults for this session. Use `NO_COLOR=1 vibes --plain --demo --no-config` for a basic demo without changing your music source. Exit with Ctrl+C then Enter. Press Esc at the quit prompt to stay in the player.
+Run `vibes doctor` or add `--json`. This reports version, TTY status, the offline demo, whether the system mpv path passes ownership checks, and which services are unused. It leaves the audio device and network untouched. The demo is silent. If the demo cannot start, run it directly in an interactive terminal with both input and output attached. Use `--no-config` to recover defaults for this session. Use `NO_COLOR=1 vibes --plain --demo --no-config` for a basic demo without changing your music source. Exit with Ctrl+C then Enter. Press Esc at the quit prompt to stay in the player.
 
 If selection or scrolling behaves differently in your terminal, try `vibes --no-mouse`. The mouse controls use terminal button reports. Local pseudo-terminal tests inject those reports directly. Actual emulator, multiplexer and SSH behavior still needs verification.
 
@@ -84,7 +84,13 @@ If shortcuts stay unchanged, verify the [selected file](configuration.md) with `
 
 ## Service availability
 
-If your shell reports “command not found”, run `./target/release/vibes setup` from the repository after building. [Setup](../README.md#install-the-command) reports whether this build is on `PATH`. A preserved entry means another file or link already occupies `~/.local/bin/vibes`. Inspect it before deciding whether to replace it. A link to a removed build works again when you rebuild at the same location.
+If your shell reports “command not found”, run `command -v vibes` and check the [installation method](../README.md#try-it) you used.
+
+- **Homebrew** · Check `brew --prefix petolofsson/vibes/vibes` and ensure the `bin` directory under `brew --prefix` is on `PATH`.
+- **Manual download** · Run `./vibes setup` from the extracted folder. Keep the folder in place and include `~/.local/bin` on `PATH`.
+- **Source build** · Run `./target/release/vibes setup` from the repository after building.
+
+[Setup](../README.md#install-the-command) reports whether this build is on `PATH`. A preserved entry means another file or link already occupies `~/.local/bin/vibes`. Inspect it before deciding whether to replace it. A link to a removed build works again when you rebuild at the same location.
 
 `vibes setup` runs offline and [installs terminal themes](themes.md#install-terminal-themes). Use `vibes setup --check` to skip installation. It shows the first binding for each of Help, Filter, Pause and Quit. The mpv path check is local. The version and actual decoder are checked only when you play a file. If you have an invalid configuration, try `vibes --no-config setup --check`, then use `vibes config check` to diagnose your settings.
 

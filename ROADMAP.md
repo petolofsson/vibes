@@ -6,7 +6,11 @@ Built the desktop player from `af1fc73` with Rust 1.96.0 and locked, vendored de
 
 The packaged executable passed setup, repeat setup, doctor, configuration and demo search checks in Ubuntu 22.04, 24.04 and 26.04, Debian 13 and Arch containers. A local Homebrew tap passed install, reinstall, formula tests and removal in a disposable prefix. Setup recognized the Homebrew command and preserved an edited theme. The [macOS 15 offline checks](docs/platforms.md#macos-today--2026-12-24) passed. Playback and second-terminal controls still require Linux.
 
-Published [v0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) with owner approval. Both anonymous downloads matched the original files byte for byte. The [Homebrew formula](Formula/vibes.rb) pins the archive checksum. No live sign-in, listening or player restart. Check live recovery, preloading latency and resource usage during the next authorized review.
+Published [v0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) with owner approval. Both anonymous downloads matched the original files byte for byte. The [Homebrew formula](Formula/vibes.rb) pins the archive checksum.
+
+The [public tap checks](docs/phase-6.md#linux-preview-1) passed in an isolated Linuxbrew installation. The installed player matched the download. Setup and the silent demo restored the terminal on exit. [GitHub Actions](https://github.com/petolofsson/vibes/actions/runs/51494727858) passed at `09a950e` on `main`, including the macOS 15 offline job. The public workflow skipped the private previews.
+
+No live sign-in, listening or player restart. Check live recovery, preloading latency and resource usage during the next authorized review.
 
 ## Phase 6.1 · Terminal theme and Vibes Mono 1.02 · 2026-12-24
 
@@ -502,7 +506,7 @@ Next, review the [Compact layout and proposed thresholds](vibes-resizing.md#try-
 
 **Phase 6.1 · Hybrid access confirmed · 2026-12-13** — The owner chose to retain the [existing provider split](docs/decisions/0003-providers.md#phase-61--hybrid-access--2026-12-13). Documentation only. Playlist writes remain disabled. The next live check is the [owner’s two-launch test](handoff.md#run-the-test).
 
-**Phase 6.1 · Playlist copies · 2026-12-13** — The owner reports that sidebar items now seem to work and that playlist additions appear to be missing. The signed-in button now reads **[+ Playlist copy]**. The picker explains that edits disappear on exit, and the status line puts the scope before long names. [Playlist edits](docs/troubleshooting.md#missing-playlist-additions) remain local to the session.
+**Phase 6.1 · Playlist copies · 2026-12-13** — The owner reports that sidebar items now seem to work and that playlist additions appear to be missing. The signed-in button now reads **[+ Playlist copy]**. The picker explains that edits disappear on exit, and the status line puts the scope before long names. [Playlist edits](docs/troubleshooting.md#missing-playlist-changes) were local to the session in this build.
 
 **Verified on Linux** — Offline release build, formatting, strict Clippy for both feature sets, 266 full and 261 minimal Rust tests including ignored cases passed. A mouse test selected a filtered destination. A synthetic account test added a song to another playlist, reopened it in vibes and restored only the original songs from a temporary cache on the next launch. No owner account, keyring or cache access.
 

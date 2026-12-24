@@ -44,6 +44,8 @@ The center button shows the action a click or Space will perform. Each palette u
 
 Repeat and Shuffle sit three spaces after the volume percentage. The default symbols are `⇄` and `⤨`. Active icons use bold text and the playback color. A small 1 marks repeat one. Hover over either icon to see its current state and shortcut. On narrow screens the buttons disappear together and the [shortcuts](keybindings.md) still work.
 
+Both editions of [Vibes Mono 1.02](../assets/fonts/README.md) are optional. The Linux archive keeps them in `assets/fonts/`. Homebrew puts them in `$(brew --prefix petolofsson/vibes/vibes)/share/vibes/fonts/`. Install the edition you want and select it in your terminal.
+
 Set `nerd_font = true` under `[ui]` for [Nerd Font controls](previews/rose-controls.png) if your terminal has a compatible font such as [VibesMono Nerd Font](../assets/fonts/README.md). The entire tinted area is clickable. Glyph size depends on the terminal font.
 
 ## Window padding

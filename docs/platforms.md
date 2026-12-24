@@ -10,9 +10,13 @@ The [development checks](performance.md#results) ran on CachyOS x86_64. The Phas
 
 [Phase 6 Linux image checks](phase-6.md#linux-images) passed for Ubuntu 22.04, 24.04 and 26.04, Debian 13 slim and Arch base on amd64. Both executables were built on Ubuntu 22.04. The CachyOS build required a newer glibc. Container CLI results are recorded separately from the native ledger below.
 
+## Linux preview · 2026-12-24
+
+The [archive and Homebrew formula](../README.md#try-it) target Linux x86-64 with glibc 2.35+ and `libdbus-1.so.3` (`libdbus-1-3` on Debian and Ubuntu). Audio additionally requires Linux procfs and a trusted system mpv 0.42+ at `/usr/bin/mpv`. Check the installed version before a listening test. The [container and Homebrew results](phase-6.md#linux-preview-1) cover offline installation and startup. Native desktop checks remain open in the [ledger](#compatibility-ledger).
+
 ## macOS today · 2026-12-24
 
-The [macOS 15 CI job](https://github.com/petolofsson/vibes/actions/runs/51492594933/job/159131804614) passed the offline workspace tests and Clippy at `af1fc73`. A source build can explore the silent demo. The app has macOS configuration and cache paths and a native Keychain implementation. Live sign-in and grant restoration on a Mac still need testing.
+The [macOS 15 CI job](https://github.com/petolofsson/vibes/actions/runs/51492594933/job/159131804614) passed the offline workspace tests and Clippy at `af1fc73` and [again at `09a950e`](https://github.com/petolofsson/vibes/actions/runs/51494727858). A source build can explore the silent demo. The app has macOS configuration and cache paths and a native Keychain implementation. Live sign-in and grant restoration on a Mac still need testing.
 
 Both local files and in-app YouTube playback require the [Linux audio backend](../src/audio/source.rs). It checks a system mpv executable and passes open files through Linux procfs. Installing mpv with Homebrew alone cannot enable playback on a Mac. [Browser handoff](../src/youtube/external.rs) falls back to manual links. [Second-terminal playback commands](../src/control.rs) and desktop media controls require Linux. Neither Mac architecture has a verified player package.
 

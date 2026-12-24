@@ -34,6 +34,8 @@ Press `e` during in-app playback to switch between Spectrum, Echo, Tide and off.
 
 **Linux x86-64** · [Download the preview and checksum](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) or install it with Homebrew. Both options include the player and optional Vibes Mono fonts. You need glibc 2.35+ and the system D-Bus library (`libdbus-1-3` on Debian or Ubuntu). [macOS playback](docs/platforms.md#macos-today--2026-12-24) is unavailable.
 
+For [local files](#play-local-files-on-linux) and in-app streaming, vibes needs system mpv 0.42+ at `/usr/bin/mpv`. The [YouTube Music preview](#try-the-signed-in-player) also requires your own Google Desktop OAuth client, permission and yt-dlp. The public build ships without credentials. [Spotify](#try-the-separate-spotify-experiment) runs in a separate test build.
+
 ### Homebrew on Linux
 
 ```sh
@@ -42,9 +44,18 @@ brew install petolofsson/vibes/vibes
 vibes setup
 ```
 
-Run `vibes --demo` for a silent tour. Press `?` for shortcuts and `/` in Help to find a key.
+### Manual download
 
-For [local files](#play-local-files-on-linux) and in-app streaming, vibes needs system mpv 0.42+ at `/usr/bin/mpv`. The [YouTube Music preview](#try-the-signed-in-player) also requires your own Google Desktop OAuth client, permission and yt-dlp. The public build ships without credentials. [Spotify](#try-the-separate-spotify-experiment) runs in a separate test build.
+Save `vibes-linux-x86_64.tar.gz` and `SHA256SUMS` from the [release](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) in the same folder. Run these commands there to verify the download before unpacking it.
+
+```sh
+sha256sum --check SHA256SUMS &&
+mkdir -p "$HOME/.local/opt" &&
+tar -xzf vibes-linux-x86_64.tar.gz -C "$HOME/.local/opt" &&
+"$HOME/.local/opt/vibes-linux-x86_64/vibes" setup
+```
+
+Keep the extracted folder in place. [Setup](#install-the-command) links the executable into `~/.local/bin` when needed.
 
 ### Build from source
 
@@ -67,11 +78,13 @@ Both builds produce `target/release/vibes`. Check [Linux compatibility](docs/pha
 
 ### Install the command
 
-The setup command installs [matching terminal presets](docs/themes.md#install-terminal-themes) and opens the source chooser. Run it once after building. If this build is already on `PATH`, setup uses it. Otherwise it links `~/.local/bin/vibes` to the executable you ran. Keep that executable in place. Rebuilding at the same path updates the command automatically.
+The setup command installs [matching terminal presets](docs/themes.md#install-terminal-themes) and opens the source chooser. Run it once after installation. If this build is already on `PATH`, setup uses it. Otherwise it links `~/.local/bin/vibes` to the executable you ran. Keep that executable in place. Rebuilding at the same path updates the command automatically.
 
 Setup preserves existing files and links. If your shell cannot find a command linked by setup, put `~/.local/bin` first on `PATH`. In Fish, run `fish_add_path ~/.local/bin`. Verify with `vibes --version` from another directory. Use `vibes setup --check` to inspect the installation without changing it.
 
 ### Choose your music source
+
+Run `vibes --demo` for a silent tour. Press `?` for shortcuts and `/` in Help to find a key.
 
 Run `vibes` to return to the last source you used. Run `vibes setup` to choose another. Move with the arrows and press Enter, or click a row. Esc exits setup. The [source preference](docs/configuration.md#music-source) changes once the player opens. Use `--no-config` to skip it for one session.
 
@@ -103,7 +116,7 @@ For a title search, review catalog access in **Search** first. Quote a title wit
 - Open **Playlists** in the main view from Browse or the header. Use `/` to filter. While typing, move with the arrows or click a match. Press Enter to open the selection.
 - In the demo and local player, select **Top Picks**, **Radio** or **Discovery** in Browse. Results use the current catalog. Press Enter to play a song. Radio starts with the selected track and marks the mix for a queue action.
 - Click **Comments** and then **+ Comment** to write a private note. Click **Related** for recommendations. Notes last until exit. To keep local playlists, use [library mode](#keep-a-local-library). Public comments are available in the signed-in player.
-- Try `cargo run --release -- play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Click Lyrics, scroll with Up and Down and press Enter to seek. Assign the [optional transliteration shortcut](docs/keybindings.md#custom-shortcuts) to switch to a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
+- From a source checkout, try `vibes play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Click Lyrics, scroll with Up and Down and press Enter to seek. Assign the [optional transliteration shortcut](docs/keybindings.md#custom-shortcuts) to switch to a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
 - With `vibes play --album` followed by several local files, finishing the queue starts one short radio mix drawn from those files. Disable it in [configuration](docs/configuration.md). No catalog requests, downloads or indefinite repeat.
 
 ### Check what works
@@ -161,13 +174,13 @@ Use `vibes login` with **Remember me** unchecked for a one-time session. For an 
 
 ### Play local files on Linux
 
-With Rust 1.96 and a trusted system mpv 0.42+ at `/usr/bin/mpv`, run this from the checkout to play [First Light](examples/first-light.ogg), an original 17-second keyboard and bass clip.
+With a trusted system mpv 0.42+ at `/usr/bin/mpv`, give vibes the path to a song on your computer. Replace `song.flac` with your filename.
 
 ```sh
-cargo run --release -- play examples/first-light.ogg
+vibes play "$HOME/Music/song.flac"
 ```
 
-Playback starts immediately. For your own music, replace `examples/first-light.ogg` with one or more existing paths. Quote each path that contains spaces. The list shows the files you supplied. The queue starts in that order. Press Space to pause or resume, `⇧A` or `⇧D` to seek five seconds, `⇧Q` or `⇧E` for previous or next, `+` or `-` for volume, and `m` to mute. Use `z` to edit the [queue](docs/keybindings.md#queue-editing), `c` to find the playing entry, and Ctrl+C then Enter to quit.
+Playback starts immediately. You can pass several files at once. Quote each path that contains spaces. The list shows the files you supplied. The queue starts in that order. Press Space to pause or resume, `⇧A` or `⇧D` to seek five seconds, `⇧Q` or `⇧E` for previous or next, `+` or `-` for volume, and `m` to mute. Use `z` to edit the [queue](docs/keybindings.md#queue-editing), `c` to find the playing entry, and Ctrl+C then Enter to quit.
 
 - Supply up to 400 regular WAV, FLAC, MP3 or Ogg audio files. Use direct paths without symlinks or `..`. Names are visible on screen, in your command line and potentially in shell history. Keep URLs, tokens and credentials out of these arguments.
 - Each session starts its own mpv with private controls. Existing mpv sessions stay independent. The normal output uses PipeWire or PulseAudio. Add `play --silent` before the paths to decode without opening an audio device.
@@ -178,7 +191,7 @@ Playback starts immediately. For your own music, replace `examples/first-light.o
 Import files once and reopen the saved queue later with no filenames.
 
 ```sh
-vibes play --library examples/first-light.ogg
+vibes play --library "$HOME/Music/song.flac"
 vibes play --library
 ```
 
@@ -188,11 +201,11 @@ Both commands open **paused**. Press Space to play. Right-click a song or press 
 
 For a local queue, add `--mpris` to let your desktop control playback. Apps on your session bus can see timing, volume and state and can stop the player. The interface omits titles, paths and account information. Use it only on a trusted local graphical desktop. [Private bus tests](docs/acceptance.md#phase-5-verification) passed. Hardware keys and desktop routing still need testing.
 
-From this checkout with `vibes` on your path, choose one of these commands.
+Choose one of these commands and substitute your own file.
 
 ```sh
-vibes play --mpris examples/first-light.ogg
-vibes play --background --mpris examples/first-light.ogg &
+vibes play --mpris "$HOME/Music/song.flac"
+vibes play --background --mpris "$HOME/Music/song.flac" &
 ```
 
 `--background` skips the terminal interface. The shell's `&` frees your prompt. Omit `--mpris` for playback without desktop controls. The job ends after the queue, on failure, or on Stop, Quit or a termination signal. There is no permanent service or reattachment. Background mode accepts local files only. It excludes demo fixtures, lyric sheets and sign-in. See [desktop troubleshooting](docs/troubleshooting.md#desktop-controls).
@@ -216,9 +229,9 @@ Below 74 columns pinned Info moves under the list automatically. It returns to t
 For ASCII controls add `--plain`. Set `NO_COLOR=1` for monochrome. See [settings](docs/configuration.md) and [diagnostics](docs/troubleshooting.md).
 
 ```sh
-target/release/vibes --json doctor
-target/release/vibes --json search night
-target/release/vibes --config examples/config.toml config check
+vibes --json doctor
+vibes --json search night
+vibes config check
 ```
 
 ### Change your shortcuts
@@ -226,7 +239,7 @@ target/release/vibes --config examples/config.toml config check
 Run this once to create a commented TOML file listing every action. The command prints the path and preserves any existing file.
 
 ```sh
-cargo run --release -- config init
+vibes config init
 ```
 
 Open the file in a text editor. On Linux the usual location is `~/.config/vibes/config.toml`. Under `[keys]`, remove the leading `#` from the actions you want to change and edit their values.
@@ -237,7 +250,7 @@ help = ["Ctrl+E", "?"]
 add_to_playlist = "Alt+Y"
 ```
 
-Start `target/release/vibes`. Save further changes while it runs. The shortcut bar and Help update together, including during signed-in playback. Here both `⌃E` and `?` open Help. A conflict keeps your last working bindings active. See the [complete example](examples/shortcuts.toml) and [file locations and recovery](docs/configuration.md).
+Start `vibes`. Save further changes while it runs. The shortcut bar and Help update together, including during signed-in playback. Here both `⌃E` and `?` open Help. A conflict keeps your last working bindings active. See the [complete example](examples/shortcuts.toml) and [file locations and recovery](docs/configuration.md).
 
 [Documentation index](docs/README.md) · [Next-session handoff](handoff.md)
 

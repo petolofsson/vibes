@@ -2,6 +2,27 @@
 
 See the [roadmap](../ROADMAP.md) for the latest verification and the [handoff](../handoff.md) for pending checks. The [Phase 6.1 checkpoint](#phase-61-checkpoint) records earlier Linux results and the owner’s live playback result. The [native platform ledger](platforms.md#compatibility-ledger) remains open. The [demo samples](performance.md#results) record the source and lockfile hashes for the tested player.
 
+## Linux preview 1
+
+Published [v0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) on 2026-12-24. The tag points to `af1fc73a2594f55f7b025618c2a188b03f559f7e`. The executable reports `vibes 0.1.0`. Use the archive’s `COMMIT` file to identify the exact build.
+
+The default desktop build used Rust 1.96.0 with locked, vendored dependencies on Ubuntu 22.04 x86-64. The archive contains `vibes`, both Vibes Mono 1.02 editions under `assets/fonts/`, licenses, a README, `COMMIT` and `RUSTC`. Packaging sorted the tar entries by name, used numeric owner and group 0, set timestamps to the source commit time and compressed with `gzip -n`.
+
+Both anonymous downloads matched the originals byte for byte. Run `sha256sum --check SHA256SUMS` alongside the archive. The [formula](../Formula/vibes.rb) pins the same digest.
+
+```text
+91ab4a1477a7e5531a7a545e6bed86636c228a000cca6ed0b80c1bb1aff0db2c  vibes-linux-x86_64.tar.gz
+```
+
+| Check | Result |
+|---|---|
+| Packaged executable | Setup, repeat setup, doctor, configuration creation and validation, and demo search passed in Ubuntu 22.04, 24.04 and 26.04, Debian 13 and Arch containers with system D-Bus libraries. |
+| Local tap | Install, reinstall, formula tests and removal passed. Repeat setup preserved an edited theme. |
+| [Public tap](../README.md#homebrew-on-linux) | Linuxbrew 6.0.9 installed into an isolated prefix with a fresh home and download cache. The executable matched the download. Formula tests and both font checks passed. Setup found the command on `PATH` without creating another link. Interactive setup and the silent demo both restored the terminal on exit. Uninstall and untap passed. |
+| [GitHub Actions](https://github.com/petolofsson/vibes/actions/runs/51494727858) | The later formula commit `09a950e` passed Ubuntu and macOS 15 offline checks, formatting, dependency checks, Linux image tests and Ready for review. The private preview job was skipped on the public repository. |
+
+These checks cover installation and offline use. The [native platform ledger](platforms.md#compatibility-ledger) tracks desktop integration and playback separately. No live sign-in, listening or restart took place during packaging.
+
 ## Phase 6.1 checkpoint
 
 ### Playback reliability

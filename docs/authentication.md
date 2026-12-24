@@ -15,15 +15,14 @@ Select or create a [Google Cloud project](https://console.cloud.google.com/proje
 
 ## Start a session on Linux
 
-With that filename and the default Linux settings directory, run the following in a private local terminal. The move preserves any existing destination. Use the same computer for the browser.
+After [installing vibes](../README.md#try-it), run these commands in a private local terminal using that filename and the default Linux settings directory. The move preserves any existing destination. Use the same computer for the browser.
 
 ```sh
-cd ~/code/vibes
 mkdir -p -m 700 ~/.config/vibes
 chmod 600 ~/Downloads/youtube-client.json
 mv -n ~/Downloads/youtube-client.json ~/.config/vibes/youtube-client.json
-cargo run --release --locked -- login --check
-cargo run --release --locked -- login
+vibes login --check
+vibes login
 ```
 
 An absolute `XDG_CONFIG_HOME` replaces `~/.config`. On macOS the planned default is `~/Library/Application Support/vibes/youtube-client.json`. To keep the file elsewhere, pass `--client-file` followed by its actual path to both commands. Use a single private regular file up to 16 KiB, owned by you in a directory you own with no group or other write access. Links, parent traversal and shared file permissions are rejected. Only the Desktop app client ID and optional client secret are used. File-supplied URLs are ignored.

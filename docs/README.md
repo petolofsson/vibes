@@ -4,6 +4,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 ## Using the player
 
+- [Homebrew on Linux](../README.md#homebrew-on-linux) · [Manual download](../README.md#manual-download) · [Build from source](../README.md#build-from-source) · [Preview checks](phase-6.md#linux-preview-1)
 - [Local library, playlists and playback settings](local-library.md) · [Streaming library and history](authentication.md#streaming-library)
 - [Sign-in, permissions, cache and private playback](authentication.md) · [Troubleshooting](troubleshooting.md)
 - [Navigation](navigation.md) · [Resizing](../vibes-resizing.md) · [Keyboard and mouse](keybindings.md) · [Configuration](configuration.md) · [Themes](themes.md)
@@ -11,7 +12,7 @@ Start with the [player guide](../README.md) or [next-session handoff](../handoff
 
 ## Developing and verifying changes
 
-- [Provider development](provider-development.md) · [GitHub checks, reviews and private testers](github.md)
+- [Provider development](provider-development.md) · [GitHub checks, releases and private testers](github.md)
 - [UI design principles for Ratatui](design-principles.md)
 - [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
 - [Architecture](architecture.md) · [Session](decisions/0001-session.md) · [Audio](decisions/0002-audio.md) · [Providers](decisions/0003-providers.md) · [Layout](decisions/0004-layout.md)
