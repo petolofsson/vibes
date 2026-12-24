@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-24 · Terminal theme and Vibes Mono
+
+- New installations follow your terminal’s colors. Return to **Terminal theme** from Settings, theme preview or `--theme terminal`. Existing named themes still work.
+- The Linux player archive includes optional Vibes Mono 1.02 and VibesMono Nerd Font 1.02. Setup leaves installed fonts alone.
+
 ### 2026-12-24 · YouTube Music playlists
 
 - Right-click a song in your own playlist or open **F10 → Remove from playlist**. Review the entry, then click **Remove** or press **Ctrl+D**. Playback and the queue stay intact.

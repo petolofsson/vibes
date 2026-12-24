@@ -82,8 +82,8 @@ impl Palette {
         }
     }
 
-    fn new(theme: Theme, config: &crate::config::Config, no_color: bool, preview: bool) -> Self {
-        Self::transition(theme, theme, 8, config, no_color, preview)
+    fn new(theme: Theme, config: &crate::config::Config, no_color: bool) -> Self {
+        Self::transition(theme, theme, 8, config, no_color)
     }
 
     fn transition(
@@ -92,7 +92,6 @@ impl Palette {
         strength: u16,
         config: &crate::config::Config,
         no_color: bool,
-        preview: bool,
     ) -> Self {
         use Color::*;
         let make = |fg| Style::new().fg(fg);
@@ -116,7 +115,7 @@ impl Palette {
                 cursor: Style::new().reversed(),
             };
         }
-        if config.ui.follow_terminal && !preview {
+        if theme == Theme::Terminal {
             let roles = &config.roles;
             let focus = make(roles.focus.map_or(Red, |c| c.0));
             let select = make(roles.selection.map_or(Magenta, |c| c.0)).bold();
@@ -212,14 +211,7 @@ pub fn render_frame(
 ) -> Surfaces {
     hits.clear();
     let (theme, strength) = effects::theme(app);
-    let p = Palette::transition(
-        app.theme(),
-        theme,
-        strength,
-        &app.config,
-        no_color,
-        matches!(app.layer, Some(Layer::Themes(_))),
-    );
+    let p = Palette::transition(app.theme(), theme, strength, &app.config, no_color);
     let area = buf.area.inner(app.padding());
     let (w, h) = (area.width, area.height);
     if w == 0 || h == 0 {
@@ -704,7 +696,7 @@ fn draw_prompt(
     (rect, selected): (Rect, Option<usize>),
 ) -> bool {
     use ratatui::widgets::{Block, Widget};
-    let p = Palette::new(config.ui.theme, config, no_color, false);
+    let p = Palette::new(config.ui.theme, config, no_color);
     let area = buf.area;
     if area.is_empty() {
         return false;

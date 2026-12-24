@@ -515,7 +515,7 @@ pub fn draw(
     stage: Stage<'_>,
     interaction: &Interaction,
 ) -> Option<Controls> {
-    let p = Palette::new(config.ui.theme, config, mono, false);
+    let p = Palette::new(config.ui.theme, config, mono);
     let area = buf.area;
     if area.is_empty() {
         return None;
@@ -545,7 +545,8 @@ pub fn draw(
         if actionable { "exit" } else { "cancel" }
     );
     let required = 76.max(footer_width + exit.width());
-    let graphics = graphics && !config.ui.plain && !mono && !config.ui.follow_terminal;
+    let graphics =
+        graphics && !config.ui.plain && !mono && config.ui.theme != crate::config::Theme::Terminal;
     if usize::from(area.width) < required || area.height < 24 {
         return compact(buf, config, p, graphics, access, stage, interaction);
     }
@@ -842,7 +843,7 @@ pub fn details(
         *part = 0;
         return usize::from(super::login(buf, config, mono, title, lines, &hints, None));
     }
-    let p = Palette::new(config.ui.theme, config, mono, false);
+    let p = Palette::new(config.ui.theme, config, mono);
     buf.set_style(area, p.base);
     let per_page = usize::from(area.height - 2);
     let wrapped: Vec<_> = lines
@@ -922,7 +923,7 @@ mod tests {
     #[test]
     fn text_only_buttons_keep_the_panel_background() {
         let config = Config::default();
-        let p = Palette::new(config.ui.theme, &config, false, false);
+        let p = Palette::new(config.ui.theme, &config, false);
         let access = Access {
             private_audio: true,
             comments: true,
@@ -968,7 +969,7 @@ mod tests {
             remember: false,
         };
         let mut config = Config::default();
-        for theme in crate::config::Theme::ALL {
+        for theme in crate::config::Theme::PRESETS {
             config.ui.theme = theme;
             let render = |pointer| {
                 let mut buf = Buffer::empty(Rect::new(0, 0, 123, 36));
@@ -992,7 +993,7 @@ mod tests {
             let cover = controls.surfaces.browse.unwrap().rect;
             let marker = (controls.exit.x - 1, controls.exit.y + 1);
             assert_eq!(rest[marker].symbol(), "›");
-            let p = Palette::new(theme, &config, false, false);
+            let p = Palette::new(theme, &config, false);
             for target in [
                 Target::Accept,
                 Target::Exit,
@@ -1108,7 +1109,8 @@ mod tests {
 
     #[test]
     fn gatefold_layout_keeps_decision_and_link_in_bounds() {
-        let config = Config::default();
+        let mut config = Config::default();
+        config.ui.theme = crate::config::Theme::Rose;
         let access = Access {
             private_audio: true,
             comments: true,

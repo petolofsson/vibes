@@ -319,7 +319,7 @@ impl App {
     }
     pub fn theme(&self) -> Theme {
         match self.layer {
-            Some(Layer::Themes(i)) => Theme::ALL[i],
+            Some(Layer::Themes(i)) => Theme::choices()[i],
             _ => self.config.ui.theme,
         }
     }

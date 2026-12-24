@@ -2,7 +2,9 @@
 
 ## Next session
 
-**2026-12-24 · Linux · `review/phase-6-1-spotify-tui`.** Read [AGENTS.md](AGENTS.md) and this handoff first. Check `git status -sb` and preserve the unrelated untracked subtitle and existing `AGENTS.md` edit. Review [Brief 95](BRIEF.md), [latest results](ROADMAP.md), [plan](plan.md) and relevant [decisions](docs/decisions/). Consult Mima with project `vibes` explicitly for owner decisions. The repository has no automatic Mima link.
+**2026-12-24 · Linux · `review/phase-6-1-spotify-tui`.** Read [AGENTS.md](AGENTS.md) and this handoff first. Check `git status -sb` and preserve the unrelated untracked subtitle and existing `AGENTS.md` edit. Review [Brief 96](BRIEF.md), [latest results](ROADMAP.md), [plan](plan.md) and relevant [decisions](docs/decisions/). Consult Mima with project `vibes` explicitly for owner decisions. The repository has no automatic Mima link.
+
+**Display · 2026-12-24.** Terminal theme is the default and the first picker choice. The Linux archive includes both optional Vibes Mono 1.02 editions. Vibes Mode stays unbound. Verify light and dark palettes on the next authorized review.
 
 **Navigation · 2026-12-24.** [Breadcrumbs](docs/navigation.md) return to the parent or focus the current list. The [main list](docs/keybindings.md) accepts clicks, double-clicks, the wheel and arrow keys while typing. Check filtered playback and breadcrumb navigation on the next authorized launch.
 

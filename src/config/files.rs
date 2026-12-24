@@ -99,9 +99,8 @@ fn template(map: Keymap) -> String {
     };
     let mut text = format!(
         "# vibes — keyboard shortcuts\nschema_version = 1\n\n[ui]\nkeymap = \"{name}\"\npadding = true\n\
-        # Choose rose, absinthe, azur, dore, ambre or cassis.\n\
-        theme = \"rose\"\n\
-        # follow_terminal = false\n\
+        # Choose terminal, rose, absinthe, azur, dore, ambre or cassis.\n\
+        theme = \"terminal\"\n\
         # Enable playback icons if your terminal uses a Nerd Font.\n\
         # nerd_font = true\n\n[logging]\n\
         # Private local diagnostics. Choose warn (includes errors) or error.\n\
@@ -178,7 +177,7 @@ pub fn install_themes() -> io::Result<ThemeInstall> {
         .filter(|path| path.is_absolute())
         .ok_or(io::ErrorKind::InvalidInput)?;
     let mut result = ThemeInstall::default();
-    for theme in super::Theme::ALL {
+    for theme in super::Theme::PRESETS {
         for (name, contents) in theme.presets() {
             let path = root.join(name);
             match read(&path, true) {

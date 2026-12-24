@@ -80,8 +80,8 @@ The player detects a settings directory created by `vibes config init` after lau
 ### Other settings and limits
 
 - `schema_version = 1` is required. Optional sections are `[ui]`, `[roles]`, `[keys]` and `[logging]`. Unknown fields or versions are rejected. See the [theme example](../examples/config.toml) and [terminal colors](themes.md).
-- Under `[ui]`, set `theme` to `"rose"` (default), `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Set `theme = "Shift+T"` under `[keys]` to preview the [collection](themes.md) with Shift+T. Run `vibes setup` to install matching terminal presets.
-- When upgrading, replace `theme = "terminal"` with `follow_terminal = true`. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
+- Under `[ui]`, set `theme` to `"terminal"` (default), `"rose"`, `"absinthe"`, `"azur"`, `"dore"`, `"ambre"` or `"cassis"`. Set `theme = "Shift+T"` under `[keys]` to preview the [collection](themes.md) with Shift+T. Run `vibes setup` to install matching terminal presets.
+- Older files with `follow_terminal = true` still select Terminal theme. Remove that line before choosing a named preset in the file. Replace `"midnight"` and `"contrast"` with a collection theme. For monochrome, remove `theme = "mono"` and launch with `NO_COLOR=1`. Run `vibes config check` after editing.
 - Set `nerd_font = true` in `[ui]` for [Nerd Font playback controls](themes.md#playback-controls) if your terminal has a compatible font. The default is `false`. Use `--plain` for ASCII controls in either mode.
 - Set `audio_cache = true` in `[ui]` **only with permission to store the music**. This option starts off. It takes effect after a new private playback agreement. See [retention, storage and deletion](authentication.md#optional-audio-cache).
 - Set `album_radio = false` in `[ui]` to disable automatic radio after the last track. It defaults to true. Demo album endings and local queues started with `--album` use the existing catalog once per session. With [authorized in-app audio](authentication.md#private-audio-preview) and repeat off, the optional catalog helper can refill the queue with related songs. If radio was disabled at consent, sign in again to enable automatic lookups.
@@ -97,7 +97,7 @@ Select [Remember me](authentication.md#remember-a-sign-in) during sign-in for au
 
 The example below illustrates later phases. The offline parser rejects the additional fields.
 
-Use a versioned TOML file with a bundled theme name. Store under the application subdirectory of XDG_CONFIG_HOME on Linux and Application Support on macOS. Use XDG_STATE_HOME for session state, XDG_DATA_HOME for durable library data, XDG_CACHE_HOME for replaceable caches and XDG_RUNTIME_DIR for validated runtime objects. On macOS use Application Support, Caches and a private user-specific temporary runtime directory. Use a distinct application directory and verify ownership before writing. Check for [name collisions](product.md) before installation. Only absolute validated roots are eligible.
+Use a versioned TOML file with a terminal or built-in theme. Store under the application subdirectory of XDG_CONFIG_HOME on Linux and Application Support on macOS. Use XDG_STATE_HOME for session state, XDG_DATA_HOME for durable library data, XDG_CACHE_HOME for replaceable caches and XDG_RUNTIME_DIR for validated runtime objects. On macOS use Application Support, Caches and a private user-specific temporary runtime directory. Use a distinct application directory and verify ownership before writing. Check for [name collisions](product.md) before installation. Only absolute validated roots are eligible.
 
 ```toml
 schema_version = 1

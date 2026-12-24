@@ -1,5 +1,13 @@
 # vibes progress and approvals
 
+## Phase 6.1 · Terminal theme and Vibes Mono 1.02 · 2026-12-24
+
+[Brief 96](BRIEF.md) and the [display decision](docs/decisions/0004-layout.md) make Terminal theme the default and first choice in Settings and preview. Named themes and legacy terminal following remain available. Vibes Mode stays unbound. The [README](README.md) opens with the owner’s trailer.
+
+The offline workspace passed with 476 tests and 41 ignored in both default and all-feature builds. Minimal passed with 471 tests and 38 ignored. Formatting, strict Clippy for both feature sets and the Linux release build passed. Both starter keymaps kept the meter on `e` and Vibes Mode unbound. The font release matched tag v1.02 and all 14 faces passed alignment checks. [Packaging](tools/package_previews.sh) verified font checksums and kept fonts out of the Spotify archive.
+
+No live playback, sign-in or settings changes. Check Terminal theme in light and dark terminals and compare both font editions on the next authorized review. Live recovery, preloading latency and resource usage remain open.
+
 ## Phase 6.1 · Remove one playlist entry · 2026-12-24
 
 [Brief 95](BRIEF.md) and the [provider decision](docs/decisions/0003-providers.md) cover confirmed removal from owned YouTube Music playlists. The [song menu](docs/navigation.md#remove-from-a-playlist) opens a review of the channel, playlist, song and current position. Only a confirmed entry is removed. Editing agreements require fresh consent. Google scopes and read-only agreements are unchanged.

@@ -39,7 +39,7 @@ The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `�
 | F10 | Open the menu for the current selection and Settings |
 | `v` | Toggle title sort |
 
-**Audio meter** starts off on first use. The player [remembers your last selection](configuration.md#audio-meter), including off. Press `e` during Linux in-app playback to cycle through Spectrum (rising columns), Echo (recent beats moving left), Tide (rolling waves) and off. From 40 columns wide, the meter fills the playbar behind the controls. Direct Rex, Ghostty and Kitty sessions show fine detail. Other terminals use text and shading. Short layouts without color use four characters by the percentage. Pause or mute to hide the effect. Both keyboard layouts use `e`. To reassign it, change `meter` under `[keys]`. Shift+E still skips to the next song.
+**Audio meter** starts off on first use. The player [remembers your last selection](configuration.md#audio-meter), including off. Press `e` during Linux in-app playback to cycle through Spectrum (rising columns), Echo (recent beats moving left), Tide (rolling waves) and off. From 40 columns wide, the meter fills the playbar behind the controls. With a built-in color theme, direct Rex, Ghostty and Kitty sessions show fine detail. Terminal theme uses text. Other terminals use text and shading. Short layouts without color use four characters by the percentage. Pause or mute to hide the effect. Both keyboard layouts use `e`. To reassign it, change `meter` under `[keys]`. Shift+E still skips to the next song.
 
 With the main list focused, open **Menu → Sort by** for title, artist, album, duration or original order where available. Signed-in songs use the channel for artist order when supplied.
 

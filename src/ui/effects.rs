@@ -20,10 +20,10 @@ fn dancing(app: &App) -> bool {
 // projection changes. Editors and theme previews always see the real theme.
 pub(super) fn theme(app: &App) -> (Theme, u16) {
     let original = app.theme();
-    if !dancing(app) || app.config.ui.follow_terminal {
+    if !dancing(app) || original == Theme::Terminal {
         return (original, 8);
     }
-    let themes = Theme::ALL;
+    let themes = Theme::PRESETS;
     let start = themes
         .iter()
         .position(|&t| t == original)
@@ -48,7 +48,7 @@ impl Screen<'_> {
         let height = u32::from(self.area.height);
         let reach = (width / 2 + height).max(1);
         let wave = dance.wave(reach);
-        let colors = Theme::ALL.map(|theme| {
+        let colors = Theme::PRESETS.map(|theme| {
             let [_, r, g, b] = theme.colors().primary.to_be_bytes();
             Color::Rgb(r, g, b)
         });

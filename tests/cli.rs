@@ -172,7 +172,7 @@ fn config_init_lists_all_presets_and_never_overwrites() {
         assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
         let defaults = Config::parse(&starter).unwrap();
-        assert_eq!(defaults.ui.theme, vibes::config::Theme::Rose);
+        assert_eq!(defaults.ui.theme, vibes::config::Theme::Terminal);
         let mut enabled = starter.clone();
         for action in Action::ALL {
             let comment = format!("# {} =", action.id());
@@ -187,6 +187,41 @@ fn config_init_lists_all_presets_and_never_overwrites() {
         assert_eq!(init().status.code(), Some(2));
         assert_eq!(fs::read_to_string(&path).unwrap(), "CANARY");
     }
+}
+
+#[test]
+fn explicit_theme_overrides_saved_and_legacy_preferences() {
+    use vibes::config::{InputOptions, Theme, files::Source};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap().join("config.toml");
+    let source = Source::Explicit(path.clone());
+    let load = |theme| {
+        source
+            .load(
+                InputOptions {
+                    theme,
+                    ..Default::default()
+                },
+                true,
+            )
+            .unwrap()
+            .ui
+            .theme
+    };
+    std::fs::write(&path, "schema_version=1\n[ui]\ntheme='cassis'").unwrap();
+    assert_eq!(load(None), Theme::Cassis);
+    assert_eq!(load(Some(Theme::Terminal)), Theme::Terminal);
+    std::fs::write(
+        &path,
+        "schema_version=1\n[ui]\ntheme='rose'\nfollow_terminal=true",
+    )
+    .unwrap();
+    assert_eq!(load(None), Theme::Terminal);
+    assert_eq!(load(Some(Theme::Azur)), Theme::Azur);
+    run(
+        &["--no-config", "--theme", "terminal", "config", "check"],
+        0,
+    );
 }
 
 #[test]
@@ -343,7 +378,7 @@ fn setup_checks_installs_the_collection_preserves_edits_and_rejects_credentials(
     assert_eq!(report["data"]["keys"]["help"], "Alt+E");
     assert_eq!(fs::read_to_string(&path).unwrap(), contents);
     assert_eq!(report["data"]["terminal_themes"]["current"], 12);
-    for theme in vibes::config::Theme::ALL {
+    for theme in vibes::config::Theme::PRESETS {
         let name = theme.name(false);
         let slug = theme.name(true).to_ascii_lowercase().replace(' ', "-");
         for (installed, bundled) in [

@@ -32,7 +32,7 @@ struct Cli {
     /// Use ASCII interface symbols
     #[arg(long, global = true)]
     plain: bool,
-    /// Choose a collection theme (default rose)
+    /// Choose a theme (default terminal)
     #[arg(long, value_enum, global = true)]
     theme: Option<Theme>,
     /// Use the default left-hand bindings or opt into right-hand Vim controls

@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, fmt::Write, sync::LazyLock};
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
+    Terminal,
     #[serde(alias = "rosé")]
     #[value(alias = "rosé")]
     Rose,
@@ -37,7 +38,12 @@ pub(crate) struct Colors {
 }
 
 impl Theme {
-    pub const ALL: [Self; 6] = [
+    /// Keep the picker in the same order as the CLI and enum discriminants.
+    pub fn choices() -> &'static [Self] {
+        <Self as clap::ValueEnum>::value_variants()
+    }
+
+    pub const PRESETS: [Self; 6] = [
         Self::Rose,
         Self::Absinthe,
         Self::Azur,
@@ -48,6 +54,7 @@ impl Theme {
 
     pub fn name(self, plain: bool) -> &'static str {
         match self {
+            Self::Terminal => "Terminal theme",
             Self::Rose if plain => "Vibes Rose",
             Self::Rose => "Vibes Rosé",
             Self::Absinthe => "Vibes Absinthe",

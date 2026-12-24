@@ -512,7 +512,8 @@ mod tests {
             install_panic_hook("unexpected failure");
             let mut guard = Guard::enter().unwrap();
             guard.capture(true).unwrap();
-            let app = App::default();
+            let mut app = App::default();
+            app.config.ui.theme = vibes::config::Theme::Rose;
             let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(
                 0, 0, app.width, app.height,
             ));

@@ -325,3 +325,7 @@ Reserve space for the transport, volume and any inline clock first. Hide both bu
 The owner replaced the December 14 inline Search field with an ordinary Browse row styled like Playlists. Route the row, the header link and the shortcut through the same Search action and provider-aware popup. Preserve Browse focus on cancel and the draft across resizes.
 
 Remove the confusing **[+ Playlist copy]** button from signed-in lists. Keep the session-only explanation in the picker, accessible through Ctrl+A and the playbar. Leave the local and demo playlist buttons in place.
+
+## Phase 6.1 · Terminal theme and optional fonts · 2026-12-24
+
+This supersedes the December 12 default. Start with **Terminal theme** and keep it selectable before the six color presets. Preserve explicit theme choices and old terminal-following settings. Only the six named presets generate terminal configuration files. Keep Vibes Mode unbound. Package both [Vibes Mono 1.02 editions](../../assets/fonts/README.md) with their licenses alongside the player. Choosing a font stays with the terminal user.

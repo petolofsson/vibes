@@ -142,6 +142,7 @@ fn journey() {
 fn pictures() {
     for (w, h) in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1)] {
         let mut a = App::default();
+        a.config.ui.theme = Theme::Rose;
         a.resize(w, h);
         a.config.keys = Config::parse("schema_version=1\n[keys]\nrange='Shift+V'")
             .expect("valid range shortcut")
@@ -201,15 +202,15 @@ fn edit_shortcuts_prefixes_and_reload() {
     keys(&mut a, "gx");
     assert!(screen(&a, false).contains("Filter │ Type to filter"));
     keys(&mut a, "\x1bTs");
-    assert_eq!(a.theme(), Theme::Absinthe);
+    assert_eq!(a.theme(), Theme::Rose);
     keys(&mut a, "\x1b");
-    assert_eq!(a.theme(), Theme::Rose);
+    assert_eq!(a.theme(), Theme::Terminal);
     keys(&mut a, "Ts\n");
-    assert_eq!(a.theme(), Theme::Absinthe);
-    keys(&mut a, "T");
-    assert_eq!(a.theme(), Theme::Absinthe);
-    keys(&mut a, "w\n");
     assert_eq!(a.theme(), Theme::Rose);
+    keys(&mut a, "T");
+    assert_eq!(a.theme(), Theme::Rose);
+    keys(&mut a, "w\n");
+    assert_eq!(a.theme(), Theme::Terminal);
 }
 
 #[test]
@@ -433,10 +434,7 @@ fn help_reflows_by_task_and_leaves_the_player_untouched() {
         assert!(header.contains("Navigation") && header.contains("›Tracks & playlists"));
         assert!(help.contains("Toggle title sort") && help.contains("Application"));
         assert!(help.contains("▮▮▮▮▮▮▮▮▯▯"));
-        assert_eq!(
-            screen(&a, false),
-            help.replace('▯', "▮").replace("[/]", " / ")
-        );
+        assert_eq!(screen(&a, false), help.replace('▯', "▮"));
         a.resize(80, 24);
         assert!(
             screen(&a, true)
@@ -638,6 +636,7 @@ fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
 #[test]
 fn visiting_browse_keeps_tracks_visible_in_short_and_narrow_windows() {
     let mut a = App::default();
+    a.config.ui.theme = Theme::Rose;
     keys(&mut a, "3s ");
     let pins = a.pins;
     for (w, h) in [
@@ -674,6 +673,7 @@ fn visiting_browse_keeps_tracks_visible_in_short_and_narrow_windows() {
 #[test]
 fn stacked_lyrics_pictures() {
     let mut a = App::default();
+    a.config.ui.theme = Theme::Rose;
     keys(&mut a, "3s d");
     for (w, h, rows) in [(41, 30, 8), (40, 10, 1), (64, 24, 4), (160, 20, 5)] {
         a.resize(w, h);
@@ -687,6 +687,7 @@ fn stacked_lyrics_pictures() {
 #[test]
 fn narrow_player_keeps_tracks_and_restores_the_focused_pane() {
     let mut a = App::default();
+    a.config.ui.theme = Theme::Rose;
     keys(&mut a, "3s d");
     let pins = a.pins;
     for (w, h) in [

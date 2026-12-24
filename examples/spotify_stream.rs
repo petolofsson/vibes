@@ -77,7 +77,7 @@ fn consent(mode: Mode) -> Page {
 }
 
 async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
-    ui.config.ui.follow_terminal = true;
+    ui.config.ui.theme = vibes::config::Theme::Terminal;
     let Some(id) = ui.edit(true).await? else {
         return Ok(());
     };

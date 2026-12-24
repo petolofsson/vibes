@@ -1,12 +1,17 @@
 # Themes and display
 
-To enable theme preview, set `theme = "Shift+T"` under `[keys]` in your [configuration](configuration.md). Press **Shift+T** in the player to preview the six themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).
+**Terminal theme** is the default. It keeps your terminal’s foreground and background and uses ANSI colors for focus, selection, playback and marked rows. Customize those four roles in `[roles]` as in the [example](../examples/config.toml). The meter uses text in this mode. Choose a built-in theme for RGB panels and the full Vibes Mode color effects.
+
+Open **F10 → Settings → Theme**. Click the row or press Enter to cycle through all seven choices without closing Settings. After Cassis you’re back at Terminal theme.
+
+To enable theme preview, set `theme = "Shift+T"` under `[keys]` in your [configuration](configuration.md). Press **Shift+T** in the player to preview Terminal theme and the six built-in themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).
 
 ![Six themes on the same player screen](previews/collection.png)
 
 | Theme | Config or CLI name | Rune and Ghostty | Alacritty |
 |---|---|---|---|
-| Vibes Rosé (default) | `rose` | [Vibes Rosé](../assets/themes/vibes-rose.ghostty) | [vibes-rose.toml](../assets/themes/vibes-rose.toml) |
+| Terminal theme (default) | `terminal` | Current palette | Current palette |
+| Vibes Rosé | `rose` | [Vibes Rosé](../assets/themes/vibes-rose.ghostty) | [vibes-rose.toml](../assets/themes/vibes-rose.toml) |
 | Vibes Absinthe | `absinthe` | [Vibes Absinthe](../assets/themes/vibes-absinthe.ghostty) | [vibes-absinthe.toml](../assets/themes/vibes-absinthe.toml) |
 | Vibes Azur | `azur` | [Vibes Azur](../assets/themes/vibes-azur.ghostty) | [vibes-azur.toml](../assets/themes/vibes-azur.toml) |
 | Vibes Doré | `dore` | [Vibes Doré](../assets/themes/vibes-dore.ghostty) | [vibes-dore.toml](../assets/themes/vibes-dore.toml) |
@@ -29,7 +34,7 @@ A preserved file differs from the bundled preset or could not be verified. Move 
 
 [Rosé in the player](previews/rose-app.png) uses warm red panels, a terracotta focus accent, honey gold for marked tracks and sage for playback. The [terminal palette](previews/rose-palette.png) shows all 16 ANSI colors.
 
-For terminal-controlled colors, set `follow_terminal = true` in `[ui]`. This option is off by default. It leaves the background to the terminal and uses ANSI colors for focus, selection, playback and marked rows. Customize those four roles in `[roles]` as in the [example](../examples/config.toml). An explicit `--theme` overrides this option. `NO_COLOR=1` disables color, including theme previews. Use `--plain` for ASCII controls.
+Use `vibes --theme terminal` for one launch or set `theme = "terminal"` under `[ui]` to follow your terminal every time. Older files with `follow_terminal = true` still work. An explicit `--theme` takes precedence. `NO_COLOR=1` disables color, including theme previews. Use `--plain` for ASCII controls.
 
 The [standalone Spotify streaming test](../INSTALL_SPOTIFY_STREAM.md) starts with terminal palette following enabled. Its playback tab follows the browser’s light or dark preference. The test leaves your saved settings alone.
 

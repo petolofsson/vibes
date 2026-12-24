@@ -333,6 +333,7 @@ mod tests {
             ui,
         };
         let mut a = App::local(vec!["Track".into()], true, false);
+        a.config.ui.theme = vibes::config::Theme::Rose;
         a.resize(120, 35);
         a.player.effects.meter = MeterStyle::Echo;
         let intent = a.player.intent();
@@ -416,7 +417,8 @@ mod tests {
 
     #[test]
     fn short_writes_and_failed_flush_never_commit_a_partial_frame() {
-        let app = vibes::app::App::default();
+        let mut app = vibes::app::App::default();
+        app.config.ui.theme = vibes::config::Theme::Rose;
         let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, app.width, app.height));
         let frame = vibes::ui::render_into(&mut buf, &app, false, &mut Default::default());
         let mut full = vec![];
@@ -599,6 +601,7 @@ mod tests {
         use ratatui::buffer::Buffer;
         use vibes::{app::App, ui};
         let mut app = App::default();
+        app.config.ui.theme = vibes::config::Theme::Rose;
         let mut display = Display::default();
         for (w, h) in [
             (66, 41),
@@ -663,6 +666,8 @@ mod tests {
             config::Config,
             ui::startup::{self, Access, Stage},
         };
+        let mut config = Config::default();
+        config.ui.theme = vibes::config::Theme::Rose;
         let access = Access {
             private_audio: true,
             comments: true,
@@ -683,7 +688,7 @@ mod tests {
             let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, w, h));
             let frame = startup::draw(
                 &mut buf,
-                &Config::default(),
+                &config,
                 false,
                 true,
                 access,
@@ -743,6 +748,7 @@ mod tests {
             app.resolve_pending();
         };
         let mut app = App::music(Default::default(), true);
+        app.config.ui.theme = vibes::config::Theme::Rose;
         app.resize(119, 41);
         app.show_music(
             MusicPage {

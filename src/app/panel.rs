@@ -225,7 +225,6 @@ impl App {
     // Freeze the menu targets, but read values live as timers and device options change.
     pub(crate) fn setting_value(&self, setting: Setting) -> String {
         match setting {
-            Setting::Theme if self.config.ui.follow_terminal => "Terminal".into(),
             Setting::Theme => self.theme().name(self.config.ui.plain).into(),
             Setting::Timer => match self.sleep_minutes() {
                 0 => "Off".into(),
@@ -258,10 +257,8 @@ impl App {
         match setting {
             Setting::Theme => {
                 let ui = &mut self.config.ui;
-                if !ui.follow_terminal {
-                    ui.theme = Theme::ALL[(ui.theme as usize + 1) % Theme::ALL.len()];
-                }
-                ui.follow_terminal = false;
+                let choices = Theme::choices();
+                ui.theme = choices[(ui.theme as usize + 1) % choices.len()];
             }
             Setting::Timer => {
                 let current = self.sleep_minutes();

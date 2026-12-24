@@ -891,7 +891,8 @@ mod tests {
         buf.content.chunks(usize::from(buf.area.width)).any(|row| {
             row.iter()
                 .filter(|cell| {
-                    cell.bg != base && cell.modifier.contains(ratatui::style::Modifier::BOLD)
+                    (cell.bg != base || cell.fg == ratatui::style::Color::Magenta)
+                        && cell.modifier.contains(ratatui::style::Modifier::BOLD)
                 })
                 .map(|cell| cell.symbol())
                 .collect::<String>()

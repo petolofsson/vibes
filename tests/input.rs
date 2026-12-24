@@ -117,6 +117,7 @@ fn click(a: &mut App, label: &str) {
 fn pointer_feedback_does_not_select_or_repeat_draws() {
     use vibes::app::mouse::MouseEffect;
     let mut a = left(120, 35);
+    a.config.ui.theme = Theme::Rose;
     let initial = screen(&a);
     let (x, y) = locate(&a, "Info");
     let mut buf = Buffer::empty(initial.area);
@@ -150,8 +151,7 @@ fn terminal_palette_follows_the_emulator_and_honors_role_overrides() {
     a.resize(120, 35);
     enable_range(&mut a);
     type_text(&mut a, "5sVsVw");
-    assert_eq!(a.theme(), Theme::Rose);
-    a.config.ui.follow_terminal = true;
+    assert_eq!(a.theme(), Theme::Terminal);
     let check = |a: &App, focus, selection, playing, marked| {
         let buf = screen(a);
         for (label, color) in [
@@ -204,7 +204,7 @@ fn sign_in_menus_use_terminal_colors_and_respect_no_color() {
         ));
         buf
     };
-    config.ui.follow_terminal = true;
+    assert_eq!(config.ui.theme, Theme::Terminal);
     let buf = draw(&config, false);
     assert!(buf.content.iter().all(|cell| cell.bg == Color::Reset));
     assert!(
@@ -212,7 +212,7 @@ fn sign_in_menus_use_terminal_colors_and_respect_no_color() {
             .iter()
             .any(|cell| cell.symbol() == ">" && cell.fg == Color::Magenta)
     );
-    config.ui.follow_terminal = false;
+    config.ui.theme = Theme::Rose;
     assert!(
         draw(&config, false)
             .content
@@ -1014,6 +1014,7 @@ fn volume_wheel_respects_mute_limits_and_focus() {
 fn separate_playbar_keeps_its_gaps_corners_and_volume_alignment() {
     for (w, h, rows) in [(80, 24, 9), (120, 35, 18)] {
         let mut a = left(w, h);
+        a.config.ui.theme = Theme::Rose;
         a.config.ui.nerd_font = true;
         for padded in [true, false] {
             a.config.ui.padding = padded;
@@ -1592,6 +1593,7 @@ fn arrows_pin_temporary_panes_independently_and_preserve_the_queue() {
     }
 
     let mut a = App::music(Config::default(), true);
+    a.config.ui.theme = Theme::Rose;
     a.resize(120, 35);
     a.show_music(signed_page(true));
     a.play_music(11);
@@ -1661,6 +1663,7 @@ fn click_queue_tab(a: &mut App) {
 fn info_has_consistent_tabs_and_rounded_edges_across_split_and_stacked_widths() {
     for w in [40, 79, 80, 90, 99, 100, 110, 117, 119, 120, 160] {
         let mut a = App::music(Config::default(), true);
+        a.config.ui.theme = Theme::Rose;
         a.resize(w, 30);
         a.show_music(signed_page(true));
         a.play_music(11);
@@ -2305,6 +2308,7 @@ fn opening_a_failed_song_retries_from_its_position_only_for_that_entry() {
 #[test]
 fn selected_song_has_one_playback_icon_and_no_extra_cursor_in_color() {
     let mut a = App::music(Config::default(), true);
+    a.config.ui.theme = Theme::Rose;
     a.config.ui.nerd_font = true;
     a.resize(119, 41);
     a.show_music(signed_page(true));
@@ -2337,6 +2341,7 @@ fn search_and_destination_picker_keep_the_visible_rounded_panels() {
     };
     for (width, height) in [(80, 24), (119, 41), (120, 35), (170, 45)] {
         let mut a = App::music(Config::default(), true);
+        a.config.ui.theme = Theme::Rose;
         a.resize(width, height);
         a.pins.info = width >= 114;
         a.show_music(signed_page(true));
@@ -2424,6 +2429,7 @@ fn open_search_preserves_panel_choices_across_layout_thresholds() {
                 Config::parse("schema_version=1\n[keys]\nmusic_search='F6'").unwrap(),
                 direct,
             );
+            a.config.ui.theme = Theme::Rose;
             a.resize(120, 35);
             a.show_music(signed_page(true));
             a.pins = vibes::app::SidebarPins {
@@ -2479,7 +2485,7 @@ fn destination_picker_and_sidebars_share_fill_and_border_in_every_theme() {
     a.show_destinations(signed_page(false));
     for (w, h) in [(119, 41), (80, 24)] {
         a.resize(w, h);
-        for theme in Theme::ALL {
+        for theme in Theme::PRESETS {
             a.config.ui.theme = theme;
             let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
             let panels = ui::render_into(&mut buf, &a, false, &mut Default::default());
@@ -2497,6 +2503,7 @@ fn destination_picker_and_sidebars_share_fill_and_border_in_every_theme() {
 #[test]
 fn panel_edges_follow_sidebar_visibility_and_honor_text_only_modes() {
     let mut a = App::music(Config::default(), true);
+    a.config.ui.theme = Theme::Rose;
     a.resize(119, 41);
     a.show_music(signed_page(true));
     let surfaces = |a: &App, mono| {
@@ -2519,9 +2526,9 @@ fn panel_edges_follow_sidebar_visibility_and_honor_text_only_modes() {
     click_pin(&mut a, x, y);
     assert!(surfaces(&a, false).info.is_none());
     assert_eq!(surfaces(&a, true), ui::Surfaces::default());
-    a.config.ui.follow_terminal = true;
+    a.config.ui.theme = Theme::Terminal;
     assert_eq!(surfaces(&a, false), ui::Surfaces::default());
-    a.config.ui.follow_terminal = false;
+    a.config.ui.theme = Theme::Rose;
     a.config.ui.plain = true;
     assert_eq!(surfaces(&a, false), ui::Surfaces::default());
 }
@@ -2900,32 +2907,40 @@ fn signed_in_parent_and_find_stay_local_and_never_expose_demo_routes() {
 }
 
 #[test]
-fn picker_previews_the_six_presets_and_keeps_or_reverts_them() {
+fn picker_previews_terminal_and_the_six_presets_and_keeps_or_reverts_them() {
     let mut a = App::default();
     a.resize(120, 35);
     a.reconfigure(Config::parse("schema_version=1\n[keys]\ntheme='T'"));
-    a.config.ui.follow_terminal = true;
     type_text(&mut a, "T");
+    locate(&a, "Terminal theme");
+    assert_eq!(a.theme(), Theme::Terminal);
+    assert_eq!(screen(&a)[(0, 0)].bg, Color::Reset);
     let bases = [0x231717, 0x151F19, 0x171C24, 0x211D15, 0x231A15, 0x1E1822];
-    for (i, theme) in Theme::ALL.into_iter().enumerate() {
-        if i != 0 {
-            type_text(&mut a, "s");
-        }
+    for (i, theme) in Theme::PRESETS.into_iter().enumerate() {
+        type_text(&mut a, "s");
         locate(&a, theme.name(false));
         assert_eq!(a.theme(), theme);
         assert_eq!(screen(&a)[(0, 0)].bg, Color::from_u32(bases[i]));
     }
     press(&mut a, KeyCode::Esc);
-    assert!(a.config.ui.follow_terminal);
+    assert_eq!(a.theme(), Theme::Terminal);
     assert_eq!(screen(&a)[(0, 0)].bg, Color::Reset);
-    type_text(&mut a, "Tsss");
+    type_text(&mut a, "Tssss");
     press(&mut a, KeyCode::Enter);
     assert_eq!(a.theme(), Theme::Dore);
-    assert!(!a.config.ui.follow_terminal);
     a.config.ui.plain = true;
     type_text(&mut a, "T");
     locate(&a, "Vibes Dore");
     locate(&a, "Vibes Rose");
+    type_text(&mut a, "wwww");
+    assert_eq!(screen(&a)[(0, 0)].bg, Color::Reset);
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(a.theme(), Theme::Dore);
+    type_text(&mut a, "T");
+    click(&mut a, "Terminal theme");
+    assert!(a.layer.is_none());
+    assert_eq!(a.theme(), Theme::Terminal);
+    assert_eq!(screen(&a)[(0, 0)].bg, Color::Reset);
 }
 
 #[test]
@@ -2937,7 +2952,7 @@ fn signed_in_player_can_change_themes_with_opt_in_shortcuts() {
         type_text(&mut a, "T");
         assert!(a.layer.is_none());
         a.reconfigure(Config::parse("schema_version=1\n[keys]\ntheme='Shift+T'"));
-        type_text(&mut a, "Ts");
+        type_text(&mut a, "Tss");
         locate(&a, "Vibes Absinthe");
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.theme(), Theme::Absinthe);
@@ -3593,7 +3608,7 @@ fn signed_in_search_uses_the_configured_binding_and_opens_playable_results() {
         let mut a = App::music(config, direct);
         a.enable_public_comments();
         a.resize(120, 35);
-        assert_eq!(locate(&a, "⌕ Search").1, locate(&a, " F3  │").1);
+        assert_eq!(locate(&a, "⌕ Search").1, locate(&a, "[F3] │").1);
         press(&mut a, KeyCode::F(3));
         outlined_search(&a, "⌕ Search │ Song, artist or album");
         a.paste("discard");
@@ -3816,7 +3831,7 @@ fn signed_in_home_offers_music_without_loading_owned_playlists() {
     let mut a = App::music(Config::default(), true);
     a.resize(80, 24);
     a.pins.info = false;
-    click(&mut a, " ⌃␣  │");
+    click(&mut a, "[⌃␣] │");
     assert!(matches!(
         a.layer,
         Some(Layer::Edit(Editor::MusicSearch, ..))
@@ -3926,6 +3941,7 @@ fn queue_filter_preserves_duplicate_occurrences_across_edits() {
 #[test]
 fn unloaded_playlists_only_highlight_the_focused_pane() {
     let mut a = App::music(Config::default(), true);
+    a.config.ui.theme = Theme::Rose;
     a.resize(120, 35);
     let (x, y) = locate(&a, "Load playlists");
     let selected = screen(&a)[(x, y)].bg;
@@ -3983,6 +3999,7 @@ fn playlist_picker_reports_the_actual_scope_and_cancel_does_not_write() {
 #[test]
 fn info_lyrics_expand_follow_and_keep_only_three_previous_lines() {
     let mut a = App::music(Config::default(), true);
+    a.config.ui.theme = Theme::Rose;
     a.resize(120, 35);
     a.show_music(signed_page(true));
     a.play_music(11);
@@ -4264,6 +4281,7 @@ fn drag_each_divider_and_its_arrow_without_changing_pins() {
         )
     }
     let mut a = left(120, 35);
+    a.config.ui.theme = Theme::Rose;
     let initial = widths(&a);
     let pins = a.pins;
     for (x, y, to) in [(18, 14, 26), (78, 10, 72)] {
@@ -4329,6 +4347,7 @@ fn resizing_a_thread_keeps_the_first_word_visible_through_repeated_rewraps() {
 #[test]
 fn filter_bar_keeps_the_draft_and_close_button_across_resizes() {
     let mut a = left(120, 35);
+    a.config.ui.theme = Theme::Rose;
     type_text(&mut a, "/");
     let (x, y) = outlined_search(&a, "⌕ Filter │ Type to filter");
     let buf = screen(&a);
@@ -4704,6 +4723,7 @@ fn adding_from_queue_distinguishes_the_song_from_the_main_list() {
 #[test]
 fn help_find_accepts_clicks_on_the_outline_and_compacts_with_the_query() {
     let mut a = left(120, 35);
+    a.config.ui.theme = Theme::Rose;
     type_text(&mut a, "?");
     let (x, y) = outlined_search(&a, "⌕ Find  Action or key…");
     let (cap, row) = locate(&a, " /  │");
@@ -4733,7 +4753,7 @@ fn help_find_uses_the_active_shortcuts_and_keeps_text_out_of_player_commands() {
     let before = a.player.intent();
     let view = a.view().clone();
     type_text(&mut a, "?");
-    locate(&a, " g x  │");
+    locate(&a, "[g x] │");
     type_text(&mut a, "gxg y");
     locate(&a, "F9, g y");
     locate(&a, "1 match");
@@ -5215,9 +5235,10 @@ fn settings_cycle_in_place_and_wrap_without_moving_focus() {
     a.resize(80, 24);
     press(&mut a, KeyCode::F(10));
     click(&mut a, "Settings");
+    locate(&a, "Theme   /   Terminal theme");
     click(&mut a, "Theme");
-    locate(&a, "Theme   /   Vibes Absinthe");
-    for theme in Theme::ALL.into_iter().cycle().skip(2).take(5) {
+    locate(&a, "Theme   /   Vibes Rosé");
+    for theme in Theme::PRESETS.into_iter().skip(1).chain([Theme::Terminal]) {
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.theme(), theme);
         locate(&a, theme.name(false));

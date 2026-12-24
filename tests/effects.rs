@@ -3,7 +3,7 @@ use ratatui::{buffer::Buffer, layout::Rect};
 use vibes::{
     actions::Action,
     app::App,
-    config::Config,
+    config::{Config, Theme},
     playback::{Levels, MeterStyle, Status, Update},
     ui,
 };
@@ -96,6 +96,7 @@ fn meter_cycles_independently_of_vibes_mode_and_skips_external_players() {
 #[test]
 fn meter_spans_the_playbar_and_rejects_stale_audio() {
     let mut a = session();
+    a.config.ui.theme = Theme::Rose;
     sample(&mut a, 0, [0; 3]);
     let normal = screen(&a, false);
     press(&mut a, KeyCode::Char('e'));
@@ -126,9 +127,30 @@ fn meter_spans_the_playbar_and_rejects_stale_audio() {
 }
 
 #[test]
+fn terminal_theme_keeps_its_background_with_vibes_mode_and_the_meter() {
+    use ratatui::style::Color;
+    let mut a = session();
+    a.config = binding("left", "vibes_mode='F9'");
+    sample(&mut a, 0, [0; 3]);
+    press(&mut a, KeyCode::Char('e'));
+    press(&mut a, KeyCode::F(9));
+    for i in 1..=16 {
+        sample(&mut a, i * 100, [94, 85, 77]);
+    }
+    assert!(a.player.effects.dancing());
+    for mono in [false, true] {
+        let frame = screen(&a, mono);
+        assert!(frame.content.iter().all(|cell| cell.bg == Color::Reset
+            && !matches!(cell.fg, Color::Rgb(..))
+            && (!mono || cell.fg == Color::Reset)));
+    }
+}
+
+#[test]
 fn mode_scrambles_every_letter_at_matching_width_and_restores_the_original_frame() {
     let mut a = session();
     a.config = binding("vim", "vibes_mode='F9'");
+    a.config.ui.theme = Theme::Rose;
     let theme = a.theme();
     sample(&mut a, 0, [0; 3]);
     press(&mut a, KeyCode::F(9));
@@ -297,6 +319,7 @@ fn echo_travels_left_and_clears_after_silence_or_seek() {
 fn mode_cycles_all_six_backgrounds_over_sustained_audio() {
     let mut a = session();
     a.config = binding("left", "vibes_mode='F9'");
+    a.config.ui.theme = Theme::Rose;
     press(&mut a, KeyCode::F(9));
     let mut backgrounds = Vec::new();
     for i in 0..16 {
@@ -317,6 +340,7 @@ fn mode_cycles_all_six_backgrounds_over_sustained_audio() {
 #[test]
 fn pixel_meters_leave_the_text_alone_and_hide_on_pause() {
     let mut a = session();
+    a.config.ui.theme = Theme::Rose;
     let render = |a: &App, mono| {
         let mut buf = Buffer::empty(Rect::new(0, 0, a.width, a.height));
         let surfaces = ui::render_frame(&mut buf, a, mono, &mut Default::default(), true);
@@ -360,6 +384,7 @@ fn pixel_meters_leave_the_text_alone_and_hide_on_pause() {
 #[test]
 fn meter_peaks_reach_both_borders_in_expanded_and_compact_players() {
     let mut a = session();
+    a.config.ui.theme = Theme::Rose;
     press(&mut a, KeyCode::Char('e'));
     press(&mut a, KeyCode::Char('e'));
     sample(&mut a, 100, [100; 3]);

@@ -221,7 +221,7 @@ impl Screen<'_> {
                 &panel.title
             }
             Layer::Themes(n) => {
-                lines = Theme::ALL
+                lines = Theme::choices()
                     .iter()
                     .map(|t| t.name(self.plain).to_owned())
                     .collect();

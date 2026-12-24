@@ -41,7 +41,9 @@ pub use themes::Theme;
 #[serde(default, deny_unknown_fields)]
 pub struct Ui {
     pub theme: Theme,
-    pub follow_terminal: bool,
+    // Older files could enable terminal colors independently of a named preset.
+    #[serde(rename = "follow_terminal")]
+    legacy_follow_terminal: bool,
     pub plain: bool,
     pub nerd_font: bool,
     pub mouse: bool,
@@ -54,7 +56,7 @@ impl Default for Ui {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
-            follow_terminal: false,
+            legacy_follow_terminal: false,
             plain: false,
             nerd_font: false,
             mouse: true,
@@ -194,9 +196,11 @@ impl Config {
         }
         file.ui.mouse &= !options.no_mouse;
         file.ui.plain |= options.plain;
+        if file.ui.legacy_follow_terminal {
+            file.ui.theme = Theme::Terminal;
+        }
         if let Some(theme) = options.theme {
             file.ui.theme = theme;
-            file.ui.follow_terminal = false;
         }
         let bindings = file
             .keys

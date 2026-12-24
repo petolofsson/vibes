@@ -28,7 +28,7 @@ impl Welcome {
             return None;
         }
         let plain = config.ui.plain;
-        let p = Palette::new(config.ui.theme, config, mono, false);
+        let p = Palette::new(config.ui.theme, config, mono);
         buf.set_style(area, p.base);
         let key = |action| config.format_key(config.keys.key(action));
         let footer = format!(

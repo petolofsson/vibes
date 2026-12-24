@@ -1,35 +1,65 @@
-<img align="right" width="128" src="assets/vibes.png" alt="vibes logo with ten rose equalizer bars">
+[![Watch the vibes trailer on YouTube. The player shows Dance Again by KITE, a playlist and a comment thread.](https://i.ytimg.com/vi/TSv_tZEnVyo/maxresdefault.jpg)](https://www.youtube.com/watch?v=TSv_tZEnVyo)
+
+**[▶ Watch the vibes trailer on YouTube](https://www.youtube.com/watch?v=TSv_tZEnVyo)**
+
+<img align="right" width="104" src="assets/vibes.png" alt="vibes logo with ten rose equalizer bars">
 
 # vibes
 
-A keyboard-first terminal music player with left-hand controls and an optional right-hand Vim layout. Run `vibes` to choose a music source. Next time it reopens the last source you used. Run `vibes setup` to change it. Use [the signed-in player](#try-the-signed-in-player) for the private YouTube Music preview. [Provider access](docs/feasibility.md#reference-playback) remains a release gate. Spotify is planned as an alternative to YouTube Music [after 1.0](ROADMAP.md#music-services-in-scope).
+**A terminal music player for Linux.**
 
-Vibes Rosé is the default of [six themes](docs/previews/collection.png). Run `vibes setup` to [install matching themes](docs/themes.md#install-terminal-themes) for Rune, Ghostty and Alacritty. Choose the matching preset in your terminal when you want to use it.
+Sometimes you want to put on a record and get back to work. Sometimes a line catches your ear, you open the lyrics, and twenty minutes later you’re making a playlist.
 
-![Rose theme with tracks 6 and 7 marked while Window Seat plays](docs/previews/rose-app.png)
+Leave vibes playing in a narrow pane. Pull it wider to follow the lyrics, read the comments or find another song by the same artist. Queue that song next and let this one finish.
 
-[Resize guide](vibes-resizing.md#current-player) · [Interactive preview](docs/previews/resizing/index.html#B) · [Controls](docs/keybindings.md) · [Earlier layout comparison](docs/previews/index.html) · [Architecture](docs/architecture.md)
+[Get started](#try-it) · [YouTube Music](#try-the-signed-in-player) · [Local files](#play-local-files-on-linux) · [Commands](#control-the-running-player) · [Controls](docs/keybindings.md)
 
-Press `?` to see your [shortcuts grouped by task](docs/keybindings.md). Press `/` in Help to find an action or key.
+## A song comes to mind
+
+With the YouTube Music preview open and catalog search enabled, type this in another terminal.
+
+```sh
+vibes play "Teardrop"
+```
+
+The first match plays, then your queue picks up where you left off. Want to keep the song? `vibes add` opens the playlist picker. Turn the volume down to 70% with `vibes volume 70`, or scroll over the volume bar in the player.
+
+## Make it yours
+
+**Terminal theme** uses the colors you already picked for your terminal. Open **F10 → Settings → Theme** and click or press Enter to cycle through [six built-in themes](docs/themes.md) and back to **Terminal theme**. Try `vibes --theme rose` for the look in the trailer. Both editions of [Vibes Mono 1.02](assets/fonts/README.md) are optional.
+
+Press `e` during in-app playback to switch between Spectrum, Echo, Tide and off. The trailer also shows Vibes Mode, where letters scramble and colors shift with the beat. Vibes Mode is unbound by default.
 
 ## Try it
 
-With Rust 1.96 and a C toolchain, choose a Linux build.
+The Linux build plays [local files](#play-local-files-on-linux) with mpv. The [YouTube Music preview](#try-the-signed-in-player) requires a locally configured Google Desktop OAuth client. The public build ships without credentials. In-app streaming is a [private preview](docs/feasibility.md#reference-playback). [Spotify](#try-the-separate-spotify-experiment) runs in a separate test build.
 
-- **Desktop** — Run `cargo run --locked --release -- --demo`. Install `pkg-config` and `libdbus-1-dev` on Debian or Ubuntu, or `pkgconf` and `dbus` on Arch. The executable needs the libdbus runtime even for the demo.
-- **Minimal** — Run `cargo run --locked --release --no-default-features -- --demo`. This skips libdbus, MPRIS and automatic browser opening. You can still browse playlists, open a displayed link yourself and play local files with mpv.
+To explore the controls, build the silent demo with Rust 1.96 and a C toolchain. Press `?` for shortcuts and `/` in Help to find a key.
 
-Both commands build `target/release/vibes`. Build on your target distribution or check [Linux image compatibility](docs/phase-6.md#linux-images) before copying it. Local audio requires [a trusted mpv installation](docs/dependencies.md#phase-2-local-audio--2026-12-12).
+```sh
+git clone https://github.com/petolofsson/vibes.git
+cd vibes
+cargo run --locked --release --no-default-features -- --demo
+```
+
+For the desktop build with media controls and automatic browser opening, install `pkg-config` and `libdbus-1-dev` on Debian or Ubuntu, or `pkgconf` and `dbus` on Arch. Then run the following.
+
+```sh
+cargo build --locked --release --bin vibes
+./target/release/vibes setup
+```
+
+Both builds produce `target/release/vibes`. Check [Linux compatibility](docs/phase-6.md#linux-images) before copying it to another system. The desktop build needs the libdbus runtime even for the demo.
 
 ### Install the command
 
-Run `./target/release/vibes setup` once after building. If this build is already on `PATH`, setup uses it. Otherwise it links `~/.local/bin/vibes` to the executable you ran. Keep that executable in place. Rebuilding at the same path updates the command automatically.
+The setup command installs [matching terminal presets](docs/themes.md#install-terminal-themes) and opens the source chooser. Run it once after building. If this build is already on `PATH`, setup uses it. Otherwise it links `~/.local/bin/vibes` to the executable you ran. Keep that executable in place. Rebuilding at the same path updates the command automatically.
 
 Setup preserves existing files and links. If your shell cannot find `vibes`, put `~/.local/bin` first on `PATH`. In Fish, run `fish_add_path ~/.local/bin`. Verify with `vibes --version` from another directory. Use `./target/release/vibes setup --check` to inspect the installation without changing it.
 
 ### Choose your music source
 
-Run `./target/release/vibes` after building. Move with the arrows and press Enter, or click a row. Esc exits setup. The [source preference](docs/configuration.md#music-source) changes once the player opens. Use `--no-config` to skip it for one session.
+Run `vibes` to return to the last source you used. Run `vibes setup` to choose another. Move with the arrows and press Enter, or click a row. Esc exits setup. The [source preference](docs/configuration.md#music-source) changes once the player opens. Use `--no-config` to skip it for one session.
 
 | Command | What opens |
 |---|---|
@@ -56,7 +86,7 @@ For a title search, review catalog access in **Search** first. Quote a title wit
 
 ### Music and playlists
 
-- Open **Playlists** in the main view from Browse or the header. Use `/` to filter, move with arrows or the wheel and press Enter to open the selection.
+- Open **Playlists** in the main view from Browse or the header. Use `/` to filter. While typing, move with the arrows or click a match. Press Enter to open the selection.
 - In the demo and local player, select **Top Picks**, **Radio** or **Discovery** in Browse. Results use the current catalog. Press Enter to play a song. Radio starts with the selected track and marks the mix for a queue action.
 - Click **Comments** and then **+ Comment** to write a private note. Click **Related** for recommendations. Notes last until exit. To keep local playlists, use [library mode](#keep-a-local-library). Public comments are available in the signed-in player.
 - Try `cargo run --release -- play --lyrics examples/first-light.lrc examples/first-light.ogg`. The instrumental clip has timed cues. Click Lyrics, scroll with Up and Down and press Enter to seek. Assign the [optional transliteration shortcut](docs/keybindings.md#custom-shortcuts) to switch to a matching `--transliteration` sheet when supplied. Plain UTF-8 `.txt` lyrics also work.
@@ -76,7 +106,7 @@ For an offline simulation or a read-only account check, use the [separate checke
 
 ### Try the signed-in player
 
-Follow the [developer registration guide](docs/authentication.md) once. Run `vibes login --check` to check the private Google sign-in file offline. Review the permissions on the sign-in screen. Press **?** for details or **Enter** to agree. On a local Linux desktop, vibes asks your default browser to open Google sign-in. If the browser stays closed, use the one-time link that appears. Finish within two minutes. Once Google approves access, vibes opens your playlists in the main player. Esc cancels sign-in.
+This preview is for developers testing a Google Cloud project. Follow the [registration guide](docs/authentication.md) once. Each listener signs in with their own Google account. Run `vibes login --check` to check the private Google sign-in file offline. Review the permissions on the sign-in screen. Press **?** for details or **Enter** to agree. On a local Linux desktop, vibes asks your default browser to open Google sign-in. If the browser stays closed, use the one-time link that appears. Finish within two minutes. Once Google approves access, vibes opens your playlists in the main player. Esc cancels sign-in.
 
 In-app playback [preloads Info](docs/authentication.md#youtube-music-catalog) even with the pane closed. Lyrics and Related use anonymous requests. Loading public comments sends the playing song ID to YouTube under your account and uses API quota. Earlier remembered in-app sign-ins need a fresh agreement.
 
@@ -156,7 +186,7 @@ vibes play --background --mpris examples/first-light.ogg &
 ### Left-hand controls
 
 - Move up and down with `w` and `s` or the arrows. Use `a` and `d` to move through Browse, the main list and Info. A collapsed sidebar opens while you’re in it and closes when you leave. Enter selects or plays the highlighted song. Space controls playback. Click the progress bar or drag the dot and release to seek. Press `?` for Help. `⌃` means Ctrl and `⇧` means Shift. Space appears as `␣` or the Nerd Font spacebar icon. Plain mode spells out Space.
-- Filter the focused list with `/` and press Enter. Playing, queueing or adding the selection to a playlist clears the main filter and keeps the match selected. Clear the query manually to return to the original row. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
+- Filter the focused list with `/`. Click a match or use the arrows while you type. Playing, queueing or adding the selection to a playlist clears the main filter and keeps the match selected. Clear the query manually to return to the original row. Esc dismisses the active layer or returns to the parent list. Backspace deletes text.
 - Press `v` to toggle title sorting.
 - Click **Shuffle** or **Repeat** in the in-app player when space allows. Ctrl+X toggles shuffle and Ctrl+U cycles repeat off, all and one.
 - To [remove a song](docs/navigation.md#remove-from-a-playlist) from your own YouTube Music playlist, right-click it or press `F10` and choose **Remove from playlist**. Check the entry and click **Remove** or press `Ctrl+D`. Other copies and the queue stay intact.
@@ -190,15 +220,16 @@ Open the file in a text editor. On Linux the usual location is `~/.config/vibes/
 ```toml
 [keys]
 help = ["Ctrl+E", "?"]
-filter = "e"
 add_to_playlist = "Alt+Y"
 ```
 
-Start `target/release/vibes`. Save further changes while it runs. The shortcut bar and Help update together, including during signed-in playback. Here `⌃E` and `?` both open Help. A conflict keeps your last working bindings active. See the [complete example](examples/shortcuts.toml) and [file locations and recovery](docs/configuration.md).
+Start `target/release/vibes`. Save further changes while it runs. The shortcut bar and Help update together, including during signed-in playback. Here both `⌃E` and `?` open Help. A conflict keeps your last working bindings active. See the [complete example](examples/shortcuts.toml) and [file locations and recovery](docs/configuration.md).
 
 [Documentation index](docs/README.md) · [Next-session handoff](handoff.md)
 
 [ROADMAP.md](ROADMAP.md) records decisions, evidence and next actions. [AGENTS.md](AGENTS.md) governs session handoff. [BRIEF.md](BRIEF.md) is the authoritative specification. [vibes.html](vibes.html) is the current portable brief. [Cadence.html](Cadence.html) preserves the original revision.
+
+[Resize guide](vibes-resizing.md#current-player) · [Interactive preview](docs/previews/resizing/index.html#B) · [Earlier layout comparison](docs/previews/index.html)
 
 ## Design package
 

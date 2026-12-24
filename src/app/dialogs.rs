@@ -498,11 +498,12 @@ impl App {
             }
             Layer::Themes(n) => {
                 if enter {
-                    self.config.ui.theme = Theme::ALL[*n];
-                    self.config.ui.follow_terminal = false;
+                    self.config.ui.theme = Theme::choices()[*n];
                     return;
                 }
-                *n = n.saturating_add_signed(delta).min(Theme::ALL.len() - 1)
+                *n = n
+                    .saturating_add_signed(delta)
+                    .min(Theme::choices().len() - 1)
             }
         }
         self.layer = Some(layer);

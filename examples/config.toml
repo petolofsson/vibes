@@ -1,8 +1,7 @@
 schema_version = 1
 
 [ui]
-theme = "rose"
-follow_terminal = false
+theme = "terminal"
 plain = false
 nerd_font = false
 mouse = true

@@ -1,10 +1,10 @@
 # Sign in to YouTube with vibes
 
-This Phase 3 preview is for the developer testing a dedicated Google project. Google calls the OAuth registration type **Desktop app**. It identifies the terminal player to Google. There is no separate graphical player to install. The JSON file belongs to the project. Google handles your password and asks you to grant access separately. Users of a future published build should only install vibes and sign in. The release process must supply the app registration and complete the applicable [Google verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) and [YouTube review](feasibility.md#capability-gates) first.
+This preview is for developers testing a dedicated Google Cloud project. The public build looks for a local **Desktop app** OAuth client file. That registration identifies the app. Each listener signs in with their own Google account, and requests using the same project share its quota. Making the GitHub repository public does not publish a Google app.
 
 ## Register the app once
 
-Use your existing **Vibes** project. Check the project picker on each page. This experiment needs no server, separate API key or paid Cloud service. Monitor the [project quota](https://developers.google.com/youtube/data/guides/quota_and_compliance_audits). See the [first-hour estimate](performance.md#youtube-data-api-quota) for listening and playlist edits.
+Select or create a [Google Cloud project](https://console.cloud.google.com/projectcreate) for development. Check the project picker on each page. This experiment needs no server, separate API key or paid Cloud service. Monitor the [project quota](https://developers.google.com/youtube/data/guides/quota_and_compliance_audits). See the [first-hour estimate](performance.md#youtube-data-api-quota) for listening and playlist edits.
 
 1. Open [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com). Click **Enable**. If the button says **Manage**, continue.
 2. Open [Google Auth Platform → Branding](https://console.cloud.google.com/auth/branding). If prompted, click **Get started**. Enter `vibes` as the app name and select your support email. Choose **External** so other testers can participate later. Enter a contact email. Review the policy, accept it if you agree and click **Create**. Leave publishing status at **Testing**. In the [Branding form](https://support.google.com/cloud/answer/15549049?hl=en) use the same address for developer contact if appropriate. Leave the logo, site links and authorised domains empty during this local test. [Personal mode](https://support.google.com/cloud/answer/15544987?hl=en) permanently restricts this project to one account.
@@ -18,7 +18,7 @@ Use your existing **Vibes** project. Check the project picker on each page. This
 With that filename and the default Linux settings directory, run the following in a private local terminal. The move preserves any existing destination. Use the same computer for the browser.
 
 ```sh
-cd ~/code/cadence
+cd ~/code/vibes
 mkdir -p -m 700 ~/.config/vibes
 chmod 600 ~/Downloads/youtube-client.json
 mv -n ~/Downloads/youtube-client.json ~/.config/vibes/youtube-client.json

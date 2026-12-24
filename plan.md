@@ -6,7 +6,7 @@ The [brief](BRIEF.md) defines the requirements. The [roadmap](ROADMAP.md) record
 
 **Feature freeze · 2026-12-23.** The owner chose the audio meter and Vibes Mode as the final additions. Limit remaining work to verification, bug fixes and release readiness. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
 
-1. **Finish the first-run experience.** Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
+1. **Finish the first-run experience.** Check [Terminal theme](docs/themes.md) on light and dark terminals and return to it after previewing a built-in theme. Verify both optional font editions and keep Vibes Mode unbound. Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
 2. **Check a complete listening session.** Follow [T01–T08](docs/acceptance.md) through search, album return, playback, queue edits, recovery and exit. Check help and controls against the active bindings. Record remaining accessibility and real desktop gaps.
 3. **Review what can ship.** Track provider authorization, recovery and diagnostic checks in [T09–T12](docs/acceptance.md) and native package and playback evidence in [T13](docs/platforms.md#compatibility-ledger). Keep the private preview separate from public release claims. Review outstanding blockers with the owner before Phase 7.
 
