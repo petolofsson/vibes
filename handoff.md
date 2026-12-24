@@ -4,7 +4,7 @@
 
 **2026-12-24 · Linux · `review/phase-6-1-spotify-tui`.** Read [AGENTS.md](AGENTS.md) and this handoff first. Check `git status -sb` and preserve the unrelated untracked subtitle and existing `AGENTS.md` edit. Review [Brief 96](BRIEF.md), [latest results](ROADMAP.md), [plan](plan.md) and relevant [decisions](docs/decisions/). Consult Mima with project `vibes` explicitly for owner decisions. The repository has no automatic Mima link.
 
-**Display · 2026-12-24.** Terminal theme is the default and the first picker choice. The Linux archive includes both optional Vibes Mono 1.02 editions. Vibes Mode stays unbound. Verify light and dark palettes on the next authorized review.
+**Build · 2026-12-24.** Published the [Linux x86-64 prerelease](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) from `af1fc73` with a checksum. The [Homebrew formula](Formula/vibes.rb) uses the same archive. See [platform limits](docs/platforms.md) for macOS. Terminal theme is the default, Vibes Mono 1.02 fonts are included and Vibes Mode stays unbound. Verify light and dark palettes at the next authorized review.
 
 **Navigation · 2026-12-24.** [Breadcrumbs](docs/navigation.md) return to the parent or focus the current list. The [main list](docs/keybindings.md) accepts clicks, double-clicks, the wheel and arrow keys while typing. Check filtered playback and breadcrumb navigation on the next authorized launch.
 

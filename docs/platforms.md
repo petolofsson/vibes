@@ -10,6 +10,12 @@ The [development checks](performance.md#results) ran on CachyOS x86_64. The Phas
 
 [Phase 6 Linux image checks](phase-6.md#linux-images) passed for Ubuntu 22.04, 24.04 and 26.04, Debian 13 slim and Arch base on amd64. Both executables were built on Ubuntu 22.04. The CachyOS build required a newer glibc. Container CLI results are recorded separately from the native ledger below.
 
+## macOS today · 2026-12-24
+
+The [macOS 15 CI job](https://github.com/petolofsson/vibes/actions/runs/51492594933/job/159131804614) passed the offline workspace tests and Clippy at `af1fc73`. A source build can explore the silent demo. The app has macOS configuration and cache paths and a native Keychain implementation. Live sign-in and grant restoration on a Mac still need testing.
+
+Both local files and in-app YouTube playback require the [Linux audio backend](../src/audio/source.rs). It checks a system mpv executable and passes open files through Linux procfs. Installing mpv with Homebrew alone cannot enable playback on a Mac. [Browser handoff](../src/youtube/external.rs) falls back to manual links. [Second-terminal playback commands](../src/control.rs) and desktop media controls require Linux. Neither Mac architecture has a verified player package.
+
 ## Remembered sign-in
 
 Linux uses the system `/usr/bin/secret-tool` and an unlocked Secret Service provider. Include this dependency in [packaging checks](dependencies.md) for builds offering remembered login. macOS uses the native login Keychain. Test locked, missing and expired grants on each platform. The owner confirmed [both launches](phase-6.md#two-launch-check) worked on CachyOS with `--remember`. Live grant rotation, expiry and native macOS checks remain open. Session-only login works without a saved grant.

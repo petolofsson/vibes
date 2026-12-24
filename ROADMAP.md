@@ -1,5 +1,13 @@
 # vibes progress and approvals
 
+## Phase 6.1 · Linux build and macOS compatibility · 2026-12-24
+
+Built the desktop player from `af1fc73` with Rust 1.96.0 and locked, vendored dependencies on Ubuntu 22.04 x86-64. The highest required glibc symbol version is 2.35. The archive requires the system D-Bus library. Verified the archive checksum and both optional Vibes Mono 1.02 editions.
+
+The packaged executable passed setup, repeat setup, doctor, configuration and demo search checks in Ubuntu 22.04, 24.04 and 26.04, Debian 13 and Arch containers. A local Homebrew tap passed install, reinstall, formula tests and removal in a disposable prefix. Setup recognized the Homebrew command and preserved an edited theme. The [macOS 15 offline checks](docs/platforms.md#macos-today--2026-12-24) passed. Playback and second-terminal controls still require Linux.
+
+Published [v0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) with owner approval. Both anonymous downloads matched the original files byte for byte. The [Homebrew formula](Formula/vibes.rb) pins the archive checksum. No live sign-in, listening or player restart. Check live recovery, preloading latency and resource usage during the next authorized review.
+
 ## Phase 6.1 · Terminal theme and Vibes Mono 1.02 · 2026-12-24
 
 [Brief 96](BRIEF.md) and the [display decision](docs/decisions/0004-layout.md) make Terminal theme the default and first choice in Settings and preview. Named themes and legacy terminal following remain available. Vibes Mode stays unbound. The [README](README.md) opens with the owner’s trailer.

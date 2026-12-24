@@ -32,9 +32,23 @@ Press `e` during in-app playback to switch between Spectrum, Echo, Tide and off.
 
 ## Try it
 
-The Linux build plays [local files](#play-local-files-on-linux) with mpv. The [YouTube Music preview](#try-the-signed-in-player) requires a locally configured Google Desktop OAuth client. The public build ships without credentials. In-app streaming is a [private preview](docs/feasibility.md#reference-playback). [Spotify](#try-the-separate-spotify-experiment) runs in a separate test build.
+**Linux x86-64** · [Download the preview and checksum](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) or install it with Homebrew. Both options include the player and optional Vibes Mono fonts. You need glibc 2.35+ and the system D-Bus library (`libdbus-1-3` on Debian or Ubuntu). [macOS playback](docs/platforms.md#macos-today--2026-12-24) is unavailable.
 
-To explore the controls, build the silent demo with Rust 1.96 and a C toolchain. Press `?` for shortcuts and `/` in Help to find a key.
+### Homebrew on Linux
+
+```sh
+brew tap petolofsson/vibes https://github.com/petolofsson/vibes.git
+brew install petolofsson/vibes/vibes
+vibes setup
+```
+
+Run `vibes --demo` for a silent tour. Press `?` for shortcuts and `/` in Help to find a key.
+
+For [local files](#play-local-files-on-linux) and in-app streaming, vibes needs system mpv 0.42+ at `/usr/bin/mpv`. The [YouTube Music preview](#try-the-signed-in-player) also requires your own Google Desktop OAuth client, permission and yt-dlp. The public build ships without credentials. [Spotify](#try-the-separate-spotify-experiment) runs in a separate test build.
+
+### Build from source
+
+To build the silent demo, use Rust 1.96 and a C toolchain.
 
 ```sh
 git clone https://github.com/petolofsson/vibes.git
@@ -55,7 +69,7 @@ Both builds produce `target/release/vibes`. Check [Linux compatibility](docs/pha
 
 The setup command installs [matching terminal presets](docs/themes.md#install-terminal-themes) and opens the source chooser. Run it once after building. If this build is already on `PATH`, setup uses it. Otherwise it links `~/.local/bin/vibes` to the executable you ran. Keep that executable in place. Rebuilding at the same path updates the command automatically.
 
-Setup preserves existing files and links. If your shell cannot find `vibes`, put `~/.local/bin` first on `PATH`. In Fish, run `fish_add_path ~/.local/bin`. Verify with `vibes --version` from another directory. Use `./target/release/vibes setup --check` to inspect the installation without changing it.
+Setup preserves existing files and links. If your shell cannot find a command linked by setup, put `~/.local/bin` first on `PATH`. In Fish, run `fish_add_path ~/.local/bin`. Verify with `vibes --version` from another directory. Use `vibes setup --check` to inspect the installation without changing it.
 
 ### Choose your music source
 
@@ -94,7 +108,7 @@ For a title search, review catalog access in **Search** first. Quote a title wit
 
 ### Check what works
 
-`cargo run --release -- setup` installs the command and terminal presets offline and reports the local mpv check, your current shortcuts and unavailable YouTube Music features. For [read-only checks](docs/troubleshooting.md#service-availability), run `vibes setup --check --json`. The standalone `vibes search` command uses demo data.
+`vibes setup` installs the command and terminal presets offline and reports the local mpv check, your current shortcuts and unavailable YouTube Music features. For [read-only checks](docs/troubleshooting.md#service-availability), run `vibes setup --check --json`. The standalone `vibes search` command uses demo data.
 
 If the player exits unexpectedly, [check the private crash and error log](docs/troubleshooting.md#unexpected-exits). It stays on this device. [Logging settings](docs/configuration.md#player-log) let you limit it to errors or switch it off.
 
