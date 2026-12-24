@@ -120,7 +120,7 @@ jobs:
   preview:
     name: Private Linux previews
     needs: review
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private == true
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:

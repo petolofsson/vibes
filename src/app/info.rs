@@ -27,7 +27,7 @@ impl App {
     }
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Comment {
     pub author: String,
     pub text: String,

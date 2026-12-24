@@ -3,11 +3,22 @@ use super::*;
 use futures_util::future::LocalBoxFuture;
 use vibes::app::App;
 
+const FRESH: Duration = Duration::from_secs(300);
+
+struct Page {
+    fetched: Instant,
+    posts: Vec<Post>,
+    status: &'static str,
+}
+
 type ReadResult = Result<Vec<Post>, Error>;
 
 #[derive(Default)]
 pub(super) struct Thread {
     track: Option<u16>,
+    pending: Option<TrackId>,
+    cache: info::Recent<Page>,
+    retry_after: Option<Instant>,
     parents: Vec<(String, usize)>,
     opened: Option<usize>,
     read: Option<LocalBoxFuture<'static, ReadResult>>,
@@ -15,14 +26,23 @@ pub(super) struct Thread {
 }
 
 impl Thread {
-    pub fn sync(&mut self, app: &mut App, library: &Library, account: &impl Account) {
+    pub fn sync(
+        &mut self,
+        app: &mut App,
+        library: &Library,
+        account: &impl Account,
+        preload: Option<u16>,
+    ) {
         let target = app.comments_target();
-        if self.track == target {
+        // Keep the displayed ordering and parent IDs stable while reading
+        // a thread or composing. Recheck freshness on the next visit.
+        if self.track == target && target.is_some() {
             let opened = app.thread_target().map(|(_, i)| i);
             if opened == self.opened {
                 return;
             }
             self.opened = opened;
+            self.pending = None;
             self.read = None;
             if let Some((parent, count)) = opened.and_then(|i| self.parents.get(i))
                 && *count > 0
@@ -32,26 +52,53 @@ impl Thread {
             }
             return;
         }
-        // Help may temporarily cover the pane. Never apply an unfinished
-        // response to a different song or to a newly opened conversation.
         if target.is_none()
+            && self.track.is_some()
             && self.read.is_none()
             && matches!(app.layer, Some(vibes::app::Layer::Help(_)))
         {
             return;
         }
         self.track = target;
-        self.read = None;
         self.opened = None;
         self.parents.clear();
-        app.display_comments(target, vec![], "Loading comments...");
-        if let Some(track) = target.and_then(|id| library.track(id)?.track.clone()) {
-            let read = account.comments(track, None);
+        let hidden = preload.filter(|_| {
+            app.public_comments() && self.retry_after.is_none_or(|t| Instant::now() >= t)
+        });
+        let key = target
+            .or(hidden)
+            .and_then(|id| library.track(id)?.track.as_ref());
+        if self.pending.as_ref() != key || key.is_none() {
+            self.read = None;
+            self.pending = None;
+        }
+        let Some(key) = key else { return };
+        if let Some(page) = self.cache.get(key).filter(|p| p.fetched.elapsed() < FRESH) {
+            if target.is_some() {
+                self.display(app, page.posts.clone(), page.status);
+            }
+            return;
+        }
+        if target.is_some() {
+            app.display_comments(target, vec![], "Loading comments...");
+        }
+        if self.read.is_none() {
+            self.pending = Some(key.clone());
+            let read = account.comments(key.clone(), None);
             self.read = Some(Box::pin(async move {
                 tokio::time::sleep(Duration::from_millis(350)).await;
                 read.await
             }));
         }
+    }
+
+    fn display(&mut self, app: &mut App, posts: Vec<Post>, status: &'static str) {
+        let (parents, messages) = posts
+            .into_iter()
+            .map(|p| ((p.id, p.message.replies), p.message))
+            .unzip();
+        self.parents = parents;
+        app.display_comments(self.track, messages, status);
     }
 
     pub async fn next(&mut self) -> ReadResult {
@@ -63,6 +110,7 @@ impl Thread {
 
     pub fn complete(&mut self, app: &mut App, result: ReadResult) -> Result<(), Error> {
         self.read = None;
+        let cacheable = matches!(result, Ok(_) | Err(Error::CommentsDisabled));
         let (posts, status) = match result.inspect_err(Error::warn) {
             Ok(messages) if messages.is_empty() => (
                 vec![],
@@ -91,12 +139,25 @@ impl Thread {
                 status,
             );
         } else {
-            let (parents, messages) = posts
-                .into_iter()
-                .map(|p| ((p.id, p.message.replies), p.message))
-                .unzip();
-            self.parents = parents;
-            app.display_comments(self.track, messages, status);
+            if self.track.is_some() {
+                self.display(app, posts.clone(), status);
+            }
+            if let Some(key) = self.pending.take() {
+                if cacheable {
+                    self.cache.insert(
+                        key,
+                        Page {
+                            fetched: Instant::now(),
+                            posts,
+                            status,
+                        },
+                    );
+                    self.retry_after = None;
+                } else {
+                    // A quota or network failure must not trigger a retry on each frame or skip.
+                    self.retry_after = Some(Instant::now() + FRESH);
+                }
+            }
         }
         Ok(())
     }
@@ -133,8 +194,13 @@ impl Thread {
         .then_some(id)
     }
 
-    pub fn invalidate(&mut self) {
-        *self = Self::default();
+    pub fn invalidate(&mut self, song: &TrackId) {
+        self.cache.take(song);
+        self.track = None;
+        self.opened = None;
+        self.pending = None;
+        self.read = None;
+        self.parents.clear();
     }
 }
 

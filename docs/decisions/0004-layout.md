@@ -86,13 +86,15 @@ The owner chose [C3](../previews/playbar-c/C3.png) for its separate rounded fram
 
 The [playbar comparison](../previews/playbar-c3/index.html) keeps that frame and spacing fixed. [C3a](../previews/playbar-c3/C3a.png) retains the stepped meter. [C3b](../previews/playbar-c3/C3b.png) aligns the controls with the time labels and emphasizes play and pause. [C3c](../previews/playbar-c3/C3c.png) uses fine rules and a speaker icon.
 
+**Audio meter review · 2026-12-23** — Use a separate transparent background behind the playbar text when the owner enables a meter on a direct graphics terminal. Let the animation reach the top and bottom borders. Clip it to the rounded outline and preserve the control positions and hit targets. Generate pixels locally from the level history and theme colors. Keep text fallbacks under the same conditions as the borders.
+
 **C3b · Approved and implemented 2026-12-13** — Align Previous with elapsed time and the volume percentage with remaining time. Leave the transport icons and ten volume ticks unboxed. Green Play and red Pause share a position. Center the title with the artist or channel, omitting the separator when that field is missing.
 
 The in-app player uses C3b from 80×24. Smaller terminals and external playback keep the compact layout. See the fixture renders at [120×35 playing](../previews/playbar-c3/vibes-120.png), [119×41 with the playing row selected](../previews/playbar-c3/vibes-119.png) and [80×24 paused](../previews/playbar-c3/vibes-80-paused.png).
 
 **C3b · Terminal spacing and fill · 2026-12-13** — The outer margin separates sections. One padded Ratatui rectangle aligns both playbar rows. Each sidebar and the playbar own their background and border. In a built-in color theme, the selected row uses one highlight and a bold title. Only the playing track gets a playback icon. Plain, monochrome and terminal palette modes retain a cursor. The YouTube label uses the theme’s red.
 
-Text backgrounds cover whole cells. For the expanded player in a direct Ghostty, Rex or Kitty session, draw small RGB strips over the border cells to follow the rounded outline. Leave the handles and content uncovered. Cache the placements across playback updates and remove them when the panel closes. The graphics contain only generated edges. Plain text, monochrome, terminal palette mode, SSH and multiplexers skip the graphics. The text frame uses box glyphs and blended edge cells where colors permit. Exact curves and icon size still depend on the terminal and font.
+Text backgrounds cover whole cells. For the expanded player in a direct Ghostty, Rex or Kitty session, draw small RGB strips over the border cells to follow the rounded outline. Leave the handles and content uncovered. Cache the placements across playback updates and remove them when the panel closes. These tiles contain only generated edges. Plain text, monochrome, terminal palette mode, SSH and multiplexers skip the graphics. The text frame uses box glyphs and blended edge cells where colors permit. Exact curves and icon size still depend on the terminal and font.
 
 **C3b · Shortcut labels and volume · 2026-12-13** — The Alt glyph overlapped the next letter in the owner’s font. Use `Alt+A` and show Space as a Nerd Font spacebar icon, `␣` in Unicode mode or `Space` in plain text. Keep the details binding in Help and omit it from the footer. Each volume wheel step is five percentage points. A small half tick shows the intermediate level without widening the meter.
 
@@ -119,6 +121,8 @@ The owner approved the [interactive study](../previews/info-studies/sidebar.html
 Expand the selected comment in the list. Use a scrollable thread for long messages and replies. The editor stays in the pane. Group Related by matching artist first, then similar songs. Show the artist and queue action for the selection. Keep the playing entry recognizable while moving the cursor in Queue. Expand the selected title, offer Play next and Remove for other tracks, and leave unknown times blank.
 
 ## Phase 6.1 · A3 sign-in · 2026-12-13
+
+**Resize follow-up · 2026-12-24.** Let the frame grow with the terminal. When the gatefold no longer fits, wrap the same disclosures, drop the frame and narrow the buttons as needed. Keep both buttons three rows tall. Page the details with the configured Up and Down keys. Require the complete summary and agreement for acceptance, and only display a one-time link when it fits on one line.
 
 The owner selected [A3 Gatefold](../previews/startup/A3.png). Use the existing terminal logo beside the permissions from 112 columns up. Drop the artwork first on smaller screens and in plain mode. If the full summary cannot fit, keep cancellation available and disable acceptance. Use one decision for the selected mode and keep the private sign-in link and any retry on the same screen. The browser handles Google's own authorization. [Revision 37](../../BRIEF.md#playback) makes Agree and Retry open the default browser immediately on supported desktops. Show a one-time link only if the handoff needs help. Replace it with progress when the browser arrives.
 

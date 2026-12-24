@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod audio;
 mod cli;
+mod control;
 mod desktop;
 mod diagnostics;
 mod local;

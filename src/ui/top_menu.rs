@@ -76,18 +76,24 @@ impl Screen<'_> {
                 x += 2;
             }
             if a.width >= 80 {
-                let crumb = format!("{} / ", parent.heading());
-                let width = crumb.width() as u16;
-                if width <= stop.saturating_sub(x) / 2 {
+                let crumb = parent.heading();
+                let width = crumb.width();
+                if width + 3 <= usize::from(stop.saturating_sub(x) / 2) {
+                    let width = width as u16;
                     self.put(x, 0, width, crumb, p.soft);
+                    self.hit(x, 0, width, Target::ParentList);
                     x += width;
+                    self.put(x, 0, 3, " / ", p.soft);
+                    x += 3;
                 }
             }
         }
         let available = stop.saturating_sub(x);
         let title = a.view().heading();
-        if title.width() <= available as usize {
-            self.put(x, 0, available, title, p.text.bold());
+        let width = title.width();
+        if width <= usize::from(available) {
+            self.put(x, 0, width as u16, title, p.text.bold());
+            self.hit(x, 0, width as u16, Target::CurrentList);
         }
     }
 }

@@ -102,6 +102,7 @@ fn explicit_skip_overrides_repeat_one_and_empty_is_safe() {
 fn stale_progress_and_late_eof_are_rejected_after_seek_or_replacement() {
     let mut p = Player::local(&[1001, 1001], true);
     let mut u = Update {
+        levels: None,
         generation: p.intent().generation,
         seek: 0,
         status: Status::Playing,
@@ -134,6 +135,7 @@ fn old_end_restarts_one_occurrence_preserving_the_latest_intent() {
             let mut p = Player::local(&[1001, 1001], true);
             p.repeat = repeat;
             let sample = Update {
+                levels: None,
                 generation: p.intent().generation,
                 seek: 0,
                 status: Status::Playing,
@@ -183,6 +185,7 @@ fn old_end_restarts_one_occurrence_preserving_the_latest_intent() {
 fn stop_wins_over_pending_end_and_an_accepted_end_only_advances_once() {
     let mut p = Player::local(&[1001, 1002], true);
     let end = Update {
+        levels: None,
         generation: p.intent().generation,
         seek: 0,
         status: Status::Ended,
@@ -218,6 +221,7 @@ fn failure_pauses_but_only_matching_samples_can_move_the_retry_position() {
             let mut player = Player::local(&[1001], true);
             let start = player.intent();
             let sample = Update {
+                levels: None,
                 generation: start.generation,
                 seek: start.seek,
                 status: Status::Playing,
@@ -230,6 +234,7 @@ fn failure_pauses_but_only_matching_samples_can_move_the_retry_position() {
                 player.toggle();
             }
             let failure = Update {
+                levels: None,
                 seek: if current {
                     player.intent().seek
                 } else {

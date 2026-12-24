@@ -9,7 +9,7 @@ use vibes::{
     app::{App, SidebarPins},
     config::{
         Config, InputOptions,
-        files::{Source, music::MusicSource, pins::Store},
+        files::{Source, meter, music::MusicSource, pins::Store},
     },
 };
 
@@ -60,6 +60,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn persistent(&self) -> bool {
+        self.source.path().is_some()
+    }
+
     pub fn new(source: Source, input: InputOptions) -> (Self, bool) {
         let (tx, changes) = mpsc::channel(1);
         let watcher = source.path().and_then(|path| watch(path, tx.clone()).ok());
@@ -102,10 +106,37 @@ impl Settings {
         false
     }
 
-    pub async fn restore_pins(&mut self, app: &mut App) {
+    pub async fn restore_preferences(&mut self, app: &mut App) {
         if self.source.path().is_none() {
             return;
         }
+        if let Some(store) = meter::Store::for_player(app) {
+            match tokio::task::spawn_blocking(move || store.load()).await {
+                Ok(Ok(Some(style))) => app.player.effects.meter = style,
+                Ok(Ok(None)) => {}
+                _ => app.notice = "Could not read audio meter preference".into(),
+            }
+        }
+        self.restore_pins(app).await;
+    }
+
+    pub async fn save_meter(&self, app: &mut App) {
+        if self.source.path().is_none() {
+            return;
+        }
+        let Some(store) = meter::Store::for_player(app) else {
+            return;
+        };
+        let style = app.player.effects.meter;
+        if !matches!(
+            tokio::task::spawn_blocking(move || store.save(style)).await,
+            Ok(Ok(()))
+        ) {
+            app.notice = "Could not save audio meter preference".into();
+        }
+    }
+
+    async fn restore_pins(&mut self, app: &mut App) {
         let Some(store) = Store::for_player(app) else {
             return;
         };

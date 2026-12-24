@@ -3,7 +3,8 @@ use super::*;
 impl App {
     pub(super) fn move_cursor(&mut self, a: Action, count: usize) {
         let page = self.page();
-        if self.music.is_some() && matches!(a, PageUp | PageDown) {
+        let filtering = self.filtering_list();
+        if self.music.is_some() && !filtering && matches!(a, PageUp | PageDown) {
             return;
         }
         let step = if matches!(a, PageUp | PageDown) {
@@ -23,8 +24,8 @@ impl App {
         match self.focus {
             Pane::Browse => self.browse = moved(self.browse, self.browse_len()),
             Pane::List => {
-                let v = &mut self.nav.view;
-                if v.selected() == Some(Item::More) && matches!(a, Down | PageDown) {
+                let v = self.list_view_mut();
+                if !filtering && v.selected() == Some(Item::More) && matches!(a, Down | PageDown) {
                     self.request(Read::More);
                     return;
                 }
@@ -81,6 +82,16 @@ impl App {
         }
     }
     pub(super) fn push(&mut self, route: Route) {
+        // Wait for the playlist to open before saving the parent for Back.
+        // A cancelled or failed request should leave the matches intact.
+        let opens_playlist = match &route {
+            Route::Collection(Item::Playlist(_)) => true,
+            Route::Music(page) => page.collection.is_some(),
+            _ => false,
+        };
+        if opens_playlist && self.at_playlists() {
+            self.finish_list_action();
+        }
         let route = match (self.view().route.names(), route) {
             (Some(names), Route::Home) => Route::Local(names.clone()),
             (Some(names), Route::Playlists) => Route::Shelf(names.clone(), None),

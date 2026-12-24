@@ -299,39 +299,78 @@ enum Playback {
     Reopen(u64),
 }
 
-// Transfer retries are shared across both link resolutions.
+#[derive(Default)]
+enum Attempt {
+    #[default]
+    Initial,
+    Replacement(StreamError),
+    Resume,
+}
+
+// All links for the same playback share one transfer retry budget.
 #[derive(Default)]
 struct Recovery {
     retries: transfer::Retries,
-    replacement: Option<Preferred>,
-    denied_format: Option<u16>,
+    attempt: Attempt,
+    played: bool,
 }
 
 impl Recovery {
-    fn refresh(&mut self, error: StreamError) -> Result<(), PlayError> {
-        if self.replacement.is_some() {
-            // Distinguish repeated from independent refusals without logging identifiers.
-            if let (Some(first), StreamError::Denied(_, Some(second))) = (self.denied_format, error)
-            {
-                let code = if first == second {
-                    "denied_same_format"
-                } else {
-                    "denied_both_formats"
+    fn refresh(&mut self, error: StreamError) -> Result<Preferred, PlayError> {
+        use StreamError::Denied;
+        let (code, message) = error.details();
+        match (&self.attempt, error) {
+            (Attempt::Initial, _) => {
+                let preferred = match error {
+                    StreamError::Retry(..) => Preferred::Webm,
+                    StreamError::Refresh(_, _, preferred) | Denied(preferred, _) => preferred,
+                    StreamError::Stop(..) => return Err((code, message)),
                 };
-                return Err((code, error.details().1));
+                self.attempt = Attempt::Replacement(error);
+                log::warn("stream_refresh", code);
+                Ok(preferred)
             }
-            return Err(error.details());
+            (Attempt::Replacement(Denied(_, first)), Denied(_, second)) => {
+                let reason = match (*first, second) {
+                    (Some(a), Some(b)) if a == b => "denied_same_format",
+                    (Some(_), Some(_)) => "denied_both_formats",
+                    _ => code,
+                };
+                if !self.played {
+                    return Err((reason, message));
+                }
+                // Retry like Play, retaining recent format denials and the current position.
+                self.attempt = Attempt::Resume;
+                log::warn("stream_refresh", reason);
+                Ok(Preferred::Webm)
+            }
+            (Attempt::Resume, Denied(..)) => Err(("denied_after_resume", message)),
+            _ => Err((code, message)),
         }
-        self.replacement = Some(match error {
-            StreamError::Retry(..) => Preferred::Webm,
-            StreamError::Refresh(_, _, preferred) => preferred,
-            StreamError::Denied(preferred, tag) => {
-                self.denied_format = tag;
-                preferred
-            }
-            StreamError::Stop(..) => return Err(error.details()),
-        });
-        Ok(())
+    }
+
+    async fn wait_for_refresh(
+        &mut self,
+        error: StreamError,
+        events: &watch::Sender<Update>,
+        cancel: &mut oneshot::Receiver<()>,
+    ) -> Result<Option<Preferred>, PlayError> {
+        // Loading can already carry a saved seek. Require decoder progress
+        // and remember it when Recovering replaces the playback status.
+        let last = *events.borrow();
+        self.played |= last.seconds > 0 && matches!(last.status, Status::Playing | Status::Paused);
+        let preferred = self.refresh(error)?;
+        events.send_modify(|o| o.status = Status::Recovering);
+        let delay = if matches!(self.attempt, Attempt::Resume) {
+            2_000
+        } else {
+            500
+        };
+        tokio::select! {
+            biased;
+            _ = cancel => Ok(None),
+            _ = tokio::time::sleep(super::backoff(delay)) => Ok(Some(preferred)),
+        }
     }
 }
 
@@ -714,20 +753,13 @@ async fn play(
         };
         close_decoder(slot).await.map_err(|e| e.details())?;
         prepared.links.lock().await.reject(&id, error);
-        recovery.refresh(error)?;
-        crate::diagnostics::log::warn("stream_refresh", error.details().0);
-        events.send_modify(|o| o.status = Status::Recovering);
-        tokio::select! {
-            _ = &mut cancel => return Ok(()),
-            _ = tokio::time::sleep(super::backoff(500)) => (),
-        }
-        link = resolve_fresh(
-            &id,
-            &mut cancel,
-            &prepared.links,
-            recovery.replacement.expect("refresh selected a format"),
-        )
-        .await;
+        let Some(preferred) = recovery
+            .wait_for_refresh(error, events, &mut cancel)
+            .await?
+        else {
+            return Ok(());
+        };
+        link = resolve_fresh(&id, &mut cancel, &prepared.links, preferred).await;
     }
 }
 
@@ -804,6 +836,7 @@ impl Active {
         });
         let (commands, rx) = watch::channel(intent);
         let (tx, events) = watch::channel(Update {
+            levels: None,
             generation: intent.generation,
             seek: intent.seek,
             status: Status::Loading,
@@ -879,6 +912,7 @@ impl Active {
     ) -> (Self, watch::Receiver<Intent>, watch::Sender<Update>) {
         let (commands, rx) = watch::channel(intent);
         let (tx, events) = watch::channel(Update {
+            levels: None,
             generation: intent.generation,
             seek: intent.seek,
             status: Status::Loading,
@@ -1057,8 +1091,102 @@ mod tests {
         closing.await.unwrap().unwrap();
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn mid_song_double_denial_resumes_once_at_confirmed_progress() {
+        let mut player = Player::local(&[1, 2], true);
+        let intent = player.intent();
+        let (events, _) = watch::channel(Update {
+            levels: None,
+            generation: intent.generation,
+            seek: intent.seek,
+            status: Status::Playing,
+            seconds: 45,
+            duration: 80,
+        });
+        let (_stop, mut cancel) = oneshot::channel();
+        let mut recovery = Recovery::default();
+        let first = StreamError::Denied(Preferred::M4a, Some(251));
+        let second = StreamError::Denied(Preferred::Webm, Some(140));
+        assert_eq!(
+            recovery.wait_for_refresh(first, &events, &mut cancel).await,
+            Ok(Some(Preferred::M4a))
+        );
+        assert_eq!(events.borrow().status, Status::Recovering);
+        player.apply(*events.borrow());
+        player.toggle();
+        let start = tokio::time::Instant::now();
+        assert_eq!(
+            recovery
+                .wait_for_refresh(second, &events, &mut cancel)
+                .await,
+            Ok(Some(Preferred::Webm))
+        );
+        assert!(start.elapsed() >= Duration::from_secs(2));
+        player.apply(*events.borrow());
+        assert!(player.intent().paused);
+        assert_eq!(resume_position(intent, *events.borrow()), 45);
+        assert_eq!((player.current(), player.queue().len()), (0, 2));
+        assert_eq!(
+            recovery.wait_for_refresh(first, &events, &mut cancel).await,
+            Err(("denied_after_resume", "Audio link denied (403)"))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_saved_start_position_does_not_count_as_playback_and_resume_is_cancellable() {
+        let intent = Player::local(&[1], true).intent();
+        let (events, _) = watch::channel(Update {
+            levels: None,
+            generation: intent.generation,
+            seek: intent.seek,
+            status: Status::Loading,
+            seconds: 45,
+            duration: 80,
+        });
+        let (stop, mut cancel) = oneshot::channel();
+        let denied = StreamError::Denied(Preferred::M4a, Some(251));
+        let mut recovery = Recovery::default();
+        recovery
+            .wait_for_refresh(denied, &events, &mut cancel)
+            .await
+            .unwrap();
+        assert_eq!(
+            recovery
+                .wait_for_refresh(denied, &events, &mut cancel)
+                .await,
+            Err(("denied_same_format", "Audio link denied (403)"))
+        );
+
+        let mut recovery = Recovery::default();
+        recovery
+            .wait_for_refresh(denied, &events, &mut cancel)
+            .await
+            .unwrap();
+        events.send_modify(|o| o.status = Status::Paused);
+        let interrupt = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(
+            recovery.wait_for_refresh(denied, &events, &mut cancel),
+            interrupt
+        );
+        assert_eq!(result, Ok(None));
+    }
+
     #[test]
-    fn only_one_new_link_per_track_even_after_partial_recovery() {
+    fn failures_other_than_double_denial_get_at_most_one_new_link() {
+        let denied = StreamError::Denied(Preferred::Webm, Some(140));
+        let expired = StreamError::Refresh("link_expired", "expired", Preferred::Webm);
+        let limited = StreamError::Stop("rate_limited", "rate limited");
+        for (first, second) in [(denied, limited), (expired, denied), (denied, expired)] {
+            let mut recovery = Recovery {
+                played: true,
+                ..Default::default()
+            };
+            recovery.refresh(first).unwrap();
+            assert_eq!(recovery.refresh(second), Err(second.details()));
+        }
         let mut recovery = Recovery::default();
         assert_eq!(
             recovery.refresh(StreamError::Stop("rate_limited", "rate limited")),
@@ -1090,6 +1218,7 @@ mod tests {
         let mut intent = Player::local(&[1], true).intent();
         intent.seconds = 5;
         let mut last = Update {
+            levels: None,
             generation: intent.generation,
             seek: intent.seek,
             status: Status::Playing,
@@ -1468,9 +1597,11 @@ mod tests {
             backend.init().await.unwrap();
             let (media, mut writer) = Media::pipe(format).unwrap();
             let mut player = Player::local(&[1], true);
+            player.effects.meter = vibes::playback::MeterStyle::Spectrum;
             let mut intent = player.intent();
             let (tx, mut commands) = watch::channel(intent);
             let (events, mut rx) = watch::channel(Update {
+                levels: None,
                 generation: intent.generation,
                 seek: 0,
                 status: Status::Loading,
@@ -1480,8 +1611,11 @@ mod tests {
             let write = tokio::spawn(async move { writer.write_all(&bytes.stdout).await });
             let playback = async {
                 let seek = async {
-                    player
-                        .apply_single(*rx.wait_for(|u| u.status == Status::Playing).await.unwrap());
+                    player.apply_single(
+                        *rx.wait_for(|u| u.status == Status::Playing && u.levels.is_some())
+                            .await
+                            .unwrap(),
+                    );
                     for seconds in [5, 0, 7] {
                         player.seek_stream(seconds);
                         intent = player.intent();

@@ -2,15 +2,30 @@
 #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
 mod linux;
 
-pub(super) async fn open_sign_in(link: &super::callback::SignInLink) -> bool {
+pub(super) async fn sign_in_focus() -> impl Future<Output = ()> {
+    #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
+    return linux::kwin::prepare().await;
+    #[cfg(not(all(target_os = "linux", feature = "linux-dbus")))]
+    std::future::ready(())
+}
+
+pub(super) struct Launch {
+    #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
+    _page: Option<linux::browser::Page>,
+}
+
+pub(super) async fn open_sign_in(link: &super::callback::SignInLink) -> Option<Launch> {
     #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     {
-        linux::sign_in(link).await == Status::Opened
+        if let Some(page) = linux::browser::new_window(link).await {
+            return Some(Launch { _page: Some(page) });
+        }
+        (linux::sign_in(link).await == Status::Opened).then_some(Launch { _page: None })
     }
     #[cfg(not(all(target_os = "linux", feature = "linux-dbus")))]
     {
         let _ = link;
-        false
+        None
     }
 }
 

@@ -19,28 +19,21 @@ pub(crate) enum Choice {
     Settings,
     LikedSongs,
     ListeningHistory,
-    SaveQueue(bool),
-    RecordHistory(bool),
+    Adjust(Setting),
     ConfirmClearListening,
     ClearListening,
-    Timer,
-    Minutes(u64),
-    Speed,
-    Percent(u16),
-    Normalize,
-    Quality,
     SortMenu,
     Order(Option<SortBy>),
     Name(Option<u16>),
     ConfirmDelete(u16),
     Delete(u16),
+    RemoveEntry(usize, u16),
     ConfirmRemove(u16, u16),
     RemoveSong(u16, u16),
     Like(u16),
     Favourite(u16),
     Rate(u16),
     Stars(u16, u8),
-    Record,
     History,
     Stats,
     ConfirmClear,
@@ -48,6 +41,18 @@ pub(crate) enum Choice {
     Dismiss,
     Listen(u16),
 }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Setting {
+    Theme,
+    Timer,
+    Speed,
+    Normalize,
+    Quality,
+    Record,
+    SaveQueue,
+    RecordHistory,
+}
+
 fn on(value: bool) -> &'static str {
     if value { "On" } else { "Off" }
 }
@@ -101,6 +106,15 @@ impl App {
                         };
                         rows.push((label, Run(a)));
                     }
+                }
+                if self.public_comments()
+                    && !self.is_spotify()
+                    && let Some(page) = self.music_page()
+                    && page.collection.is_some()
+                    && page.mix.is_none()
+                    && let Some(key) = page.key
+                {
+                    rows.push(("Remove from playlist".into(), RemoveEntry(key, id)));
                 }
                 if let Some(lib) = &self.library {
                     rows.push((
@@ -168,56 +182,27 @@ impl App {
     }
     fn settings(&mut self) {
         use Choice::*;
-        let mut rows = vec![("Theme".into(), Run(Theme))];
+        let row = |label: &str, setting| (label.into(), Adjust(setting));
+        let mut rows = vec![row("Theme", Setting::Theme)];
         if !self.external_music() {
-            let timer = self.sleep.map_or_else(
-                || "Off".into(),
-                |t| {
-                    format!(
-                        "{} min",
-                        t.saturating_duration_since(Instant::now())
-                            .as_secs()
-                            .div_ceil(60)
-                    )
-                },
-            );
-            rows.push((format!("Sleep timer   /   {timer}"), Timer));
+            rows.push(row("Sleep timer", Setting::Timer));
             if self.player.status != crate::playback::Status::Demo && !self.is_spotify() {
-                rows.push((format!("Speed   /   {}%", self.player.speed), Speed));
-                rows.push((
-                    format!("Volume normalization   /   {}", on(self.player.normalize)),
-                    Normalize,
-                ));
+                rows.push(row("Speed", Setting::Speed));
+                rows.push(row("Volume normalization", Setting::Normalize));
                 if self.music.is_some() {
-                    rows.push((
-                        format!(
-                            "Quality   /   {}",
-                            if self.data_saver {
-                                "Data saver"
-                            } else {
-                                "Best"
-                            }
-                        ),
-                        Quality,
-                    ));
+                    rows.push(row("Quality", Setting::Quality));
                 }
             }
         }
         if let Some(lib) = &self.library {
-            rows.push((format!("Record history   /   {}", on(lib.record)), Record));
+            rows.push(row("Record history", Setting::Record));
             if !lib.history.is_empty() {
                 rows.push(("Clear listening history".into(), ConfirmClear));
             }
         }
         if let Some(options) = self.music.as_ref().and_then(|music| music.listening) {
-            rows.push((
-                format!("Save queue on device   /   {}", on(options.queue)),
-                SaveQueue(!options.queue),
-            ));
-            rows.push((
-                format!("Record history on device   /   {}", on(options.record)),
-                RecordHistory(!options.record),
-            ));
+            rows.push(row("Save queue on device", Setting::SaveQueue));
+            rows.push(row("Record history on device", Setting::RecordHistory));
             if options.history {
                 rows.push(("Clear listening history".into(), ConfirmClearListening));
             }
@@ -227,6 +212,94 @@ impl App {
         }
         self.panel("SETTINGS", rows);
     }
+
+    fn sleep_minutes(&self) -> u64 {
+        self.sleep.map_or(0, |deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .as_secs()
+                .div_ceil(60)
+        })
+    }
+
+    // Freeze the menu targets, but read values live as timers and device options change.
+    pub(crate) fn setting_value(&self, setting: Setting) -> String {
+        match setting {
+            Setting::Theme if self.config.ui.follow_terminal => "Terminal".into(),
+            Setting::Theme => self.theme().name(self.config.ui.plain).into(),
+            Setting::Timer => match self.sleep_minutes() {
+                0 => "Off".into(),
+                n => format!("{n} min"),
+            },
+            Setting::Speed => format!("{}%", self.player.speed),
+            Setting::Normalize => on(self.player.normalize).into(),
+            Setting::Quality => if self.data_saver {
+                "Data saver"
+            } else {
+                "Best"
+            }
+            .into(),
+            Setting::Record => on(self.library.as_ref().is_some_and(|lib| lib.record)).into(),
+            Setting::SaveQueue | Setting::RecordHistory => {
+                let Some(options) = self.music.as_ref().and_then(|music| music.listening) else {
+                    return "Unavailable".into();
+                };
+                on(if matches!(setting, Setting::SaveQueue) {
+                    options.queue
+                } else {
+                    options.record
+                })
+                .into()
+            }
+        }
+    }
+
+    fn cycle_setting(&mut self, setting: Setting) {
+        match setting {
+            Setting::Theme => {
+                let ui = &mut self.config.ui;
+                if !ui.follow_terminal {
+                    ui.theme = Theme::ALL[(ui.theme as usize + 1) % Theme::ALL.len()];
+                }
+                ui.follow_terminal = false;
+            }
+            Setting::Timer => {
+                let current = self.sleep_minutes();
+                let next = [5, 15, 30, 45, 60, 90].into_iter().find(|&n| n > current);
+                self.sleep = next.map(|n| Instant::now() + Duration::from_secs(n * 60));
+                self.notice =
+                    next.map_or_else(|| "Timer off".into(), |n| format!("Pausing in {n} minutes"));
+            }
+            Setting::Speed => {
+                let speeds = [50, 75, 90, 100, 110, 125, 150, 175, 200];
+                self.player.speed = speeds
+                    .into_iter()
+                    .find(|&n| n > self.player.speed)
+                    .unwrap_or(speeds[0]);
+                self.notice = format!("Speed {}%", self.player.speed);
+            }
+            Setting::Normalize => self.player.normalize = !self.player.normalize,
+            Setting::Quality => {
+                self.data_saver = !self.data_saver;
+                self.notice = "Quality applies on the next song".into();
+            }
+            Setting::Record => {
+                if let Some(lib) = &mut self.library {
+                    lib.record = !lib.record;
+                }
+            }
+            Setting::SaveQueue | Setting::RecordHistory => {
+                if let Some(options) = self.music.as_ref().and_then(|music| music.listening) {
+                    self.music_request(if matches!(setting, Setting::SaveQueue) {
+                        MusicRequest::SaveQueue(!options.queue)
+                    } else {
+                        MusicRequest::RecordHistory(!options.record)
+                    });
+                }
+            }
+        }
+    }
+
     pub fn expire_sleep(&mut self, now: Instant) {
         if self.sleep.is_some_and(|t| t <= now) {
             self.sleep = None;
@@ -271,77 +344,46 @@ impl App {
             vec![("Cancel".into(), Choice::Dismiss), (verb.into(), choice)],
         );
     }
-    pub(super) fn choose(&mut self, panel: &MenuPanel, n: usize) {
+    pub(super) fn choose(&mut self, panel: MenuPanel, n: usize) {
         use Choice::*;
         let Some(&(_, choice)) = panel.rows.get(n) else {
             return;
         };
+        if let Run(Reload) = choice {
+            self.action(Reload);
+            self.layer = Some(Layer::Panel(panel, n));
+            return;
+        }
+        if matches!(choice, Run(_) | RemoveEntry(..))
+            && (panel.generation != self.nav.generation
+                || panel.selection != self.view().selected())
+        {
+            self.notice = "Selection changed. Reopen menu".into();
+            return;
+        }
         if let Run(action) = choice {
-            if panel.generation != self.nav.generation || panel.selection != self.view().selected()
-            {
-                self.notice = "Selection changed. Reopen menu".into();
-                return;
-            }
             if self.menu_action_available(action) {
                 self.action(action);
             }
             return;
         }
         match choice {
+            RemoveEntry(page, track) => {
+                self.music_request(MusicRequest::RemoveEntry { page, track })
+            }
             Settings => self.settings(),
             LikedSongs => self.music_request(MusicRequest::LikedSongs),
             ListeningHistory => self.music_request(MusicRequest::ListeningHistory),
-            SaveQueue(on) => self.music_request(MusicRequest::SaveQueue(on)),
-            RecordHistory(on) => self.music_request(MusicRequest::RecordHistory(on)),
+            Adjust(setting) => {
+                self.cycle_setting(setting);
+                self.layer = Some(Layer::Panel(panel, n));
+            }
             ConfirmClearListening => self.confirm(
                 "Clear history on this device?".into(),
                 "Clear history",
                 ClearListening,
             ),
             ClearListening => self.music_request(MusicRequest::ClearHistory),
-            Timer => self.panel(
-                "PAUSE AFTER",
-                [0, 5, 15, 30, 45, 60, 90]
-                    .into_iter()
-                    .map(|n| {
-                        (
-                            if n == 0 {
-                                "Off".into()
-                            } else {
-                                format!("{n} minutes")
-                            },
-                            Minutes(n),
-                        )
-                    })
-                    .collect(),
-            ),
-            Minutes(n) => {
-                self.sleep = (n > 0).then(|| Instant::now() + Duration::from_secs(n * 60));
-                self.notice = if n == 0 {
-                    "Timer off".into()
-                } else {
-                    format!("Pausing in {n} minutes")
-                };
-            }
-            Speed => self.panel(
-                "SPEED",
-                [50, 75, 90, 100, 110, 125, 150, 175, 200]
-                    .into_iter()
-                    .map(|n| (format!("{n}%"), Percent(n)))
-                    .collect(),
-            ),
-            Percent(n) => {
-                self.player.speed = n;
-                self.notice = format!("Speed {n}%");
-            }
-            Normalize => {
-                self.player.normalize = !self.player.normalize;
-                self.settings();
-            }
-            Quality => {
-                self.data_saver = !self.data_saver;
-                self.notice = "Quality applies on the next song".into();
-            }
             SortMenu => {
                 let mut rows = vec![
                     ("Original order".into(), Order(None)),
@@ -467,11 +509,6 @@ impl App {
                 } else {
                     lib.ratings.insert(id, n);
                 }
-            }
-            Record => {
-                lib.record = !lib.record;
-                self.settings();
-                return;
             }
             History | Stats => {
                 let mut rows = vec![];

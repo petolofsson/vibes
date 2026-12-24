@@ -1,11 +1,14 @@
 mod comments;
+mod info;
 mod loading;
 mod lyrics;
 mod player;
+mod playlist;
 mod preload;
 mod prompts;
 mod radio;
 mod related;
+mod remote;
 mod sync;
 use super::direct::{Active, Streams};
 use super::{
@@ -49,7 +52,9 @@ pub(super) async fn run(
         comments,
         no_cache,
         remember,
+        auto_resume,
     } = options;
+    let auto_resume = auto_resume && vault::automatic().await;
     let mut term = signal(SignalKind::terminate()).map_err(|_| Failure::Signals)?;
     let mut hup = signal(SignalKind::hangup()).map_err(|_| Failure::Signals)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| Failure::Signals)?;
@@ -67,6 +72,7 @@ pub(super) async fn run(
         music_home,
         comments,
         remember,
+        auto_resume,
         catalog_allowed: false,
         active: None,
         config: config.clone(),
@@ -123,6 +129,7 @@ struct Prompt<'a, B: Backend, E> {
     music_home: Option<std::path::PathBuf>,
     comments: bool,
     remember: bool,
+    auto_resume: bool,
     catalog_allowed: bool,
     active: Option<Active>,
 }
@@ -251,7 +258,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         mut authorize: impl AsyncFnMut(&mut Self) -> Result<Option<A>, Error>,
     ) -> Result<&'static str, Error> {
         // A single attempt per launch. Never loop on a rejected access token.
-        let mut saved = if self.remember {
+        let mut saved = if self.remember || self.auto_resume {
             match self
                 .wait("vibes", &["Checking saved sign-in..."], restore)
                 .await?
@@ -265,6 +272,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut expired = false;
         loop {
             let session = if let Some(session) = saved.take() {
+                self.remember = true;
                 self.apply_agreement(true);
                 session
             } else {
@@ -280,6 +288,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 };
                 session
             };
+            // A successful --remember restore can predate the local preference.
+            // Both paths now have a matching grant in the keyring.
+            if self.remember && self.settings.as_ref().is_some_and(|s| s.persistent()) {
+                vibes::config::files::sign_in::set_enabled(true)
+                    .map_err(|_| Error::SignInPreference)?;
+            }
             // Never replay a private read. A new sign-in must recheck the channel.
             match self.account(session).await {
                 Err(Error::Expired) => {
@@ -313,8 +327,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             let attempt = Attempt::start(scope, self.remember).await?;
             let link = attempt.link();
             let redirected = tokio::sync::Notify::new();
+            let focus = super::external::sign_in_focus().await;
             let result = tokio::select! {
-                result = self.browser(link.as_str(), super::external::open_sign_in(&link), &redirected) => result.map(|_| None),
+                result = self.browser(link.as_str(), super::external::open_sign_in(&link), &redirected, focus) => result.map(|_| None),
                 grant = attempt.receive(client, &redirected) => grant.map(Some),
             };
             match result {
@@ -367,7 +382,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             return Ok(if self.cache_failed {
                 "Session closed. Playlist cache unavailable. Check cache permissions."
             } else if self.remember {
-                "Session closed. Use login --remember to return or vibes logout to forget this sign-in."
+                "Session closed. Use vibes logout to forget this sign-in."
             } else {
                 SIGNED_OUT
             });
@@ -583,6 +598,8 @@ impl Load {
 
 #[cfg(test)]
 mod tests {
+    mod info_tabs;
+    mod playlist_edits;
     #[cfg(target_os = "linux")]
     mod soak;
     use super::*;
@@ -614,6 +631,11 @@ mod tests {
         stall: bool,
         preload_delay: Duration,
         preloads: usize,
+        deleted: Vec<String>,
+        delete_failure: Option<Error>,
+        inserted: Vec<(super::super::api::PlaylistId, TrackId)>,
+        insert_failure: Option<usize>,
+        insert_stall: bool,
         posted: Vec<(TrackId, String, Option<String>)>,
         comment_reads: std::rc::Rc<std::cell::Cell<usize>>,
         revocations: Option<std::rc::Rc<std::cell::Cell<usize>>>,
@@ -725,6 +747,29 @@ mod tests {
                 }])
             }
         }
+        async fn insert(
+            &mut self,
+            list: &super::super::api::PlaylistId,
+            song: &TrackId,
+        ) -> Result<super::super::api::Row, Error> {
+            self.inserted.push((list.clone(), song.clone()));
+            if self.insert_stall {
+                pending::<()>().await;
+            }
+            if self.insert_failure == Some(self.inserted.len()) {
+                return Err(Error::Network);
+            }
+            Ok(super::super::api::Row {
+                entry: Some(format!("inserted-{}", self.inserted.len())),
+                title: "New song".into(),
+                track: Some(song.clone()),
+                ..Default::default()
+            })
+        }
+        async fn delete_entry(&mut self, entry: &str) -> Result<(), Error> {
+            self.deleted.push(entry.into());
+            self.delete_failure.take().map_or(Ok(()), Err)
+        }
         async fn channel(&mut self) -> Result<String, Error> {
             Ok("Test channel".into())
         }
@@ -818,6 +863,7 @@ mod tests {
             music_home: None,
             comments: false,
             remember: false,
+            auto_resume: false,
             catalog_allowed: false,
             active: None,
         }
@@ -827,7 +873,7 @@ mod tests {
         backend
             .buffer()
             .content
-            .chunks(80)
+            .chunks(usize::from(backend.buffer().area.width.max(1)))
             .map(|row| {
                 row.iter()
                     .map(|c| c.symbol())
@@ -1056,13 +1102,132 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), before);
     }
 
+    #[tokio::test]
+    async fn remember_requires_agreement_and_never_restores_on_the_first_opt_in() {
+        let config = Config::default();
+        for (keys, accepted, checked) in [
+            (vec![Char(' '), Esc], false, false),
+            (vec![Char(' '), Char(' '), Enter], true, false),
+            (vec![Char(' '), Char('?'), Esc, Enter], true, true),
+            (
+                vec![
+                    KeyCode::Tab,
+                    KeyCode::Tab,
+                    KeyCode::Tab,
+                    KeyCode::Tab,
+                    KeyCode::Tab,
+                    Enter,
+                    KeyCode::Tab,
+                    Enter,
+                ],
+                true,
+                true,
+            ),
+        ] {
+            let mut ui = prompt(&config, keys);
+            let mut opened = false;
+            ui.login(
+                async { panic!("no keyring lookup before opt-in") },
+                async |ui| {
+                    opened = true;
+                    assert_eq!(ui.remember, checked);
+                    Ok(None::<Fake>)
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(opened, accepted);
+            assert_eq!(ui.remember, checked);
+        }
+    }
+
+    #[tokio::test]
+    async fn automatic_lookup_miss_does_not_preselect_replacing_a_different_grant() {
+        let config = Config::default();
+        let mut ui = prompt(&config, [Esc]);
+        ui.auto_resume = true;
+        let mut looked_up = false;
+        ui.login(
+            async {
+                looked_up = true;
+                Ok(None::<Fake>)
+            },
+            async |_| panic!("declined"),
+        )
+        .await
+        .unwrap();
+        assert!(looked_up);
+        assert!(rendered(ui.screen.backend()).contains("[ ] Remember me"));
+        let mut ui = prompt(&config, [Char(' '), Enter]);
+        ui.remember = true;
+        assert!(ui.consent(true).await.unwrap());
+        assert!(!ui.remember);
+        assert!(rendered(ui.screen.backend()).contains("Expired"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(start_paused = true)]
+    async fn remembered_restore_enables_the_next_plain_launch() {
+        use vibes::config::files::{Source as ConfigSource, music::MusicSource, sign_in};
+
+        // Use the real state-file code in an isolated process, with fake
+        // sessions and no desktop bus. Never change the test runner's home.
+        if std::env::var_os("VIBES_TEST_RESUME_CHILD").is_none() {
+            let home = tempfile::tempdir().unwrap();
+            let root = home.path().canonicalize().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .env_clear()
+                .env("HOME", &root)
+                .env("XDG_STATE_HOME", &root)
+                .env("VIBES_TEST_RESUME_CHILD", "1")
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert_eq!(
+                std::fs::read_to_string(root.join("vibes/remember-youtube")).unwrap(),
+                "enabled\n"
+            );
+            return;
+        }
+
+        let config = Config::default();
+        for (explicit, persist) in [(true, false), (true, true), (false, true)] {
+            let mut ui = timed_prompt(&config, [(5, Char('\x03')), (0, Enter)]);
+            ui.authorized_audio = true;
+            ui.remember = explicit;
+            let source = if persist {
+                ConfigSource::User(vibes::config::files::default_path().unwrap())
+            } else {
+                ConfigSource::BuiltIn
+            };
+            ui.settings = Some(crate::settings::Settings::new(source, Default::default()).0);
+            if explicit {
+                assert_eq!(sign_in::choice().unwrap(), None);
+            } else {
+                assert_eq!(MusicSource::last().unwrap(), Some(MusicSource::YouTube));
+                ui.auto_resume = vault::automatic().await;
+            }
+            let account = Fake {
+                replies: [Reply(Source::Playlists, None, Ok(LISTS))].into(),
+                ..Fake::default()
+            };
+            ui.login(async { Ok(Some(account)) }, async |_| {
+                panic!("unexpected browser")
+            })
+            .await
+            .unwrap();
+            assert_eq!(sign_in::choice().unwrap(), persist.then_some(true));
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn verified_saved_access_opens_playlists_without_agreement_or_browser() {
         let config = Config::default();
         // Both login waits share the input stream. Send Down only after the
         // immediately ready grant and channel checks have finished.
         let mut ui = timed_prompt(&config, [(1, Down), (0, Char('\x03')), (0, Enter)]);
-        ui.remember = true;
+        ui.auto_resume = true;
         ui.authorized_audio = true;
         let account = Fake {
             replies: [Reply(Source::Playlists, None, Ok(LISTS))].into(),
@@ -1152,11 +1317,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn compact_login_returns_from_details_before_accepting() {
+        let config = Config::default();
+        let mut ui = prompt(&config, [Char('?'), Down, Enter, Esc, Enter]);
+        ui.authorized_audio = true;
+        ui.screen.backend_mut().resize(60, 16);
+        assert!(ui.consent(false).await.unwrap());
+        let frame = rendered(ui.screen.backend());
+        assert!(frame.contains("Agree & sign in"), "{frame}");
+    }
+
+    #[tokio::test]
     async fn tiny_login_ignores_acceptance_and_keeps_cancel() {
         let config = Config::default();
         let mut ui = prompt(&config, [Enter, Esc]);
         ui.authorized_audio = true;
-        ui.screen.backend_mut().resize(75, 24);
+        ui.screen.backend_mut().resize(40, 10);
         assert!(!ui.consent(false).await.unwrap());
         assert!(!ui.prepare_allowed && !ui.catalog_allowed);
     }
@@ -1189,14 +1365,48 @@ mod tests {
             let mut launches = 0;
             let launch = async {
                 launches += 1;
-                opened
+                opened.then_some(())
             };
             let redirected = tokio::sync::Notify::new();
-            assert_eq!(ui.browser(link, launch, &redirected).await, Ok(Cancel));
+            assert_eq!(
+                ui.browser(link, launch, &redirected, async { panic!("no visit yet") })
+                    .await,
+                Ok(Cancel)
+            );
             let frame = rendered(ui.screen.backend());
             assert!(frame.contains(expected));
             assert_eq!(frame.contains(link), expected == link);
             assert_eq!(launches, 1);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn browser_page_lives_only_until_visit_cancel_or_manual_fallback() {
+        let config = Config::default();
+        for (visit, delay) in [(true, 500), (false, 500), (false, 5000)] {
+            let mut ui = timed_prompt(&config, [(delay, Esc)]);
+            let redirected = tokio::sync::Notify::new();
+            let page = std::rc::Rc::new(());
+            let weak = std::rc::Rc::downgrade(&page);
+            let check = async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                assert!(weak.upgrade().is_some());
+                if visit {
+                    redirected.notify_one();
+                }
+                tokio::time::sleep(Duration::from_millis(4100)).await;
+                assert!(weak.upgrade().is_none());
+            };
+            let focus = async {
+                assert!(visit);
+                assert!(weak.upgrade().is_none());
+            };
+            let link = "http://127.0.0.1:12345/test-launch";
+            let (result, ()) = tokio::join!(
+                ui.browser(link, std::future::ready(Some(page)), &redirected, focus),
+                check
+            );
+            assert_eq!(result, Ok(Cancel));
         }
     }
 
@@ -1207,10 +1417,19 @@ mod tests {
         let redirected = tokio::sync::Notify::new();
         let launch = async {
             redirected.notify_one();
-            pending().await
+            pending::<Option<()>>().await
         };
         let link = "http://127.0.0.1:12345/test-launch";
-        assert_eq!(ui.browser(link, launch, &redirected).await, Ok(Cancel));
+        let mut focused = false;
+        let focus = async {
+            focused = true;
+            pending().await
+        };
+        assert_eq!(
+            ui.browser(link, launch, &redirected, focus).await,
+            Ok(Cancel)
+        );
+        assert!(focused);
         let frame = rendered(ui.screen.backend());
         assert!(frame.contains("Finish signing in with Google"));
         assert!(!frame.contains(link));
@@ -1634,19 +1853,19 @@ mod tests {
         app.input(KeyCode::F(3).into(), 0);
         assert_eq!(app.related_target(), Some(1));
         let mut related = related::Related::default();
-        related.sync(&mut app, &library, false);
+        related.sync(&mut app, &mut library, false, None);
         related.complete(&mut app, &mut library, Ok(results.clone()));
         app.input(Enter.into(), 0);
         assert_eq!(
             app.take_music_request(),
             Some(vibes::app::music::MusicRequest::OnlineRelated)
         );
-        related.sync(&mut app, &library, true);
+        related.sync(&mut app, &mut library, true, None);
         app.input(Char('?').into(), 1);
         related.complete(&mut app, &mut library, Ok(results.clone()));
-        related.sync(&mut app, &library, true);
+        related.sync(&mut app, &mut library, true, None);
         app.input(Esc.into(), 2);
-        related.sync(&mut app, &library, true);
+        related.sync(&mut app, &mut library, true, None);
         results[1].track = TrackId::parse("cZ03x-_9876".into());
         results[1].channel = Some("First channel - Topic".into());
         results.swap(1, 2);
@@ -1663,9 +1882,9 @@ mod tests {
         assert_eq!(app.player.queue().len(), 3);
         assert_eq!(app.queue_cursor, 1);
         assert_eq!(app.player.playing().track.get(), 1);
-        related.sync(&mut app, &library, true);
+        related.sync(&mut app, &mut library, true, None);
         app.input(KeyCode::F(3).into(), 6);
-        related.sync(&mut app, &library, true);
+        related.sync(&mut app, &mut library, true, None);
         app.input(Enter.into(), 7);
         assert_eq!(app.queue_cursor, 2);
     }
@@ -1691,41 +1910,41 @@ mod tests {
             lines: vec![(Some(3), name.to_string())],
             alternate: None,
         };
-        lyrics.sync(&mut app, &library, false);
+        lyrics.sync(&mut app, &library, false, &info::Info::default());
         lyrics.complete(&mut app, &library, Ok(Some(sheet("no permission"))));
         assert!(app.sheet().is_none());
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         app.input(Char('?').into(), 0);
         assert_eq!(app.lyrics_target(), None);
         lyrics.complete(&mut app, &library, Ok(Some(sheet("hidden"))));
         assert!(app.sheet().is_none());
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         app.input(Esc.into(), 0);
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         app.input(Down.into(), 0);
         app.input(Down.into(), 1);
         assert_eq!(app.lyrics_target(), Some(3));
         lyrics.complete(&mut app, &library, Ok(Some(sheet("old"))));
         assert!(app.sheet().is_none());
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         lyrics.complete(&mut app, &library, Ok(Some(sheet("third"))));
         assert_eq!(app.sheet().unwrap().lines[0].1, "third");
         app.input(KeyCode::Home.into(), 2);
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         app.set_lyrics(sheet("local"));
         lyrics.complete(&mut app, &library, Ok(Some(sheet("ignored"))));
         assert_eq!(app.sheet().unwrap().lines[0].1, "local");
         app.input(KeyCode::End.into(), 3);
         app.resize(120, 23);
         assert_eq!(app.lyrics_target(), None);
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         assert!(app.sheet().is_none());
         app.resize(73, 23);
         assert_eq!(app.lyrics_target(), Some(3));
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         assert_eq!(app.sheet().unwrap().lines[0].1, "third");
         app.resize(120, 35);
-        lyrics.sync(&mut app, &library, true);
+        lyrics.sync(&mut app, &library, true, &info::Info::default());
         assert_eq!(app.sheet().unwrap().lines[0].1, "third");
     }
 
@@ -1961,7 +2180,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn playlist_add_opens_in_this_session_and_leaves_the_saved_copy_alone() {
+    async fn confirmed_playlist_add_updates_the_live_and_cached_list() {
         let home = tempfile::tempdir().unwrap();
         let path = home
             .path()
@@ -1978,6 +2197,7 @@ mod tests {
                 account.replies = [
                     Reply(Source::Playlists, None, Ok(LISTS)),
                     Reply(entries(0), None, Ok(br#"{"items":[{"id":"A","snippet":{"title":"New song","resourceId":{"kind":"youtube#video","videoId":"aZ03x-_9876"}}}]}"#)),
+                    Reply(Source::Playlists, None, Ok(LISTS)),
                     Reply(entries(1), None, Ok(br#"{"items":[{"id":"E","snippet":{"title":"Saved song"}}]}"#)),
                 ].into();
                 keys.extend([
@@ -1985,6 +2205,7 @@ mod tests {
                     (0, Char('g')),
                     (0, Char('x')),
                     (0, Down),
+                    (0, Enter),
                     (0, Enter),
                     (0, Esc),
                 ]);
@@ -1995,6 +2216,7 @@ mod tests {
                 (0, KeyCode::Null),
             ]);
             let mut ui = timed_prompt(&config, keys);
+            ui.comments = true;
             ui.cache_path = Some(path.clone());
             ui.cache_client = Some("test-client".into());
             let mut external = FakePlayer(Status::Opened, vec![]);
@@ -2008,7 +2230,8 @@ mod tests {
                 screen.contains("Morning") && screen.contains("Saved song"),
                 "{screen}"
             );
-            assert_eq!(screen.contains("New song"), !warm, "{screen}");
+            assert!(screen.contains("New song"), "{screen}");
+            assert_eq!(account.inserted.len(), usize::from(!warm));
             assert!(account.replies.is_empty());
             assert!(!ui.cache_failed && path.exists());
         }
@@ -2633,15 +2856,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn filtered_playlist_selection_survives_details_and_escape_without_a_read() {
+    async fn returning_from_a_playlist_shows_all_lists_at_the_match_without_a_read() {
         let config = Config::parse("schema_version=1\n[keys]\nartist='i'").unwrap();
         let mut ui = prompt(
             &config,
             [
                 Char('/'),
-                Char('i'),
+                Char('m'),
                 Enter,
-                Down,
                 Enter,
                 Down,
                 Down,
@@ -2656,7 +2878,7 @@ mod tests {
         assert_eq!(ui.browse(&mut account).await, Ok(Exit::Close));
         let text = rendered(ui.screen.backend());
         assert!(
-            text.contains("i   |") && selected(ui.screen.backend(), "Morning"),
+            text.contains("First Light") && selected(ui.screen.backend(), "Morning"),
             "{text}"
         );
         assert!(account.replies.is_empty());
@@ -2845,6 +3067,22 @@ mod tests {
             "{page}"
         );
         assert!(!page.contains("PRIVATE"));
+        assert!(account.replies.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_playlist_open_keeps_the_filter_for_retry() {
+        let config = Config::default();
+        let mut ui = prompt(
+            &config,
+            [Char('/'), Char('m'), Enter, Enter, Char('\x03'), Enter],
+        );
+        let mut account = songs(1);
+        account.replies[1].2 = Err(Error::Network);
+        assert_eq!(ui.browse(&mut account).await, Ok(Exit::Close));
+        let page = rendered(ui.screen.backend());
+        assert!(selected(ui.screen.backend(), "Morning"), "{page}");
+        assert!(!page.contains("First Light"), "{page}");
         assert!(account.replies.is_empty());
     }
 

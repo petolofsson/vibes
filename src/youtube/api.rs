@@ -64,6 +64,8 @@ enum Request<'a> {
     Data(&'a str, &'a Read<'a>),
     Sync(&'a str, refresh::Operation<'a>),
     Comments(&'a str, Operation<'a>),
+    DeleteEntry(&'a str, &'a str),
+    Insert(&'a str, &'a PlaylistId, &'a TrackId),
     Revoke(&'a str),
 }
 
@@ -103,7 +105,11 @@ fn form(data: &[(&str, &str)]) -> String {
 impl Request<'_> {
     fn host(&self) -> &'static str {
         match self {
-            Self::Data(..) | Self::Sync(..) | Self::Comments(..) => YOUTUBE,
+            Self::Data(..)
+            | Self::Sync(..)
+            | Self::Comments(..)
+            | Self::Insert(..)
+            | Self::DeleteEntry(..) => YOUTUBE,
             Self::Exchange(..) | Self::Renew(..) | Self::Revoke(_) => GOOGLE,
         }
     }
@@ -173,6 +179,17 @@ impl Request<'_> {
                     .bearer_auth(token)
             }
             Self::Sync(token, operation) => operation.build(client).bearer_auth(token),
+            Self::DeleteEntry(token, entry) => client
+                .delete(format!("https://{YOUTUBE}/youtube/v3/playlistItems?{}", form(&[("id",entry)])))
+                .bearer_auth(token),
+            Self::Insert(token, list, song) => client
+                .post(format!("https://{YOUTUBE}/youtube/v3/playlistItems?part=snippet&fields=id,snippet(playlistId,title,videoOwnerChannelTitle,resourceId(kind,videoId))"))
+                .bearer_auth(token)
+                .header(CONTENT_TYPE, "application/json")
+                .body(serde_json::json!({"snippet":{
+                    "playlistId":list.0,
+                    "resourceId":{"kind":"youtube#video","videoId":song.as_str()}
+                }}).to_string()),
             Self::Comments(token, operation) => operation.build(client).bearer_auth(token),
             Self::Revoke(token) => post("revoke", form(&[("token", token)])),
         }
@@ -180,11 +197,13 @@ impl Request<'_> {
 
     fn check(&self, status: StatusCode) -> Result<(), Error> {
         match status {
-            StatusCode::OK => Ok(()),
+            StatusCode::NO_CONTENT if matches!(self, Self::DeleteEntry(..)) => Ok(()),
+            StatusCode::OK if !matches!(self, Self::DeleteEntry(..)) => Ok(()),
             StatusCode::CREATED
                 if matches!(
                     self,
                     Self::Comments(_, Operation::Post(..) | Operation::Reply(..))
+                        | Self::Insert(..)
                 ) =>
             {
                 Ok(())
@@ -243,10 +262,11 @@ impl Request<'_> {
             self.check(response.status())?;
         }
         let limit = match self {
+            Self::DeleteEntry(..) => 0,
             Self::Exchange(..) | Self::Renew(..) | Self::Revoke(_) => 16 * 1024,
             Self::Sync(_, op) => op.limit(),
             Self::Comments(_, Operation::List(_) | Operation::Replies(..)) => 1024 * 1024,
-            Self::Comments(..) => 16 * 1024,
+            Self::Comments(..) | Self::Insert(..) => 16 * 1024,
             Self::Data(_, read) => match read.source {
                 Source::Playlists => 64 * 1024,
                 // A page can include 50 full descriptions, even for short titles.
@@ -352,6 +372,8 @@ pub(super) trait Account {
         id: TrackId,
         parent: Option<String>,
     ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static;
+    async fn insert(&mut self, list: &PlaylistId, song: &TrackId) -> Result<Row, Error>;
+    async fn delete_entry(&mut self, entry: &str) -> Result<(), Error>;
     async fn channel(&mut self) -> Result<String, Error>;
     async fn post(&mut self, id: &TrackId, parent: Option<&str>, text: &str) -> Result<(), Error>;
     async fn revoke(self) -> Result<(), Error>;
@@ -664,6 +686,31 @@ impl Account for Session {
         }
     }
 
+    async fn insert(&mut self, list: &PlaylistId, song: &TrackId) -> Result<Row, Error> {
+        if !self.public_comments {
+            return Err(Error::Scope);
+        }
+        let mut endpoint = self.data.borrow().clone();
+        let data = Request::Insert(&self.token(), list, song)
+            .send(&mut endpoint)
+            .await?;
+        inserted(&data, list, song)
+    }
+
+    async fn delete_entry(&mut self, entry: &str) -> Result<(), Error> {
+        if !self.public_comments {
+            return Err(Error::Scope);
+        }
+        if !valid_entry(entry) {
+            return Err(Error::Response);
+        }
+        let mut endpoint = self.data.borrow().clone();
+        Request::DeleteEntry(&self.token(), entry)
+            .send(&mut endpoint)
+            .await?;
+        Ok(())
+    }
+
     async fn channel(&mut self) -> Result<String, Error> {
         if !self.public_comments {
             return Err(Error::Scope);
@@ -734,50 +781,77 @@ pub(super) struct Page {
     pub next: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct Response {
+    items: Vec<Item>,
+    #[serde(rename = "prevPageToken")]
+    previous: Option<String>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
+}
+#[derive(Deserialize)]
+struct Item {
+    id: Option<String>,
+    etag: Option<String>,
+    #[serde(rename = "contentDetails")]
+    details: Option<Details>,
+    snippet: Snippet,
+}
+#[derive(Deserialize)]
+struct Details {
+    #[serde(rename = "itemCount")]
+    count: u32,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snippet {
+    title: String,
+    playlist_id: Option<String>,
+    video_owner_channel_title: Option<String>,
+    description: Option<String>,
+    resource_id: Option<Resource>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Resource {
+    kind: Option<String>,
+    video_id: Option<String>,
+}
+
+// Apply the same metadata limits and playlist binding as a read by item ID.
+fn inserted(data: &[u8], list: &PlaylistId, song: &TrackId) -> Result<Row, Error> {
+    let item = serde_json::from_slice(data).map_err(|_| Error::Response)?;
+    Read {
+        source: Source::Entries(list.clone()),
+        page: None,
+    }
+    .decode(
+        Response {
+            items: vec![item],
+            previous: None,
+            next: None,
+        },
+        true,
+    )?
+    .rows
+    .pop()
+    .filter(|row| row.entry.is_some() && row.track.as_ref() == Some(song))
+    .ok_or(Error::Response)
+}
+
 impl Read<'_> {
     pub(super) fn parse(self, bytes: &[u8]) -> Result<Page, Error> {
         self.parse_response(bytes, false)
     }
 
     fn parse_response(self, bytes: &[u8], by_item_id: bool) -> Result<Page, Error> {
-        #[derive(Deserialize)]
-        struct Response {
-            items: Vec<Item>,
-            #[serde(rename = "prevPageToken")]
-            previous: Option<String>,
-            #[serde(rename = "nextPageToken")]
-            next: Option<String>,
-        }
-        #[derive(Deserialize)]
-        struct Item {
-            id: Option<String>,
-            etag: Option<String>,
-            #[serde(rename = "contentDetails")]
-            details: Option<Details>,
-            snippet: Snippet,
-        }
-        #[derive(Deserialize)]
-        struct Details {
-            #[serde(rename = "itemCount")]
-            count: u32,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Snippet {
-            title: String,
-            playlist_id: Option<String>,
-            video_owner_channel_title: Option<String>,
-            description: Option<String>,
-            resource_id: Option<Resource>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Resource {
-            kind: Option<String>,
-            video_id: Option<String>,
-        }
+        self.decode(
+            serde_json::from_slice(bytes).map_err(|_| Error::Response)?,
+            by_item_id,
+        )
+    }
 
-        let page: Response = serde_json::from_slice(bytes).map_err(|_| Error::Response)?;
+    fn decode(self, page: Response, by_item_id: bool) -> Result<Page, Error> {
         if page.items.len() > PAGE_SIZE
             || [page.next.as_deref(), page.previous.as_deref()]
                 .into_iter()
@@ -1110,6 +1184,78 @@ mod tests {
         .into();
         assert_eq!(maintain(access, std::future::pending).await, None);
         assert_eq!(Instant::now(), deadline);
+    }
+
+    #[test]
+    fn playlist_removal_uses_only_the_encoded_entry_id_and_requires_no_content() {
+        let op = Request::DeleteEntry("TOKEN", "a+&b=c");
+        let req = op
+            .build(&https().unwrap().build().unwrap())
+            .build()
+            .unwrap();
+        assert_eq!(req.method(), reqwest::Method::DELETE);
+        assert_eq!(
+            req.url().as_str(),
+            format!("https://{YOUTUBE}/youtube/v3/playlistItems?id=a%2B%26b%3Dc")
+        );
+        assert_eq!(req.headers()["authorization"], "Bearer TOKEN");
+        assert!(req.body().is_none());
+        assert_eq!(op.check(StatusCode::NO_CONTENT), Ok(()));
+        assert_eq!(op.check(StatusCode::OK), Err(Error::Response));
+        for status in [StatusCode::NOT_FOUND, StatusCode::FORBIDDEN] {
+            assert_eq!(op.check(status), Err(Error::Forbidden));
+        }
+    }
+
+    #[tokio::test]
+    async fn playlist_insert_binds_the_grant_target_and_returned_entry() {
+        let list = PlaylistId("owned".into());
+        let song = TrackId::parse("aZ03x-_9876".into()).unwrap();
+        let data = serde_json::json!({"access_token":"synthetic","expires_in":3600,"scope":SCOPE,"token_type":"Bearer"});
+        let mut read_only =
+            Session::parse(data.to_string().as_bytes(), Instant::now(), SCOPE).unwrap();
+        assert!(matches!(
+            read_only.insert(&list, &song).await,
+            Err(Error::Scope)
+        ));
+        assert_eq!(read_only.delete_entry("entry").await, Err(Error::Scope));
+        let op = Request::Insert("TOKEN", &list, &song);
+        assert_eq!(op.check(StatusCode::NO_CONTENT), Err(Error::Response));
+        let req = op
+            .build(&https().unwrap().build().unwrap())
+            .build()
+            .unwrap();
+        assert_eq!(req.url().host_str(), Some(YOUTUBE));
+        assert_eq!(req.url().path(), "/youtube/v3/playlistItems");
+        assert_eq!(req.method(), reqwest::Method::POST);
+        assert_eq!(req.headers()["authorization"], "Bearer TOKEN");
+        assert_eq!(req.headers()[CONTENT_TYPE], "application/json");
+        let body: serde_json::Value =
+            serde_json::from_slice(req.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"snippet":{"playlistId":"owned","resourceId":{"kind":"youtube#video","videoId":"aZ03x-_9876"}}})
+        );
+        assert_eq!(op.check(StatusCode::CREATED), Ok(()));
+        assert_eq!(op.check(StatusCode::FORBIDDEN), Err(Error::Forbidden));
+        let mut response = body;
+        response["id"] = "entry".into();
+        response["snippet"]["title"] = "Example".into();
+        let parse =
+            |value: &serde_json::Value| inserted(value.to_string().as_bytes(), &list, &song);
+        assert_eq!(parse(&response).unwrap().entry.as_deref(), Some("entry"));
+        for path in [
+            "/id",
+            "/snippet/playlistId",
+            "/snippet/resourceId/videoId",
+            "/snippet/resourceId/kind",
+        ] {
+            let mut bad = response.clone();
+            *bad.pointer_mut(path).unwrap() = serde_json::Value::Null;
+            assert!(parse(&bad).is_err());
+        }
+        response["snippet"]["playlistId"] = "other".into();
+        assert!(parse(&response).is_err());
     }
 
     #[test]

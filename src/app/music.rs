@@ -124,6 +124,10 @@ pub enum MusicRequest {
         tracks: Vec<u16>,
         from_playback: bool,
     },
+    RemoveEntry {
+        page: usize,
+        track: u16,
+    },
     Details(u16),
     External(u16),
     Revoke,
@@ -249,8 +253,8 @@ impl App {
         self.music.as_ref().is_some_and(|m| m.public.is_some())
     }
 
-    // Only the visible tab can cause a read. Never treat a local track ID as
-    // a provider ID. Closing the tab cancels the read and permits a retry.
+    // Foreground targets only. The signed-in player schedules speculative
+    // reads separately and never displays them in a hidden pane.
     pub fn comments_target(&self) -> Option<u16> {
         self.music.as_ref()?.public.as_ref()?;
         self.visible_track(Pane::Comments)
@@ -421,6 +425,7 @@ impl App {
             }
         }
         self.layer = None;
+        self.filter_draft = None;
         self.owner = None;
         // Replace the unloaded retry state in place. Reopening the root keeps local filters.
         if replace || (!page.songs() && self.music_page().is_some_and(|p| !p.songs())) {
@@ -452,8 +457,12 @@ impl App {
         for view in std::iter::once(&mut self.nav.view).chain(&mut self.nav.parents) {
             view.refresh_music(page, playlists);
         }
-        if matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..))) {
-            self.refresh_filter();
+        // Preserve the highlighted match as more tracks arrive, even while
+        // a quit confirmation temporarily covers the filter.
+        let height = self.page();
+        if let Some(view) = &mut self.filter_draft {
+            view.refresh_music(page, playlists);
+            view.ensure_visible(height);
         }
     }
 
@@ -519,6 +528,13 @@ impl App {
         self.refresh_music(page, &[]);
         self.notice = format!("Radio added {} songs", tracks.len());
         true
+    }
+
+    pub fn playlist_saved(&mut self, tracks: &[u16], from_playback: bool) {
+        if !from_playback && !tracks.is_empty() {
+            self.clear_added_marks(tracks);
+            self.finish_list_action();
+        }
     }
 
     pub fn playlist_added(

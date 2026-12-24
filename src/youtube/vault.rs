@@ -84,15 +84,74 @@ pub(super) fn binding(
     audio_cache: bool,
 ) -> String {
     let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-    let revision = if audio && cache_enabled && audio_cache {
-        "v5-saved"
+    let revision = if scope == super::COMMENTS_SCOPE {
+        // The broader agreement now discloses removal as well as additions.
+        if audio && cache_enabled && audio_cache {
+            "v8-saved"
+        } else {
+            "v8"
+        }
+    } else if audio && cache_enabled && audio_cache {
+        "v6-saved"
     } else if audio {
-        "v5"
+        "v6"
     } else {
         "v2"
     };
     let consent = format!("{revision}/{scope}/{audio}/{radio}/{cache_enabled}/{desktop}");
     URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
+}
+
+pub(super) async fn automatic() -> bool {
+    use vibes::config::files::{music::MusicSource, sign_in};
+    should_resume(sign_in::choice(), async {
+        matches!(MusicSource::last(), Ok(Some(MusicSource::YouTube))) && legacy_entry().await
+    })
+    .await
+}
+
+async fn should_resume(
+    choice: std::io::Result<Option<bool>>,
+    legacy: impl Future<Output = bool>,
+) -> bool {
+    match choice {
+        Ok(Some(enabled)) => enabled,
+        Ok(None) => legacy.await,
+        Err(_) => false,
+    }
+}
+
+// Older --remember grants have no preference file. Check only for one
+// unlocked item, without starting a service or requesting any secrets.
+// The usual binding, expiry and refresh checks still gate account access.
+#[cfg(all(target_os = "linux", feature = "linux-dbus"))]
+async fn legacy_entry() -> bool {
+    use dbus::{
+        Message, Path,
+        blocking::{BlockingSender, Connection},
+    };
+    const LIMIT: Duration = Duration::from_millis(500);
+    let probe = tokio::task::spawn_blocking(|| {
+        let bus = Connection::new_address(&crate::desktop::local_bus()?).ok()?;
+        let mut query = Message::new_method_call(
+            "org.freedesktop.secrets",
+            "/org/freedesktop/secrets",
+            "org.freedesktop.Secret.Service",
+            "SearchItems",
+        )
+        .ok()?
+        .append1(std::collections::HashMap::from([("service", SERVICE)]));
+        query.set_auto_start(false);
+        let reply = bus.send_with_reply_and_block(query, LIMIT).ok()?;
+        let (unlocked, locked): (Vec<Path>, Vec<Path>) = reply.read2().ok()?;
+        Some(unlocked.len() == 1 && locked.is_empty())
+    });
+    matches!(tokio::time::timeout(LIMIT, probe).await, Ok(Ok(Some(true))))
+}
+
+#[cfg(not(all(target_os = "linux", feature = "linux-dbus")))]
+async fn legacy_entry() -> bool {
+    false
 }
 
 pub(super) async fn load(binding: &str) -> Result<Option<Saved>, Error> {
@@ -115,7 +174,8 @@ pub(super) async fn store(binding: &str, saved: &Saved) -> Result<(), Error> {
 }
 
 pub(super) async fn clear() -> Result<(), Error> {
-    run(Operation::Clear).await.map(|_| ())
+    run(Operation::Clear).await?;
+    vibes::config::files::sign_in::set_enabled(false).map_err(|_| Error::SignInPreference)
 }
 
 enum Operation {
@@ -231,6 +291,19 @@ async fn platform(_: Operation) -> Result<Option<Bytes>, Error> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn only_missing_preferences_allow_legacy_detection() {
+        for enabled in [true, false] {
+            assert_eq!(
+                should_resume(Ok(Some(enabled)), async { panic!() }).await,
+                enabled
+            );
+            assert_eq!(should_resume(Ok(None), async { enabled }).await, enabled);
+        }
+        let invalid = Err(std::io::ErrorKind::InvalidData.into());
+        assert!(!should_resume(invalid, async { panic!() }).await);
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn secret_tool_uses_stdin_and_distinguishes_misses_from_errors() {
@@ -276,16 +349,34 @@ esac
         let scope = super::super::SCOPE;
         let approved = binding(&client, scope, true, true, true, false);
         assert_ne!(approved, binding(&client, scope, true, true, true, true));
-        let old = |audio: bool, radio: bool| {
+        let old = |revision: &str, audio: bool, radio: bool| {
             let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
-            let revision = if audio { "v4" } else { "v2" };
             let consent = format!("{revision}/{scope}/{audio}/{radio}/true/{desktop}");
             URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &consent))
         };
-        assert_ne!(approved, old(true, true));
+        for (revision, audio, saved) in [
+            ("v7", true, false),
+            ("v7-saved", true, true),
+            ("v6", true, false),
+            ("v6-saved", true, true),
+            ("v2", false, false),
+        ] {
+            let scope = super::super::COMMENTS_SCOPE;
+            let desktop = cfg!(all(target_os = "linux", feature = "linux-dbus"));
+            let previous = format!("{revision}/{scope}/{audio}/false/true/{desktop}");
+            assert_ne!(
+                binding(&client, scope, audio, false, true, saved),
+                URL_SAFE_NO_PAD.encode(cache::owner(&client.client_id, &previous))
+            );
+        }
+        assert_ne!(approved, old("v5", true, true));
+        assert_ne!(
+            binding(&client, scope, true, true, true, true),
+            old("v5-saved", true, true)
+        );
         assert_eq!(
             binding(&client, scope, false, false, true, false),
-            old(false, false)
+            old("v2", false, false)
         );
         for (audio, radio, cache) in [
             (false, false, true),

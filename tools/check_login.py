@@ -78,13 +78,14 @@ def check_graphics_resize(root, binary):
     termios.tcsetwinsize(tty, (35, 127))
     process = spawn_pty([binary, "login", "--browser-player"], tty, env)
     try:
-        for index, width in enumerate((127, 93, 94, 127)):
+        sizes = [(127, 35, 32), (93, 35, 24), (94, 35, 24), (75, 23, 16),
+                 (60, 16, 16), (180, 50, 32), (127, 35, 32)]
+        for index, (width, height, expected) in enumerate(sizes):
             if index:
-                termios.tcsetwinsize(tty, (35, width))
+                termios.tcsetwinsize(tty, (height, width))
                 # The child has no controlling terminal to deliver SIGWINCH.
                 process.send_signal(signal.SIGWINCH)
             # Four corners and four edges per button, ribbon and optional logo.
-            expected = 32 if width == 127 else 24
             data = bytearray()
             for _ in range(25):
                 data.extend(drain(master, 0.06))
@@ -152,7 +153,14 @@ def exercise(root, action, binary, manual):
             assert b"shares a track link" in notice and b"local media sessions" in notice
         assert (b"editing and deleting videos" in notice) == comments
         assert b"127.0.0.1" not in first
+        assert b"[ ] Remember me" in notice
         if action == "cancel":
+            y = next(i for i, line in enumerate(screen) if b"Remember me" in line)
+            x = screen[y].index(b"Remember me") + 1
+            update_screen(screen, frame(mouse(0, x, y + 1) + mouse(0, x, y + 1, release=True)))
+            assert b"[x] Remember me" in screen[y] and b"Agree & sign in" in b"\n".join(screen)
+            update_screen(screen, frame(b" "))
+            assert b"[ ] Remember me" in screen[y]
             row = next(i for i, line in enumerate(screen) if b"Agree & sign in" in line)
             col = screen[row].index(b"Agree & sign in") + 1
             other = screen[row].index(b"Decline & exit") + 1
@@ -187,6 +195,9 @@ def exercise(root, action, binary, manual):
             code = 0
         else:
             assert b"http:" not in frame(b"\x1b[200~\r\x1b[201~")
+            if action == "deny":
+                update_screen(screen, frame(b" "))
+                assert b"[x] Remember me" in b"\n".join(screen)
             if action == "comments":
                 row = next(i for i, line in enumerate(screen) if b"Agree & sign in" in line)
                 col = screen[row].index(b"Agree & sign in") + 1
@@ -209,7 +220,10 @@ def exercise(root, action, binary, manual):
             assert query["redirect_uri"] == [f"http://127.0.0.1:{port}/"]
             assert query["scope"] == ["https://www.googleapis.com/auth/" + scope.decode()]
             assert query["code_challenge_method"] == ["S256"]
-            assert query["access_type"] == ["online"] and query["prompt"] == ["select_account"]
+            if action == "deny":
+                assert query["access_type"] == ["offline"] and query["prompt"] == ["consent select_account"]
+            else:
+                assert query["access_type"] == ["online"] and query["prompt"] == ["select_account"]
             assert get(port, "/?error=access_denied&state=wrong")[0] == 400
             if action in ("deny", "comments", "read-only"):
                 denied = urlencode(dict(error="access_denied", state=query["state"][0],

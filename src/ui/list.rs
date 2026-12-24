@@ -353,8 +353,9 @@ impl Screen<'_> {
                 p.soft,
             );
         }
+        let visible = v.rows.iter().enumerate().skip(v.top).take(a.page());
         let mut offset = 0;
-        for (i, &item) in v.rows.iter().enumerate().skip(v.top).take(a.page()) {
+        for (i, &item) in visible {
             let mut y = row + (i - v.top) as u16 + offset;
             let heading = v.search_heading(i);
             if sections && let Some(tab) = heading {

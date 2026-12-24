@@ -28,13 +28,13 @@ Compare the UTC timestamps on `TIMING component=stream` lines. A new `start`, `s
 
 Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. Before audio starts, the player allows one verified move to the same recording and format on a Google media host. A second redirect, an unverifiable destination or a redirect during a continuation can trigger the fresh lookup.
 
-For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)**, vibes has already used its one fresh lookup. If playback stopped, press Space to retry at the saved position. If the player skipped the unavailable song, select it in Queue. After a 403, vibes prefers another available format or bitrate for that song for up to five minutes. A failed track leaves the queue in place. For **Audio link expired**, check the system clock. If failures persist, `vibes --youtube --browser-player` lets you open a selected song in the official YouTube Music player. The browser manages its own queue. Keep signed links, full logs and account details private.
+For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)**, vibes tries a fresh link. If both links return 403 after playback has progressed, vibes waits about two seconds and tries one last time automatically. If playback stopped, press Space to retry at the saved position. If the player skipped the unavailable song, select it in Queue. After a 403, vibes prefers another available format or bitrate for that song for up to five minutes. A failed track leaves the queue in place. For **Audio link expired**, check the system clock. If failures persist, `vibes --youtube --browser-player` lets you open a selected song in the official YouTube Music player. The browser manages its own queue. Keep signed links, full logs and account details private.
 
 | Component | Meaning |
 |---|---|
 | `stream_preload` (warning) | A background lookup or opening range failed. Queue preparation backs off for five minutes. A selection can still play, but may need a fresh lookup. |
 | `stream_resume` (warning) | The player is requesting the remaining bytes from the same source. |
-| `stream_refresh` (warning) | The player is preparing a fresh link and restarting the song buffer. |
+| `stream_refresh` (warning) | The player is preparing a fresh link. A second warning can appear during automatic mid-song recovery. |
 | `stream` (error) | This playback attempt stopped. Try the track again or skip it. The player may still be open. |
 | `youtube` or `terminal` (error) | For the terminal codes below, the signed-in or local player is exiting with status 1. |
 
@@ -47,7 +47,8 @@ For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)
 | `read_timeout`, `connection_lost`, `early_eof` | Data stopped arriving during a transfer. Look for a resume or refresh attempt. |
 | `availability_wait` (timing) | A foreground or background lookup returned a future start time. The player waits before requesting the audio. |
 | `availability_delay` | The reported start was over 30 seconds away. Try later. |
-| `denied_same_format`, `denied_both_formats` | The original and replacement requests both returned 403. The second request used the same format or a different one, respectively. Neither code identifies the reason for refusal. |
+| `denied_same_format`, `denied_both_formats` | The original and replacement requests both returned 403. The second request used the same format or a different one, respectively. These codes describe format IDs. They do not identify the codecs or reason for refusal. |
+| `denied_after_resume` | The final automatic attempt also returned 403. Press Space to retry at the saved position. |
 | `link_expired` | The server denied the request or reported the link gone, and the link's expiry time had passed according to the local clock. Check the system clock. |
 | `link_denied`, `link_gone`, `link_moved` | A 403, 410 or redirect. These codes alone cannot establish expiry. They concern the audio link, separate from the saved sign-in. |
 | `server_unavailable`, `rate_limited` | The server reported a temporary failure or a rate limit. Try again later. |
@@ -83,6 +84,8 @@ If shortcuts stay unchanged, verify the [selected file](configuration.md) with `
 
 ## Service availability
 
+If your shell reports “command not found”, run `./target/release/vibes setup` from the repository after building. [Setup](../README.md#install-the-command) reports whether this build is on `PATH`. A preserved entry means another file or link already occupies `~/.local/bin/vibes`. Inspect it before deciding whether to replace it. A link to a removed build works again when you rebuild at the same location.
+
 `vibes setup` runs offline and [installs terminal themes](themes.md#install-terminal-themes). Use `vibes setup --check` to skip installation. It shows the first binding for each of Help, Filter, Pause and Quit. The mpv path check is local. The version and actual decoder are checked only when you play a file. If you have an invalid configuration, try `vibes --no-config setup --check`, then use `vibes config check` to diagnose your settings.
 
 `vibes setup --check --json` and `vibes doctor --json` report the same list of limitations in `data.youtube_music`. Exit 0 means the check ran successfully. Read each `capability` and `reason` to determine what is blocked. CLI search returns `data.source` set to `demo`.
@@ -99,19 +102,19 @@ These [release checks](feasibility.md#phase-3-findings) remain open during the p
 
 ### Remembered sign-in
 
-- **Repeated consent** — Use `--remember` every time. Check the client, permission scope, playback mode, automatic radio, cache setting and desktop capabilities. A changed agreement or expired grant needs new consent. Google may reject a grant before the seven-day limit.
-- **`keyring_unavailable`** — Unlock Secret Service and check for `/usr/bin/secret-tool` on Linux. On macOS check the login Keychain. Omit `--remember` for a session in memory. The offline `--check` reports the selected mode and skips keyring access.
+- **Repeated consent** — Select **Remember me** before agreeing and return with `vibes`. For explicit `vibes login` or `vibes --youtube`, include `--remember`. Check the client, permission scope, playback mode, automatic radio, cache setting and desktop capabilities. A changed agreement or expired grant needs new consent. Google may reject a grant before the seven-day limit.
+- **`keyring_unavailable`** — Unlock Secret Service and check for `/usr/bin/secret-tool` on Linux. On macOS check the login Keychain. Use `vibes login` with **Remember me** unchecked for a session in memory. The offline `--check` reports the selected mode and skips keyring access.
 - **Network error during renewal** — Retry the same launch when connectivity returns. The saved grant survives a transient failure. See [account switching and logout](authentication.md#remember-a-sign-in) before changing local data.
 
-### Missing playlist additions
+### Missing playlist changes
 
-The `Ctrl+A` picker edits a temporary copy in vibes. Tab switches between the current song and the list selection when they differ. To find the song before quitting, choose **Playlists** in Browse or the header, open the destination, then press `/` and type the title. In the default order, End takes you to the last entry. An existing song stays in its original position. If the destination is still loading, wait for it to finish and try again.
+Open the destination in **Playlists** and use ↻ to reload its songs. Filter by title with `/`. Confirmed edits in the signed-in player persist on YouTube. If a request was interrupted, check YouTube before trying again.
 
-The ↻ button refreshes the open Browse section, collection or mix. On Your playlists it reloads the collection. Inside a playlist it reloads the songs. Both reads preserve temporary additions. Clearing the cache cannot recover an addition after exit. For a permanent change, add the song in YouTube Music.
+For [removal](navigation.md#remove-from-a-playlist), open a playlist you own, wait for loading to finish and right-click a song. Check that you signed in with editing enabled. Removing a song from the queue only changes playback.
 
 ### Sign-in browser
 
-**Agree & sign in** asks the local Linux desktop portal to open your default browser. If no tab appears, use the private link that appears in vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
+**Agree & sign in** requests a new window in your default browser on supported Linux desktops. Other browsers and packaged installations such as Flatpak can open through the desktop portal instead. Check for a background tab with Alt+Tab. If the browser shows a missing temporary file or never reaches Google, use the private link in vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
 
 ### For You session errors
 

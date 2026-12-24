@@ -57,7 +57,7 @@ The user selects trusted content explicitly. The invoking shell and local proces
 
 ## Phase 3 · Owner sign-in experiment
 
-Review the [sign-in boundary](docs/threat-model.md#phase-3--youtube-sign-in-boundary) and [authentication guide](docs/authentication.md) before live testing. Only `vibes login` may use a temporary callback and contact Google after agreement. On launch with `--remember`, a matching saved agreement permits validation with Google before any sign-in screen. Use a private local terminal and a dedicated test project. Never send anyone your JSON, link, grant or terminal capture. Closing the session drops the access token. Only `login --remember` stores a refresh grant for up to seven days in the OS keyring. Use `vibes logout` to remove it locally. Revoking the grant is a separate, confirmed operation and may affect other clients in the same Google project.
+Review the [sign-in boundary](docs/threat-model.md#phase-3--youtube-sign-in-boundary) and [authentication guide](docs/authentication.md) before live testing. YouTube sign-in may use a temporary callback and contact Google after agreement. On launch with `--remember` or automatic return after an explicit opt-in, a matching saved agreement permits validation with Google before any sign-in screen. Use a private local terminal and a dedicated test project. Never send anyone your JSON, link, grant or terminal capture. Closing the session drops the access token. Selecting **Remember me** or using `login --remember` stores a refresh grant for up to seven days in the OS keyring. Use `vibes logout` to remove it locally. Revoking the grant is a separate, confirmed operation and may affect other clients in the same Google project.
 
 Playlist names and entries are private. The consent screen discloses the initial collection read and the first batch of entries for a highlighted playlist. Bound speculative reads to the current account and cancel stale work. Only foreground reads permit a bounded retry for network failure. Keep these reads inside the login session and test with synthetic pages. Never send a title or a playlist ID to the player.
 
@@ -75,7 +75,7 @@ Review [catalog and comment risks](docs/threat-model.md#phase-6--catalog-and-com
 
 Visible lyric lookups share a song ID with the catalog helper after catalog or private audio consent. Lyrics stay in memory.
 
-Default login requests a broader Google grant for comments after an explicit warning on the sign-in screen. Use `--read-only` for private notes. The broader grant enables public thread reads, channel identification and a reviewed public post. Check the channel, track and text before choosing Submit. Remote comments can survive local sign-out and revocation. Never replay a post after an ambiguous response. Test grants and posts with synthetic accounts only unless a tester explicitly authorizes a live action.
+Default login requests a broader Google grant for comments after an explicit warning on the sign-in screen. Use `--read-only` for private notes. The broader grant enables public thread reads, channel identification and a reviewed public post. During in-app playback, background comment reads send the playing song ID under that account and use quota even with Info closed. The separate anonymous catalog may receive the playing and next song IDs for lyrics and the current ID for Related. Check the channel, track and text before choosing Submit. Remote comments can survive local sign-out and revocation. Never replay a post after an ambiguous response. Test grants and posts with synthetic accounts only unless a tester explicitly authorizes a live action.
 
 ## Private extensions
 
@@ -96,3 +96,11 @@ The separate `spotify_stream` example defaults to Spotify Connect. Sign-in requi
 ## Local library
 
 Only explicit `play --library` sessions read and save the local collection and queue. The private file `$XDG_STATE_HOME/vibes/library/local.json` (default `~/.local/state/vibes/library/local.json` on Linux) contains plaintext local paths and position. History is separately opt-in. Clear history in Settings or close the player and remove this file to erase the local library. This does not remove media or affect a provider.
+
+## YouTube Music player controls
+
+The [Linux CLI](README.md#control-the-running-player) trusts processes under the same OS account. They can read current and upcoming song details, control playback and request title searches using existing catalog access. Search terms may appear in shell history. Use `./` for local filenames.
+
+## YouTube playlist edits
+
+Review the [playlist edit risks](docs/threat-model.md#confirmed-playlist-edits). Default login also enables confirmed additions and individual removals in owned playlists. Check the channel, playlist and selected entry before confirming. Playlist changes survive logout and may be visible to others. Use `login --read-only` to disable writes. On Linux `vibes add` can open a picker in a running player. Only the terminal confirmation can authorize a save. After an uncertain result check YouTube before trying again.

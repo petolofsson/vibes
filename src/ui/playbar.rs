@@ -33,6 +33,7 @@ impl Screen<'_> {
             self.playbar_hints(content);
             return;
         }
+        self.meter_background(content);
         // Keep the seek span fixed as the remaining minutes count down.
         let inset = if expanded || a.minimal() {
             clock(a.player.duration().max(a.player.seconds)).len() as u16 + 2
@@ -260,9 +261,11 @@ impl Screen<'_> {
             if self.app.player.muted {
                 self.put(x + 4, y, 5, "MUTED", self.p.soft);
             } else {
-                let ticks = (u16::from(volume) + 12) / 25;
-                self.rule(x, y, ticks, self.glyph("#", "▮"), self.p.play);
-                self.rule(x + ticks, y, 4 - ticks, self.glyph("-", "▯"), self.p.chrome);
+                if !self.compact_meter(x, y) {
+                    let ticks = (u16::from(volume) + 12) / 25;
+                    self.rule(x, y, ticks, self.glyph("#", "▮"), self.p.play);
+                    self.rule(x + ticks, y, 4 - ticks, self.glyph("-", "▯"), self.p.chrome);
+                }
                 self.put(x + 5, y, 4, format!("{volume:>3}%"), self.p.soft);
             }
             self.hit(x, y, 9, Target::Volume);
@@ -284,6 +287,10 @@ impl Screen<'_> {
         let x = end - width;
         self.hit(x, y, width, Target::Volume);
         if !expanded {
+            if self.compact_meter(x, y) {
+                self.put(x + 5, y, 4, format!("{volume:>3}%"), p.soft);
+                return x;
+            }
             let label = if a.player.muted { "MUTED" } else { "VOL" };
             let text = format!("{label} {volume}%");
             let left = if show_modes {

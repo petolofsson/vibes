@@ -1,5 +1,159 @@
 # vibes progress and approvals
 
+## Phase 6.1 · Remove one playlist entry · 2026-12-24
+
+[Brief 95](BRIEF.md) and the [provider decision](docs/decisions/0003-providers.md) cover confirmed removal from owned YouTube Music playlists. The [song menu](docs/navigation.md#remove-from-a-playlist) opens a review of the channel, playlist, song and current position. Only a confirmed entry is removed. Editing agreements require fresh consent. Google scopes and read-only agreements are unchanged.
+
+[Input](tests/input.rs), [session](src/youtube/session/tests/playlist_edits.rs) and [request](src/youtube/api.rs) checks covered right-click targeting, duplicate copies, remapped confirmation, cancellation, stale data, read-only sessions, network failure and queue preservation. The offline workspace passed with 41 ignored tests. Formatting, strict Clippy and the release rebuild passed. No live edits or player restarts. On the next requested live review, have the owner confirm one disposable entry and check the refreshed list and playback.
+
+## Phase 6.1 · Clickable breadcrumbs · 2026-12-24
+
+[Brief 94](BRIEF.md) makes the [header breadcrumbs](docs/navigation.md) clickable. The parent name restores the previous list at its saved position. The current title returns focus to the list without changing playback.
+
+[Input tests](tests/input.rs) covered both labels, separator and padding clicks, narrow layouts and disabled mouse input. The offline workspace suite passed with 41 ignored tests. Formatting, strict Clippy and the release rebuild passed. The running player was left alone. Check both labels during the next requested YouTube Music session.
+
+## Phase 6.1 · Pick songs while filtering · 2026-12-24
+
+[Brief 93](BRIEF.md) allows [direct selection](docs/keybindings.md) before applying a main list filter. A click, arrow keys or the wheel moves the highlight while typing. Double-click plays the song and right-click opens its menu. Enter applies the highlighted match. Esc restores the previous list and cursor.
+
+[Offline input tests](tests/input.rs) covered double-click playback at 40×10, 80×24 and 120×35, selection during a playlist refresh, cancellation, marking and the song menu. The offline workspace suite passed with 41 ignored tests. Formatting, strict Clippy and the release rebuild passed. The running player was left alone. Check a filtered song during the next requested YouTube Music listening test.
+
+## Phase 6.1 · Running player CLI · 2026-12-24
+
+The owner flagged the gap between the agreed commands and installed help. [Brief 92](BRIEF.md) and the [command guide](README.md#control-the-running-player) cover `now`, `play`, `pause`, `next`, `prev`, `volume`, `queue` and `add`. The [first in-app Linux YouTube Music session](docs/decisions/0001-session.md) handles requests from the same user. A title search plays the first available song and keeps the remaining queue. File paths stay local. The picker still requires confirmation. No `like` command.
+
+The offline workspace suite passed with 41 ignored tests. Formatting, strict Clippy, the minimal build check and the locked release build passed. Fish resolves `~/.local/bin/vibes` to the rebuilt release. The installed command passed 20 text and JSON checks against an isolated socket. Simulated sessions covered repeated play and pause, queue order and stale searches. Running players were left alone. At the next authorized live launch, verify second-terminal controls, title search and the picker during streaming. Leave any playlist confirmation to the owner.
+
+<details>
+<summary>Vibes Mode animation studies (spoilers)</summary>
+
+[Compare three browser prototypes](docs/previews/vibes-mode/index.html) with a silent beat or a local audio file. Negative, Shockwave and Prism use contrasting flashes with adjustable fades. A muted browser check exercised theme and variant changes, audio analysis, reset and layouts from 350 to 1420 pixels wide. The player effect is unchanged pending owner review.
+
+</details>
+
+## Phase 6.1 · Remembered sign-in and Vibes Mode · 2026-12-24
+
+[Brief 91](BRIEF.md) covers two owner requests during the freeze. Plain `vibes` could miss a saved sign-in because only a new browser grant enabled automatic lookup. [Successful restores](src/youtube/session.rs) now save the preference too. For a missing preference and a trusted previous YouTube launch, the default Linux desktop build checks for one unlocked vibes entry under the [upgrade rules](docs/decisions/0003-providers.md#phase-61--remember-me--2026-12-24). The seven-day deadline and agreement checks still apply.
+
+<details>
+<summary>Vibes Mode timing (spoilers)</summary>
+
+The [effect](src/playback/effects.rs) uses changes in the existing three audio bands to detect hits. Each hit speeds up the scramble and sends a color wave outward. Themes advance every four detected hits during rhythmic playback and keep cycling during sustained sound. Toggling fades characters and colors over 1.6 seconds of playback and reverses partway through. The meter remains independent. A silent 120×35 terminal run with existing test tones showed the number of changed alphanumeric cells rising from 0 to 585 and returning to 2 as playback advanced.
+
+</details>
+
+The Linux workspace passed 461 offline tests with 41 ignored, including an isolated simulated restore followed by plain startup. Formatting, strict Clippy, minimal build and [login terminal checks](tools/check_login.py) passed. Rebuilt the installed release. No running player was restarted and no real grant was read. At the next authorized review verify automatic return with the owner's account, pulse timing against a song and resource use after fading out.
+
+## Phase 6.1 · Remember the audio meter · 2026-12-24
+
+The owner requested persistence during the freeze. [Brief 90](BRIEF.md) now calls for one [audio meter preference](docs/configuration.md#audio-meter) shared by local playback and in-app YouTube Music. Save on an explicit style change, including off. Keep the first run off and Vibes Mode session-only. Disabling the shortcut or using `--no-config` leaves the saved style intact.
+
+Rebuilt the Linux release and checked the installed command's target. The workspace passed 457 offline tests with 41 ignored. Strict Clippy, formatting and the minimal build check passed. The [silent playback checks](tools/check_playback.py) passed after updating the title and wheel positions for the current playbar. In a temporary home, one press per launch advanced through all four styles and back to Spectrum. A separate `--no-config` launch preserved Echo. No running player was restarted. At the next authorized YouTube Music review, verify that the chosen meter is active on the first song after relaunch.
+
+## Phase 6.1 · YouTube Data API quota audit · 2026-12-24
+
+The [offline first-hour estimate](docs/performance.md#youtube-data-api-quota) is 24 units with a cold cache or 19 with a warm cache for 15 four-minute songs from one 250-song playlist. The simulated account recorded 15 comment reads with the tab closed. A single confirmed addition to another 250-song playlist adds 57 units. No live calls, credentials or changes to preloading were needed. Keep the freeze. Consider on-demand comments before a shared-project launch and compare with project counters during a separately authorized test.
+
+## Phase 6.1 · Remember me on YouTube sign-in · 2026-12-24
+
+The owner approved [Remember me](docs/authentication.md#remember-a-sign-in) for plain `vibes`. [Brief 89](BRIEF.md) now covers the checkbox, automatic lookup and local logout. The sign-in header uses the same row on wide and compact screens. A click or Space changes the choice before agreement. A new remembered grant enables automatic lookup after the OS keyring accepts it. The separate preference contains only an enabled or disabled value. A matching grant and fresh channel check let the player reopen Playlists. The original seven-day cap remains in force.
+
+Rebuilt the release and confirmed the installed command points to it. The offline workspace passed 455 tests with 41 ignored. Strict Clippy, formatting, the minimal build check and the isolated login terminal checks passed. The mock login covered both choices, the offline access request, denial and cancellation. Synthetic sessions covered automatic return and unmatched grants. Verified the host keyring helper's ownership and permissions without accessing the keyring. No player was restarted. Keep the freeze. At the next authorized live review, confirm that a checked sign-in followed by plain `vibes` reopens Playlists without a browser. Leave existing grants alone until the owner authorizes replacement.
+
+## Phase 6.1 · CLI installation during setup · 2026-12-24
+
+The owner found that the built command was missing from Fish and requested installation during setup. [Brief 88](BRIEF.md) and [setup](src/setup/command.rs) now cover the user command. If the running build is missing from PATH, explicit setup creates a link at `~/.local/bin/vibes`. Existing entries and shell files are preserved. The report includes `data.command.status` and `data.command.on_path`. The check remains read-only. See [installation](README.md#install-the-command).
+
+Linked the owner's command to the release and verified Fish from outside the repository. Rebuilt and verified the installed command again. A temporary home passed read-only checks, installation and repeat setup through PATH. The offline workspace passed 452 tests with 41 ignored. Tests include existing files, dangling links and redirected directories. Formatting, strict Clippy and the minimal build check passed. The player stayed running. Keep the freeze. [Other remote controls](plan.md#cli-controls-for-a-running-player) remain proposed.
+
+## Phase 6.1 · Default browser sign-in window · 2026-12-24
+
+The owner reported that KDE activation alone still left Firefox behind the terminal, then confirmed that a separate window came forward with the normal profile. Agree and Retry now [request a new window](src/youtube/external/linux/browser.rs) for recognized native Linux installations of Firefox, Chrome, Chromium, Brave, Edge and Vivaldi. Unknown desktop IDs, unavailable helpers and definite launch failures keep the portal route. The manual link remains available if the browser never arrives. See [privacy and cleanup](docs/threat-model.md#phase-3--youtube-sign-in-boundary).
+
+The offline workspace passed 450 tests with 41 ignored. The separate private portal test, release login PTY checks, minimal build check, formatting and strict Clippy passed. An isolated virtual KDE desktop with a temporary Firefox profile verified the launcher against a local test page. With Firefox already open and a terminal in front, a second window took focus and followed the redirect. Tests cover desktop IDs, private file permissions, browser arguments, failed launches and cleanup on visit, cancellation and timeout. Rebuilt the release without restarting any player. The owner confirmed that the rebuilt release brought the Firefox sign-in window to the front on KDE Wayland. Other browsers still need hands-on checks. Keep the testing freeze.
+
+## Phase 6.1 · KDE browser focus · 2026-12-24
+
+The owner confirmed that the portal alone left the browser behind the terminal. On KDE Wayland [the login handoff](src/youtube/external/linux/kwin.rs) now asks KWin to raise a single newly matching Google sign-in window after the private link is visited. It checks English and Swedish account titles and a known browser class. Window IDs already matching before the launch are excluded. [Focus and privacy limits](docs/threat-model.md#phase-3--youtube-sign-in-boundary) apply. Other desktops keep the existing portal behavior.
+
+Tested the Rust handoff against virtual KWin 6.8.4 with a private bus and synthetic windows. The new Firefox-style sign-in came forward over the terminal while the pre-existing account window stayed behind. Cancellation and two simultaneous new candidates kept the terminal focused. The workspace passed 446 tests with 41 ignored. The separate private desktop bus test, release login PTY checks, minimal build check, formatting and strict Clippy passed. Rebuilt the release without restarting any player. Next check actual browser focus on the owner's next requested sign-in. Keep the testing freeze.
+
+## Phase 6.1 · YouTube sign-in during testing freeze · 2026-12-24
+
+The owner requested a resize fix and browser focus support. The [sign-in screen](src/ui/startup.rs) grows beyond 124×33 and wraps into a compact layout when the full frame cannot fit. The compact view keeps the agreement visible before enabling acceptance, pages long details and never clips a one-time link. The header explains the session lifetime. Only explicit `--remember` uses the OS keyring on each launch. [Authentication](docs/authentication.md#remember-a-sign-in) covers the seven-day limit.
+
+The Linux sign-in request forwards a launcher-provided activation token through [OpenURI](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.OpenURI.html). The terminal session had no such token. Wayland can keep the terminal focused, so the waiting screen also suggests Alt+Tab. Check actual browser focus at the next owner sign-in. No real login, keyring inspection or player restart.
+
+Rebuilt the release. The offline workspace passed 445 tests with 41 ignored. The separate private desktop bus test passed with a synthetic activation token. [Isolated login PTY checks](tools/check_login.py) passed through 127×35, 93×35, 94×35, 75×23, 60×16, 180×50 and back. Unit tests cover 40×24, tiny windows, compact details and hit targets. Formatting, strict workspace Clippy and diff checks passed. Resume the testing freeze.
+
+## Phase 6.1 · Meter and Vibes Mode review · 2026-12-23
+
+Owner screenshots showed three text rows losing the detail of the [reference animations](docs/previews/audio-meter/index.html). The [meter](src/ui/meter.rs) now uses the existing direct graphics path behind the playbar text. Spectrum has 96 segmented columns with falling caps, Echo has 192 mirrored strokes and Tide layers three independent waves. They derive from three measured audio bands. Echo now converts logarithmic levels to linear amplitude so loud tracks retain variation. All three backgrounds now fill the playbar to its rounded outline. The [edge tiles](src/terminal/edges.rs) expose the animation inside the border and mask the corners. The controls stay in place. Text terminals keep a lower resolution version.
+
+<details>
+<summary>Vibes Mode revision (spoilers)</summary>
+
+The owner approved the full-screen effect. The [renderer](src/ui/effects.rs) now rotates letters and digits throughout the interface on each active sample, spins divider marks, sweeps bands of color across the text and cycles all six themes. Preserve cell widths and click targets. Dialogs and editors suspend the effect. The assigned key restores the regular view without changing the saved theme.
+
+</details>
+
+Linux offline workspace tests passed 442 with 41 ignored. Formatting, strict all-target Clippy and the release build passed. A [silent PTY run](docs/performance.md#audio-meter) and Ghostty VT replay verified one placement below the text, removed on pause and when disabled. No running player or user setting changed. The owner froze this release build for testing. Hold changes until feedback arrives. Live YouTube Music timing, playback recovery, preload latency and sustained resource use remain unverified.
+
+## Phase 6.1 · Audio meter and feature freeze · 2026-12-23
+
+Press `e` on either layout to cycle the [audio meter](docs/keybindings.md) through Spectrum, Echo, Tide and off. All three [prototypes](docs/previews/audio-meter/index.html) now have terminal versions spanning the playbar. The [renderer](src/ui/meter.rs) uses the existing three bands and a short history, so changing styles keeps the decoder running. It keeps the volume percentage and wheel target in place. Both final effects start off each session and share the existing decoder. Feature work is frozen. Continue with release checks and bug fixes.
+
+<details>
+<summary>Vibes Mode and decoder checks (spoilers)</summary>
+
+The December 14 design is implemented. Assign `vibes_mode = ["F9"]` under `[keys]` to try it. The starter file shows only a commented empty binding. Removing the binding stops the effect and hides it in Help. Bass sends a pulse through the list, mids briefly roll letters, treble spins divider marks and sustained energy blends accents across the six themes. The saved theme stays unchanged.
+
+[Offline checks](tests/effects.rs) cover both layouts, rebinding, compact and plain views, monochrome, mixed-width titles, dialogs, pause, silence and seeks. Three explicitly selected decoder tests passed with generated audio, including anonymous WebM and MP4 streams. Separate PCM comparisons with analysis on and off were byte-identical at two gains and with normalization enabled. The [level reader](src/audio/levels.rs) matches decoder timestamps to playback position to account for decoding ahead.
+
+</details>
+
+Linux offline workspace tests passed 437 with 41 ignored. Formatting, strict all-target Clippy and the release build passed. In [short silent tests](docs/performance.md#audio-meter), each style alone used 0.132–0.137% of one core for vibes and 0.316–0.343% for mpv. Output ranged from 17 to 28 kB/s. Pausing Tide produced zero redraws. No running player or user configuration changed. At the next owner-requested YouTube Music review, verify audible sync, seek recovery, toggles, terminal traffic and sustained resource use.
+
+## Phase 6.1 · YouTube Music playlist additions · 2026-12-23
+
+[Ctrl+A and Linux `vibes add`](docs/navigation.md#add-to-a-playlist) open the picker. Confirm in the player to save to an owned YouTube Music playlist. Verify ownership and read the complete destination before review. Skip existing songs in mixed selections and require **Add again** when all are present. Stop on the first failure without replaying writes. The default grant requires a new agreement for remembered sessions. Read-only access stays unchanged.
+
+Linux offline verification passed 427 tests with 40 ignored, formatting, strict all-target Clippy and the release build. [Simulated accounts](src/youtube/session/tests/playlist_edits.rs) covered stale data, duplicates, cancellation, partial failure and compact review. The release CLI returned the expected JSON for absent, busy and available players against an isolated test endpoint. No running player, credentials or live playlists were changed. At the next requested review check owner-confirmed persistence and duplicate detection in YouTube Music. Other [CLI controls](plan.md#cli-controls-for-a-running-player) remain proposed.
+
+## Phase 6.1 · Settings · 2026-12-23
+
+Clicking a value or pressing Enter in [Settings](docs/keybindings.md) now cycles it on the same row. The panel shows current values, including the remaining timer and confirmed device options. Reload keeps the panel open. Clearing history still requires confirmation.
+
+Linux offline tests covered repeated clicks, keyboard cycling, wraparound, reload and resizing down to 20×10 in plain text. The workspace passed 419 tests with 40 ignored. Formatting, strict all-target Clippy and the release build passed. No running player was restarted. At the next requested YouTube Music review, check repeated adjustments during playback and confirm that quality changes take effect on the next song.
+
+## Phase 6.1 · Playback incident · 2026-12-23
+
+The reported 403 produced [`denied_both_formats`](docs/troubleshooting.md#reading-signed-in-player-errors) after a fresh lookup. The owner confirmed the interruption occurred mid-song and pressing Play resumed at the same spot. The two denied requests had different format IDs. The log does not identify the codecs, the provider’s reason or which stream succeeded on manual retry.
+
+The [playback worker](src/youtube/direct.rs) now allows one final fresh lookup after two 403 denials without known expiry when the decoder has reported a positive position. It waits two seconds plus jitter, keeps the queue and honors the latest seek and pause state. Stop and Skip cancel recovery. A saved starting position alone cannot trigger this retry. Rate limits and the shared transport and redirect budgets are unchanged.
+
+Linux virtual-time tests covered the extra delay, retained position and pause, cancellation, failed starts, mixed errors and a final refusal. The offline workspace suite passed 417 tests with 40 ignored. Formatting, strict all-target Clippy and the release build passed. No running player or account was touched. The host mpv ownership check still blocks native playback tests. At the next requested listening check with trusted mpv, verify automatic resume after a mid-song denial and normal handling of unavailable starts.
+
+## Phase 6.1 · Info preloading · 2026-12-23
+
+[In-app YouTube playback](src/youtube/session/info.rs) now prepares Lyrics, enabled public comments and Related for the playing song, then lyrics for the next queued song. The readers share pending requests with the visible tabs. Unopened recommendations stay outside the session library. Comment pages are fresh for five minutes and an active conversation keeps its parent IDs. Queue stays local. The [updated agreement](docs/authentication.md#youtube-music-catalog) covers background access and requires fresh consent for earlier remembered in-app sign-ins.
+
+Linux [simulations](src/youtube/session/tests/info_tabs.rs) covered playback and permission gates, queue order and repeat, cancellation, cached results, quota backoff, comment expiry, post invalidation and reply stability. The notice initially exceeded the 80×24 detail view. The shortened version passed layout tests. The offline workspace suite passed 415 tests with 40 ignored. Formatting, strict all-target Clippy and the release build passed. No running player, account or stored grant was touched. Next, during an owner-requested live review, check Info latency and playback during rapid skips and measure memory and helper load.
+
+## Phase 6.1 · Playlist filter · 2026-12-23
+
+Opening a playlist from Playlists now clears the filter before [navigation](src/app/navigation.rs) saves the parent view. Esc returns to the full list at the chosen playlist. Cancelling or failing to open keeps the matches. Search and album navigation retain their filters.
+
+On Linux, three [input checks](tests/input.rs) reproduced the old behavior before the fix. Keyboard, double-click, local library, long list and [simulated YouTube](src/youtube/session.rs) return and failure checks passed. The offline workspace suite passed 410 tests with 40 ignored. Formatting, strict all-target Clippy and the release build passed. No live session was restarted. Next, check the return path during the next requested listening review and continue the first-run and recovery checks below.
+
+# Phase 6.1 · UI and release review · 2026-12-22
+
+- **Scope** — Started the requested first-run and recovery review. No live player was restarted or used. Consulted Mima with project `cadence`; the active decisions preserve one provider-aware Search popup, the current playbar placement and the removed playlist-copy control.
+- **Automated check** — `python3 -B tools/check_welcome.py` passed its isolated source chooser, cancellation, local and demo relaunch steps, then stopped at the synthetic in-app YouTube consent case. The environment has an approved user resolver at `2026.12.06`, but the harness's temporary HOME hides it; the system copy is `2026.12.12`. A temporary copy still cannot pass the release's runtime gate because `/usr/bin/mpv` is owned by `nobody`, while the security check requires a root-owned, protected executable. Do not change ownership or permissions. No account, grant or user settings were accessed.
+- **UI inspection** — The chooser supports 40×10. The full sign-in consent screen intentionally requires 76×24 and gives a resize instruction plus Cancel below that size. List copy exposes empty-playlist and no-match text; the failed-song footer exposes retry and skip. Visual/input acceptance at 80×24 and 40×10 is still open; source inspection alone does not establish keyboard, mouse, plain-text or no-color behavior.
+- **Release blockers in priority order** — (1) Run the isolated welcome/login and UI recovery checks with the exact trusted resolver available to that test, then review the four states at both sizes; (2) complete T01–T08 and record recovery gaps; (3) close the applicable T09–T13 live authorization, security, native playback and packaging evidence. Further YouTube reliability testing remains deferred. Phase 7 and publishing remain separate approvals.
+- **Next action** — Arrange a Linux test environment with the protected root-owned mpv required by the release, then expose the existing exact-version resolver only inside the temporary test home. Rerun the isolated check before continuing keyboard, mouse, plain and monochrome UI review. Do not alter host helper ownership or touch the running player.
+
 **Phase 6.1 · Private YouTube playback · 2026-12-21** — The owner requested the playback improvements discussed in the YTM Player comparison. The [anonymous resolver](src/youtube/direct/worker.rs) now reuses a version-checked yt-dlp process during a login. The player prefers audio-only streams and can play audio from a combined MP4 or WebM as a fallback. It can skip up to four consecutive unavailable starts while preserving the queue. Rate limits stop playback even when they arrive during handoff. The [optional audio cache](docs/authentication.md#optional-audio-cache) saves complete foreground audio-only transfers for a verified channel. Storage is off by default. [Provider decision](docs/decisions/0003-providers.md).
 
 Linux checks passed for the default and minimal workspaces (409 and 407 passed, 40 and 37 ignored), strict Clippy for both feature sets, formatting, the timing parser and release build. All 32 transfer checks passed, including generated combined MP4 playback with video off, saved audio replay with lookup disabled and interrupted media recovery. The [release measurements](docs/performance.md#resolver-reuse-and-saved-audio) include a 35-second loopback recovery run. The separate synthetic helper test measured about 58 MiB resident after 128 additional lookups. The owner later requested a restart. The updated release launched with `--youtube`. A refresh and a redirect warning during prefetch leave the playback outcome unknown. The owner deferred further listening. See [playback evidence](docs/phase-6.md#playback-reliability) for the limits of these results.

@@ -1,5 +1,5 @@
-//! A visible song owns one debounced catalog request. Results use stable
-//! library entries and never replace a manual Top Picks or Radio view.
+//! Hidden results stay outside the session library until the pane opens.
+use super::info::Recent;
 use crate::youtube::{
     api::Row,
     catalog,
@@ -19,34 +19,62 @@ type ResultRows = Result<Vec<Row>, &'static str>;
 #[derive(Default)]
 pub(super) struct Related {
     target: Option<u16>,
+    visible: bool,
+    pending: Recent<Vec<Row>>,
     read: Option<LocalBoxFuture<'static, ResultRows>>,
     cache: HashMap<TrackId, Arc<MusicPage>>,
 }
 
 impl Related {
-    pub fn sync(&mut self, app: &mut App, library: &Library, permitted: bool) {
-        let target = app.related_target().filter(|_| permitted);
-        if self.target == target {
+    pub fn sync(
+        &mut self,
+        app: &mut App,
+        library: &mut Library,
+        permitted: bool,
+        preload: Option<u16>,
+    ) {
+        let visible = app.related_target().is_some();
+        let target = app.related_target().or(preload).filter(|_| permitted);
+        if self.target == target && self.visible == visible {
             return;
         }
+        let reuse = self.target == target && self.read.is_some();
+        self.visible = visible;
         self.target = target;
-        self.read = None;
+        if !reuse {
+            self.read = None;
+        }
         let Some(id) = target else { return };
         let Some(key) = library.track(id).and_then(|row| row.track.as_ref()) else {
             return;
         };
         if let Some(page) = self.cache.get(key) {
-            Self::show(app, library, id, page);
+            if visible {
+                Self::show(app, library, id, page);
+            }
             return;
         }
         if self.cache.len() >= MAX_LISTS {
-            app.display_related(id, None, "Related session limit reached");
+            if visible {
+                app.display_related(id, None, "Related session limit reached");
+            }
+            return;
+        }
+        if visible {
+            if let Some(rows) = self.pending.take(key) {
+                self.complete(app, library, Ok(rows));
+                return;
+            }
+            app.display_related(id, None, "Loading recommendations...");
+        } else if self.pending.get(key).is_some() {
+            return;
+        }
+        if reuse {
             return;
         }
         let Some(query) = catalog::Query::new(&CatalogQuery::Picks(Some(id)), library) else {
             return;
         };
-        app.display_related(id, None, "Loading recommendations...");
         self.read = Some(Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(350)).await;
             query.fetch(None).await
@@ -101,12 +129,21 @@ impl Related {
 
     pub fn complete(&mut self, app: &mut App, library: &mut Library, result: ResultRows) {
         self.read = None;
-        let Some(id) = self.target.filter(|&t| app.related_target() == Some(t)) else {
+        let Some(id) = self.target else {
             return;
         };
         let Some(seed) = library.track(id).and_then(|r| r.track.clone()) else {
             return;
         };
+        if !self.visible {
+            if let Ok(rows) = result {
+                self.pending.insert(seed, rows);
+            }
+            return;
+        }
+        if app.related_target() != Some(id) {
+            return;
+        }
         match result
             .inspect_err(|_| crate::diagnostics::log::warn("related", "lookup_failed"))
             .and_then(|mut rows| {

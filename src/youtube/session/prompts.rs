@@ -25,8 +25,25 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         lines: &[&str],
         choices: &[(Action, &str)],
     ) -> Result<Action, Error> {
-        self.interact(title, lines, choices, None, stream::pending())
+        self.interact(title, lines, choices, false, None, stream::pending())
             .await
+    }
+
+    pub(super) async fn confirm_playlist(
+        &mut self,
+        title: &str,
+        lines: &[&str],
+        edit: (Action, &str),
+    ) -> Result<Action, Error> {
+        self.interact(
+            title,
+            lines,
+            &[edit, (Cancel, "Cancel")],
+            true,
+            None,
+            stream::pending(),
+        )
+        .await
     }
 
     pub(super) async fn during_startup<T>(
@@ -41,20 +58,23 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     }
 
     pub(super) async fn startup(&mut self, stage: Stage<'_>) -> Result<Action, Error> {
-        self.interact("", &[], &[], Some(stage), stream::pending())
+        self.interact("", &[], &[], false, Some(stage), stream::pending())
             .await
     }
 
-    pub(super) async fn browser(
+    pub(super) async fn browser<T>(
         &mut self,
         link: &str,
-        launch: impl Future<Output = bool>,
+        launch: impl Future<Output = Option<T>>,
         redirected: &tokio::sync::Notify,
+        focus: impl Future<Output = ()>,
     ) -> Result<Action, Error> {
         // A successful desktop request doesn't guarantee a browser visit.
         // Offer the same link after a short grace period or immediately on failure.
         let fallback = async {
-            if launch.await {
+            // Keep the private redirect page alive until the browser visits,
+            // the prompt closes or we switch to the manual link.
+            if let Some(_launch) = launch.await {
                 tokio::time::sleep(Duration::from_secs(4)).await;
             }
             Stage::Manual(link)
@@ -63,11 +83,16 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let updates = stream::once(fallback)
             .chain(stream::pending())
             .take_until(redirected.notified())
-            .chain(stream::iter([Stage::Browser]));
+            .chain(stream::iter([Stage::Browser]))
+            .chain(stream::once(async {
+                focus.await;
+                std::future::pending().await
+            }));
         self.interact(
             "",
             &[],
             &[],
+            false,
             Some(Stage::Launching),
             std::pin::pin!(updates),
         )
@@ -79,17 +104,20 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         title: &str,
         lines: &[&str],
         choices: &[(Action, &str)],
+        clickable: bool,
         mut stage: Option<Stage<'s>>,
         mut updates: impl Stream<Item = Stage<'s>> + Unpin,
     ) -> Result<Action, Error> {
         let keys = &self.config.keys;
-        let access = Access {
+        let mut access = Access {
             private_audio: self.authorized_audio,
             comments: self.comments,
             cache: self.cache_client.is_some(),
             remember: self.remember,
         };
         let mut detail = None;
+        let mut part = 0;
+        let mut pages = 0;
         let graphics = self.guard.as_deref().is_some_and(Guard::graphics_enabled);
         let mut controls = None;
         let mut interaction = Interaction::default();
@@ -99,21 +127,26 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut prefix: Option<(String, Instant)> = None;
         let mut dirty = true;
         let mut visible = false;
+        let mut buttons = Vec::new();
+        let mut pointer = Feedback::Idle;
         loop {
             if dirty {
                 let _frame = begin_frame().map_err(|_| Failure::Worker)?;
                 controls = None;
+                buttons.clear();
                 self.screen
                     .draw(|frame| {
                         if !confirming && let Some(stage) = stage {
                             if let Some(page) = detail {
-                                visible = startup::details(
+                                pages = startup::details(
                                     frame.buffer_mut(),
                                     &self.config,
                                     self.mono,
                                     access,
                                     page,
+                                    &mut part,
                                 );
+                                visible = pages > 0;
                             } else {
                                 controls = startup::draw(
                                     frame.buffer_mut(),
@@ -125,6 +158,25 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                                     &interaction,
                                 );
                                 visible = controls.is_some();
+                            }
+                            return;
+                        }
+                        if clickable && !confirming {
+                            let targets = vibes::ui::playlist_confirmation(
+                                frame.buffer_mut(),
+                                &self.config,
+                                self.mono,
+                                title,
+                                lines,
+                                &hints,
+                            );
+                            visible = targets.is_some();
+                            if self.config.ui.mouse
+                                && let Some(targets) = targets
+                            {
+                                buttons.extend(
+                                    targets.into_iter().zip(choices.iter().map(|(a, _)| *a)),
+                                );
                             }
                             return;
                         }
@@ -175,7 +227,22 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     }
                     interaction.pointer = Feedback::Idle;
                     dirty = true;
+                    pointer = Feedback::Idle;
                     prefix = None;
+                }
+                Some(Event::Mouse(mouse)) if !buttons.is_empty() => {
+                    let hit = buttons
+                        .iter()
+                        .find(|(rect, _)| rect.contains((mouse.column, mouse.row).into()))
+                        .map(|(_, a)| *a);
+                    let pressed = pointer;
+                    pointer.update(mouse.kind, hit);
+                    if mouse.kind == MouseEventKind::Up(MouseButton::Left)
+                        && let Some(action) = hit
+                        && pressed == Feedback::Pressed(action)
+                    {
+                        return Ok(action);
+                    }
                 }
                 Some(Event::Mouse(mouse)) if self.config.ui.mouse && controls.is_some() => {
                     let hit = controls
@@ -188,9 +255,19 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         && pressed == Feedback::Pressed(target)
                     {
                         detail = Some(match target {
+                            Target::Remember => {
+                                access.remember = !access.remember;
+                                interaction.focus = None;
+                                prefix = None;
+                                dirty = true;
+                                continue;
+                            }
                             Target::Terms => 0,
                             Target::Details(i) => i,
-                            Target::Accept => return Ok(Open),
+                            Target::Accept => {
+                                self.remember = access.remember;
+                                return Ok(Open);
+                            }
                             Target::Exit => return Ok(Cancel),
                         });
                         interaction = Interaction::default();
@@ -198,6 +275,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     }
                 }
                 Some(Event::Key(key)) if key.kind == KeyEventKind::Press => {
+                    pointer = Feedback::Idle;
                     dirty = interaction.pointer != Feedback::Idle;
                     interaction.pointer = Feedback::Idle;
                     if let Some(action) = crate::terminal::prompt_action(keys, key, &mut prefix) {
@@ -213,12 +291,20 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             confirming = true;
                             dirty = true;
                         } else if let Some(page) = detail {
-                            detail = match action {
-                                Cancel | Help => None,
-                                Down | Focus => Some((page + 1) % 3),
-                                Up | PrevFocus => Some((page + 2) % 3),
+                            (detail, part) = match action {
+                                Cancel | Help => (None, 0),
+                                Down if part + 1 < pages => (detail, part + 1),
+                                Up if part > 0 => (detail, part - 1),
+                                Down | Focus => (Some((page + 1) % 3), 0),
+                                Up | PrevFocus => (Some((page + 2) % 3), 0),
                                 _ => continue,
                             };
+                            dirty = true;
+                        } else if controls.is_some()
+                            && action == Pause
+                            && matches!(stage, Some(Stage::Consent { .. }))
+                        {
+                            access.remember = !access.remember;
                             dirty = true;
                         } else if visible
                             && action == Help
@@ -232,8 +318,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         {
                             if action == Open {
                                 match interaction.focus.unwrap_or(Target::Accept) {
-                                    Target::Accept => return Ok(Open),
+                                    Target::Accept => {
+                                        self.remember = access.remember;
+                                        return Ok(Open);
+                                    }
                                     Target::Exit => return Ok(Cancel),
+                                    Target::Remember => access.remember = !access.remember,
                                     Target::Details(i) => detail = Some(i),
                                     Target::Terms => detail = Some(0),
                                 }

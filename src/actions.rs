@@ -54,6 +54,8 @@ registry! {
     Louder,"louder","Volume up";
     Quieter,"quieter","Volume down";
     Mute,"mute","Mute or unmute";
+    Meter,"meter","Cycle audio meter";
+    VibesMode,"vibes_mode","Vibes Mode";
     Rewind,"rewind","Seek back 5 seconds";
     Seek,"seek","Seek forward 5 seconds";
     Up,"up","Move up";
@@ -163,7 +165,12 @@ impl Keys {
         let mut bindings: Vec<(Action, Vec<String>)> = Vec::new();
         let mut editor_bindings: Vec<(Action, String)> = Vec::new();
         // Preserve existing explicit uses of new default shortcuts.
-        let optional_defaults = [Action::PreviousCategory, Action::NextCategory, Action::Menu];
+        let optional_defaults = [
+            Action::PreviousCategory,
+            Action::NextCategory,
+            Action::Menu,
+            Action::Meter,
+        ];
         for action in optional_defaults {
             if !overrides.contains_key(action.id())
                 && overrides.values().flatten().any(|key| {

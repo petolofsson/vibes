@@ -19,9 +19,9 @@ impl Screen<'_> {
     }
 
     pub(super) fn inline_filter(&mut self, text: &str, selected: usize, start: u16, end: u16) {
-        self.hits.clear();
         let a = self.app;
         if a.focus == Pane::List {
+            self.hits.retain_list();
             let height = a.list_search_height();
             let b = Rect::new(start + 1, a.list_row() - height, end - start - 2, height);
             let view = a.list_view();
@@ -35,6 +35,7 @@ impl Screen<'_> {
             self.search_field(b, SearchField::Filter(count), text, true);
             return;
         }
+        self.hits.clear();
         let b = if a.focus == Pane::Browse {
             let top = a.frame_top() + 1;
             Rect::new(

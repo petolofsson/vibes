@@ -266,6 +266,11 @@ impl App {
         })
     }
     pub(crate) fn supported(&self, a: Action) -> bool {
+        if matches!(a, Meter | VibesMode) {
+            return self.player.status != crate::playback::Status::Demo
+                && !self.external_music()
+                && !self.is_spotify();
+        }
         if self.titles_only()
             && matches!(
                 a,
@@ -325,6 +330,13 @@ impl App {
         self.notice = match settings {
             Ok(config) => {
                 self.config = config;
+                if self.config.keys.aliases(VibesMode).is_empty() {
+                    self.player.effects.disable_mode();
+                }
+                if self.config.keys.aliases(Meter).is_empty() {
+                    self.player.effects.meter = crate::playback::MeterStyle::Off;
+                }
+                self.player.effects.clear_if_off();
                 self.nav.view.ensure_visible(self.page());
                 "Config reloaded".into()
             }
@@ -612,6 +624,7 @@ impl App {
             }
             Filter => {
                 let (editor, text) = if self.focus == Pane::List {
+                    self.filter_draft = Some(self.view().clone());
                     (Editor::Filter, self.view().filter.clone())
                 } else {
                     (Editor::PaneFilter, String::new())
@@ -706,6 +719,15 @@ impl App {
                     .queue_cursor
                     .min(self.player.queue().len().saturating_sub(1));
                 self.lyric = None;
+            }
+            Meter | VibesMode => {
+                let fx = &mut self.player.effects;
+                if a == Meter {
+                    self.notice = fx.meter.cycle().into();
+                } else {
+                    fx.mode = !fx.mode;
+                }
+                fx.clear_if_off();
             }
             Shuffle => {
                 if let Err(message) = self.player.shuffle() {

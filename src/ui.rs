@@ -6,10 +6,12 @@ pub mod welcome;
 mod context;
 mod controls;
 mod dialog;
+mod effects;
 mod help;
 mod inline;
 mod left_sidebar;
 mod list;
+mod meter;
 mod playbar;
 mod search;
 mod surface;
@@ -26,6 +28,7 @@ use crate::{
     playback::Status,
     provider::{Item, PLAYLISTS},
 };
+pub use meter::MeterFrame;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -80,6 +83,17 @@ impl Palette {
     }
 
     fn new(theme: Theme, config: &crate::config::Config, no_color: bool, preview: bool) -> Self {
+        Self::transition(theme, theme, 8, config, no_color, preview)
+    }
+
+    fn transition(
+        original: Theme,
+        theme: Theme,
+        strength: u16,
+        config: &crate::config::Config,
+        no_color: bool,
+        preview: bool,
+    ) -> Self {
         use Color::*;
         let make = |fg| Style::new().fg(fg);
         if no_color {
@@ -126,29 +140,40 @@ impl Palette {
                 cursor: select,
             };
         }
+        let base = original.colors();
         let c = theme.colors();
-        let rgb = |value: u32| {
+        let color = |value: u32| {
             let [_, r, g, b] = value.to_be_bytes();
             Rgb(r, g, b)
         };
-        let text = make(rgb(c.foreground));
-        let accent = make(rgb(c.primary));
+        let rgb = |from, to| {
+            let target = color(to);
+            if strength == 8 {
+                target
+            } else {
+                surface::tint(Some(color(from)), Some(target), strength).unwrap_or(target)
+            }
+        };
+        let text = make(rgb(base.foreground, c.foreground));
+        let accent = make(rgb(base.primary, c.primary));
         Self {
-            base: text.bg(rgb(c.base)),
-            panel: text.bg(rgb(c.panel)),
-            bar: text.bg(rgb(c.selection)),
+            base: text.bg(rgb(base.base, c.base)),
+            panel: text.bg(rgb(base.panel, c.panel)),
+            bar: text.bg(rgb(base.selection, c.selection)),
             text,
-            soft: make(rgb(c.subtext)),
-            rule: make(rgb(c.border)),
+            soft: make(rgb(base.subtext, c.subtext)),
+            rule: make(rgb(base.border, c.border)),
             focus: accent.bold(),
             label: accent.bold(),
-            select: make(rgb(c.ansi[15])).bg(rgb(c.selection)).bold(),
-            playing: make(rgb(c.tertiary)),
-            marked: make(rgb(c.secondary)).bold(),
+            select: make(rgb(base.ansi[15], c.ansi[15]))
+                .bg(rgb(base.selection, c.selection))
+                .bold(),
+            playing: make(rgb(base.tertiary, c.tertiary)),
+            marked: make(rgb(base.secondary, c.secondary)).bold(),
             brand: accent,
-            play: make(rgb(c.ansi[10])),
-            pause: make(rgb(c.ansi[9])),
-            chrome: make(rgb(c.muted)),
+            play: make(rgb(base.ansi[10], c.ansi[10])),
+            pause: make(rgb(base.ansi[9], c.ansi[9])),
+            chrome: make(rgb(base.muted, c.muted)),
             cursor: accent.bold(),
         }
     }
@@ -162,6 +187,7 @@ struct Screen<'a> {
     plain: bool,
     hits: &'a mut HitMap,
     surfaces: Surfaces,
+    graphics: bool,
 }
 
 pub fn render(buf: &mut Buffer, app: &App, no_color: bool) -> HitMap {
@@ -172,9 +198,24 @@ pub fn render(buf: &mut Buffer, app: &App, no_color: bool) -> HitMap {
 
 /// Keep the terminal's pointer capacity between frames, but discard all old targets.
 pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMap) -> Surfaces {
+    render_frame(buf, app, no_color, hits, false)
+}
+
+/// Pixel-capable terminals composite the meter between the cell backgrounds
+/// and glyphs. All other callers get a complete text frame.
+pub fn render_frame(
+    buf: &mut Buffer,
+    app: &App,
+    no_color: bool,
+    hits: &mut HitMap,
+    graphics: bool,
+) -> Surfaces {
     hits.clear();
-    let p = Palette::new(
+    let (theme, strength) = effects::theme(app);
+    let p = Palette::transition(
         app.theme(),
+        theme,
+        strength,
         &app.config,
         no_color,
         matches!(app.layer, Some(Layer::Themes(_))),
@@ -193,6 +234,7 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
         plain: app.config.ui.plain,
         hits,
         surfaces: Surfaces::default(),
+        graphics,
     };
     // The terminal can shrink between a size notification and painting.
     if app.small() || s.buf.area.width < app.width || s.buf.area.height < app.height {
@@ -258,6 +300,7 @@ pub fn render_into(buf: &mut Buffer, app: &App, no_color: bool, hits: &mut HitMa
             s.dialog(layer)
         }
     }
+    s.scramble();
     s.finish()
 }
 
@@ -584,6 +627,10 @@ impl Screen<'_> {
 
 /// A private, keyboard-only prompt. Never accept consent on a clipped screen.
 pub fn login_rect(area: Rect, title: &str, lines: &[&str], hints: &[String]) -> Rect {
+    prompt_rect(area, title, lines, hints, false)
+}
+
+fn prompt_rect(area: Rect, title: &str, lines: &[&str], hints: &[String], compact: bool) -> Rect {
     let footer = hints.join("   ");
     let w = lines
         .iter()
@@ -592,12 +639,12 @@ pub fn login_rect(area: Rect, title: &str, lines: &[&str], hints: &[String]) -> 
         .map(UnicodeWidthStr::width)
         .max()
         .unwrap_or(0)
-        .max(66);
+        .max(if compact { 34 } else { 66 });
     let w = u16::try_from(w).unwrap_or(u16::MAX).saturating_add(6);
     let h = u16::try_from(lines.len())
         .unwrap_or(u16::MAX)
-        .saturating_add(7)
-        .max(12);
+        .saturating_add(if compact { 6 } else { 7 })
+        .max(if compact { 10 } else { 12 });
     Rect::new(
         area.x.saturating_add(area.width.saturating_sub(w) / 2),
         area.y.saturating_add(area.height.saturating_sub(h) / 2),
@@ -615,6 +662,47 @@ pub fn login(
     hints: &[String],
     selected: Option<usize>,
 ) -> bool {
+    let rect = login_rect(buf.area, title, lines, hints);
+    draw_prompt(buf, config, no_color, title, lines, hints, (rect, selected))
+}
+
+/// Return click targets only when the complete review fits on screen.
+pub fn playlist_confirmation(
+    buf: &mut Buffer,
+    config: &crate::config::Config,
+    no_color: bool,
+    title: &str,
+    lines: &[&str],
+    hints: &[String],
+) -> Option<Vec<Rect>> {
+    let compact = buf.area.width < 72 || buf.area.height < 12;
+    let rect = prompt_rect(buf.area, title, lines, hints, compact);
+    if !draw_prompt(buf, config, no_color, title, lines, hints, (rect, None)) {
+        return None;
+    }
+    let mut x = rect.x + 3;
+    Some(
+        hints
+            .iter()
+            .map(|hint| {
+                let width = hint.width() as u16;
+                let button = Rect::new(x, rect.bottom() - 2, width, 1);
+                x += width + 3;
+                button
+            })
+            .collect(),
+    )
+}
+
+fn draw_prompt(
+    buf: &mut Buffer,
+    config: &crate::config::Config,
+    no_color: bool,
+    title: &str,
+    lines: &[&str],
+    hints: &[String],
+    (rect, selected): (Rect, Option<usize>),
+) -> bool {
     use ratatui::widgets::{Block, Widget};
     let p = Palette::new(config.ui.theme, config, no_color, false);
     let area = buf.area;
@@ -623,9 +711,8 @@ pub fn login(
     }
     buf.set_style(area, p.base);
     let footer = hints.join("   ");
-    let rect = login_rect(area, title, lines, hints);
     let (w, h) = (rect.width, rect.height);
-    if area.width < w || area.height < h || lines.len() > usize::from(h.saturating_sub(7)) {
+    if area.width < w || area.height < h || lines.len() > usize::from(h.saturating_sub(6)) {
         buf.set_stringn(
             area.x,
             area.y,

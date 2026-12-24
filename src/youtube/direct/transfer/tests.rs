@@ -25,7 +25,7 @@ fn resolve_again_for_denied_or_moved_links_and_retry_only_transient_failures() {
 }
 
 #[test]
-fn rejected_or_redirected_audio_prefers_another_encoding_on_the_single_refresh() {
+fn rejected_or_redirected_audio_prefers_another_encoding_on_the_first_refresh() {
     use super::super::Recovery;
     for (mime, preferred) in [
         ("audio%2Fwebm", Preferred::M4a),
@@ -36,8 +36,7 @@ fn rejected_or_redirected_audio_prefers_another_encoding_on_the_single_refresh()
         for status in [301, 302, 303, 307, 308, 403, 410] {
             let failure = check_status(status, &url).unwrap_err();
             let mut recovery = Recovery::default();
-            recovery.refresh(failure).unwrap();
-            assert_eq!(recovery.replacement, Some(preferred));
+            assert_eq!(recovery.refresh(failure), Ok(preferred));
             assert_eq!(recovery.refresh(failure), Err(failure.details()));
         }
     }
@@ -59,8 +58,7 @@ fn rejected_or_redirected_audio_prefers_another_encoding_on_the_single_refresh()
     for status in [403, 410, 503] {
         let failure = check_status(status, &url).unwrap_err();
         let mut recovery = Recovery::default();
-        recovery.refresh(failure).unwrap();
-        assert_eq!(recovery.replacement, Some(Preferred::Webm));
+        assert_eq!(recovery.refresh(failure), Ok(Preferred::Webm));
     }
 }
 
@@ -512,7 +510,7 @@ async fn unverified_redirect_discards_the_response_and_spends_only_one_fresh_res
         result = timeout(Duration::from_secs(2), async { tokio::join!(server, source.open()) }) => result.unwrap(),
     };
     let mut recovery = super::super::Recovery::default();
-    assert_eq!(recovery.refresh(result.err().unwrap()), Ok(()));
+    recovery.refresh(result.err().unwrap()).unwrap();
     let result = interrupted(
         "307 Temporary Redirect\r\nLocation: /other\r\nContent-Length: 6\r\n\r\nstuvwx",
     )
@@ -697,8 +695,7 @@ async fn fresh_mp4_resumes_a_redirected_webm_without_skipping_the_queue_entry() 
         .await
         .unwrap_err();
         assert_eq!(error.details().0, "link_moved");
-        recovery.refresh(error).unwrap();
-        assert_eq!(recovery.replacement, Some(Preferred::M4a));
+        assert_eq!(recovery.refresh(error), Ok(Preferred::M4a));
         assert!(!*ready.borrow());
         close_decoder(&mut slot).await.unwrap();
         events.send_modify(|o| o.status = Status::Recovering);

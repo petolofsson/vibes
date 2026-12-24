@@ -56,6 +56,7 @@ pub(crate) enum Target {
     Row(Pane, usize),
     Button(Action),
     ParentList,
+    CurrentList,
     Divider(bool),
     PinBrowse,
     PinInfo,
@@ -83,6 +84,14 @@ pub struct HitMap {
 impl HitMap {
     pub(crate) fn clear(&mut self) {
         self.targets.clear();
+    }
+    pub(crate) fn retain_list(&mut self) {
+        self.targets.retain(|(_, target)| {
+            matches!(
+                target,
+                Target::Row(Pane::List, _) | Target::Scrollbar(Some(Pane::List), _)
+            )
+        });
     }
     pub(crate) fn add(&mut self, area: Rect, target: Target) {
         if area.is_empty() {
@@ -349,6 +358,21 @@ impl App {
         let Some((area, target)) = hit else {
             return false;
         };
+        // Plain clicks navigate the draft. Apply it only when a row action
+        // needs the normal list, so the first click never shifts the rows.
+        if self.filtering_list()
+            && let Target::Row(Pane::List, i) = target
+        {
+            if i >= self.list_view().rows.len() {
+                return false;
+            }
+            if event.kind == MouseEventKind::Down(MouseButton::Right)
+                || (event.kind == MouseEventKind::Down(MouseButton::Left)
+                    && matches!(event.modifiers, KeyModifiers::CONTROL | KeyModifiers::SHIFT))
+            {
+                self.modal(Some(Open), None);
+            }
+        }
         match event.kind {
             ScrollUp | ScrollDown => {
                 let up = event.kind == ScrollUp;
@@ -378,7 +402,7 @@ impl App {
                         self.notice.clear();
                         if pane == Pane::List && self.music.is_some() {
                             let height = self.page();
-                            let view = &mut self.nav.view;
+                            let view = self.list_view_mut();
                             view.top = view
                                 .top
                                 .saturating_add_signed(if up { -1 } else { 1 })
@@ -465,6 +489,7 @@ impl App {
             Target::Button(action) => self.action(action),
             Target::SearchTab(tab) => self.choose_search_tab(tab),
             Target::ParentList => self.return_to_parent(),
+            Target::CurrentList => self.point_at(Pane::List),
             Target::Divider(_) | Target::PinBrowse | Target::PinInfo => unreachable!(),
             Target::Thread => return false,
             Target::Parent(index) => {
@@ -525,9 +550,9 @@ impl App {
                 match pane {
                     Pane::List => {
                         let height = self.page();
-                        let view = &mut self.nav.view;
-                        view.cursor = i;
-                        view.top = i.saturating_sub(height / 2);
+                        let view = self.list_view_mut();
+                        view.cursor = i.min(view.rows.len().saturating_sub(1));
+                        view.top = view.cursor.saturating_sub(height / 2);
                         view.ensure_visible(height);
                     }
                     Pane::Browse => self.browse = i,
@@ -544,8 +569,8 @@ impl App {
                 self.point_at(pane);
                 match pane {
                     Pane::List => {
-                        let previous = self.view().cursor;
-                        self.nav.view.cursor = i;
+                        let previous = self.list_view().cursor;
+                        self.list_view_mut().cursor = i;
                         if self.allowed(Range)
                             && let Some(Item::Track(id)) = self.view().selected()
                         {
@@ -581,6 +606,9 @@ impl App {
                         p == pane && row == i && ms.saturating_sub(at) <= 400
                     })
                 {
+                    if pane == Pane::List && self.filtering_list() {
+                        self.modal(Some(Open), None);
+                    }
                     self.action(Open);
                 } else {
                     if pane == Pane::Queue && self.allowed(MoveDown) {

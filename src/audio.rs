@@ -1,5 +1,6 @@
 //! One task owns the decoder and both sides exchange only the latest state.
 mod ipc;
+mod levels;
 mod source;
 pub use source::available;
 
@@ -72,6 +73,7 @@ impl Session {
     pub(crate) fn start(files: Files, intent: Intent) -> Self {
         let (tx, commands) = watch::channel(intent);
         let (events, rx) = watch::channel(Update {
+            levels: None,
             generation: intent.generation,
             seek: intent.seek,
             status: Status::Loading,
@@ -240,6 +242,7 @@ impl Worker {
                     finished = !retry;
                     restarted = true;
                     self.events.send_replace(Update {
+                        levels: None,
                         generation,
                         seek: desired.seek,
                         seconds: position,
@@ -344,6 +347,7 @@ mod tests {
         app.local_album = true;
         let first = app.player.intent();
         let sample = Update {
+            levels: None,
             generation: first.generation,
             seek: first.seek,
             status: Status::Playing,

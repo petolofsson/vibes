@@ -21,6 +21,10 @@ Once the player opens, vibes saves one word (`youtube`, `local` or `demo`) in a 
 
 Returning to YouTube opens the standard `vibes login` consent flow. In-app audio still requires permission. For browser audio (`--browser-player`), read-only access, a particular client file or a saved grant, supply the relevant [login options](authentication.md) again. The source preference contains no credentials, permissions, filenames or login flags.
 
+### Audio meter
+
+Press `e` to cycle through Spectrum, Echo, Tide and off. Local playback and in-app YouTube Music share the last selection. The private `audio-meter` file beside the [sidebar preferences](#sidebar-preferences) stores only the style. With `--no-config` or no key bound to `meter`, the player starts with the effect off and leaves that file alone.
+
 ### Sidebar preferences
 
 Clicking a sidebar arrow saves the two pin choices separately for YouTube Music, local playback and the demo. Linux uses `$XDG_STATE_HOME/vibes/` or `~/.local/state/vibes/`. macOS uses `~/Library/Application Support/vibes/`. The files are `youtube.sidebars`, `local.sidebars` and `demo.sidebars`. Each stores only a version and two flags. Keyboard navigation leaves these files alone. With `--no-config`, pins last for one session.
@@ -87,7 +91,7 @@ The player detects a settings directory created by `vibes config init` after lau
 
 ## Sign-in and cache
 
-Use [`login --remember`](authentication.md#remember-a-sign-in) on each launch to opt into system credential storage. The Desktop client file is separate from TOML. Changing the audio, radio or cache options can require a new agreement. The [playlist cache](authentication.md#playlist-cache) uses a private OS cache directory and survives a restart. Use `login --no-cache` to bypass it for one session.
+Select [Remember me](authentication.md#remember-a-sign-in) during sign-in for automatic return with `vibes`. The user state file `remember-youtube` holds only the lookup preference. The OS keyring holds the refresh token. The Desktop client file is separate from TOML. Changing the audio, radio or cache options can require a new agreement. The [playlist cache](authentication.md#playlist-cache) uses a private OS cache directory and survives a restart. Use `login --no-cache` to bypass it for one session.
 
 ## Proposed extensions
 

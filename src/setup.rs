@@ -1,5 +1,6 @@
-//! Offline setup installs the theme collection without changing active preferences.
+//! Offline setup installs the CLI and theme collection without changing active preferences.
 pub mod chooser;
+mod command;
 use crate::{audio, cli::success};
 use serde::Serialize;
 use serde_json::json;
@@ -65,6 +66,17 @@ pub fn report(json: bool, tty: bool, config: &Config, check: bool) -> ExitCode {
             }
         }
     };
+    let command = match command::report(check) {
+        Ok(report) => report,
+        Err(_) => {
+            return crate::cli::fail(
+                json,
+                1,
+                "command_install_failed",
+                "Cannot check or install ~/.local/bin/vibes. Check HOME, directory ownership, permissions and links.",
+            );
+        }
+    };
     let theme_status = match &themes {
         None => "Terminal theme installation skipped".to_owned(),
         Some(result) => format!(
@@ -96,15 +108,17 @@ pub fn report(json: bool, tty: bool, config: &Config, check: bool) -> ExitCode {
         json,
         json!({
             "terminal":tty, "network":"skipped", "demo":true, "keys":keys, "terminal_themes":themes,
-            "mpv":mpv_status(trusted), "youtube_music":YOUTUBE_MUSIC,
+            "mpv":mpv_status(trusted), "youtube_music":YOUTUBE_MUSIC, "command":command,
         }),
         &format!(
             "vibes setup · offline\n\
+             {}\n\
              Run vibes --demo for the silent demo.\n\
              {}\n\n\
              Local playback · mpv ({})\n{local}\n\n\
              YouTube Music · limited preview\n{blockers}\n\n\
              {theme_status}\nActive terminal settings unchanged.",
+            command.message(),
             hints.join("   "),
             mpv_status(trusted)
         ),

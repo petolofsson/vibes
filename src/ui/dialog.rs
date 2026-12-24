@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::panel::{Choice, Setting};
 use search::SearchField;
 
 enum Header<'a> {
@@ -7,6 +8,37 @@ enum Header<'a> {
 }
 
 impl Screen<'_> {
+    fn panel_row(&self, label: &str, choice: Choice) -> String {
+        let Choice::Adjust(setting) = choice else {
+            return label.into();
+        };
+        let value = self.app.setting_value(setting);
+        let width = usize::from(self.area.width.min(64) - 5);
+        // Keep labels stable as values change. The longest toggle row needs 34 cells.
+        if width >= 34 && label.width() + 7 + value.width() <= width {
+            return format!("{label}   /   {value}");
+        }
+        let short = match setting {
+            Setting::Theme => "Theme",
+            Setting::Timer => "Sleep",
+            Setting::Speed => "Speed",
+            Setting::Normalize => "Normalize",
+            Setting::Quality => "Quality",
+            Setting::Record | Setting::RecordHistory => "History",
+            Setting::SaveQueue => "Save queue",
+        };
+        let value = match value.as_str() {
+            "Data saver" if width < 20 => "Saver",
+            "Unavailable" => "N/A",
+            value => value.strip_prefix("Vibes ").unwrap_or(value),
+        };
+        if short.width() + 3 + value.width() <= width {
+            format!("{short} / {value}")
+        } else {
+            format!("{short} {value}")
+        }
+    }
+
     fn playlist_source(&self) -> (String, String, Option<String>) {
         let a = self.app;
         let Some(picker) = a.playlist_picker() else {
@@ -118,7 +150,7 @@ impl Screen<'_> {
                             if a.is_spotify() {
                                 "Clears on exit. No Spotify changes."
                             } else {
-                                "Clears on exit. No YouTube changes."
+                                "Confirm to save on YouTube."
                             }
                             .into(),
                         ));
@@ -142,6 +174,8 @@ impl Screen<'_> {
                     format!("ADD   /   {scope}")
                 } else if a.library.is_some() {
                     "ADD / LOCAL".into()
+                } else if a.music_page().is_some() && !a.is_spotify() {
+                    "ADD / YTM".into()
                 } else if a.music_page().is_some() || a.is_local() {
                     "ADD / COPY".into()
                 } else {
@@ -178,7 +212,11 @@ impl Screen<'_> {
                 }
             }
             Layer::Panel(panel, n) => {
-                lines = panel.rows.iter().map(|(text, _)| text.clone()).collect();
+                lines = panel
+                    .rows
+                    .iter()
+                    .map(|(text, choice)| self.panel_row(text, *choice))
+                    .collect();
                 selected = *n;
                 &panel.title
             }

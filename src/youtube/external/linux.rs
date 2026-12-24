@@ -1,4 +1,6 @@
-//! One short-lived connection per explicit command. No desktop discovery on startup.
+//! Only explicit commands use short-lived desktop connections.
+pub(super) mod browser;
+pub(super) mod kwin;
 use super::{Command, Status, TrackId};
 use crate::desktop::local_bus;
 use crate::youtube::callback::SignInLink;
@@ -19,17 +21,22 @@ const CALL: Duration = Duration::from_millis(450);
 static WORKER: Semaphore = Semaphore::const_new(1);
 
 enum Request {
-    Open(String),
+    Open(String, Option<String>),
     Control(TrackId, Command),
 }
 
 pub(super) async fn sign_in(link: &SignInLink) -> Status {
-    dispatch(Request::Open(link.as_str().to_owned())).await
+    // A terminal app has no Wayland surface or input serial of its own.
+    // Forward a launcher-provided activation token only for the sign-in handoff.
+    let activation = std::env::var("XDG_ACTIVATION_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains(char::is_control));
+    dispatch(Request::Open(link.as_str().to_owned(), activation)).await
 }
 
 pub(super) async fn send(track: &TrackId, command: Command) -> Status {
     dispatch(match command {
-        Command::Open => Request::Open(track.link()),
+        Command::Open => Request::Open(track.link(), None),
         _ => Request::Control(track.clone(), command),
     })
     .await
@@ -40,7 +47,7 @@ async fn dispatch(request: Request) -> Status {
         return Status::Unconfirmed;
     };
     let limit = Duration::from_secs(match request {
-        Request::Open(_) => 15,
+        Request::Open(..) => 15,
         Request::Control(..) => 4,
     });
     let deadline = Instant::now() + limit;
@@ -50,7 +57,9 @@ async fn dispatch(request: Request) -> Status {
         let active = || !tx.is_closed() && Instant::now() < deadline;
         let status = match local_bus().and_then(|addr| Connection::new_address(&addr).ok()) {
             Some(bus) => match request {
-                Request::Open(uri) => open(&bus, &uri, active).unwrap_or(Status::Manual),
+                Request::Open(uri, activation) => {
+                    open(&bus, &uri, activation, active).unwrap_or(Status::Manual)
+                }
                 Request::Control(track, command) => {
                     control(&bus, &track, command, active).unwrap_or(Status::Unconfirmed)
                 }
@@ -72,7 +81,19 @@ fn owner(bus: &Connection, name: &str) -> Option<BusName<'static>> {
     BusName::new(unique).ok().filter(|n| n.starts_with(':'))
 }
 
-fn open(bus: &Connection, uri: &str, active: impl Fn() -> bool) -> Option<Status> {
+fn open(
+    bus: &Connection,
+    uri: &str,
+    activation: Option<String>,
+    active: impl Fn() -> bool,
+) -> Option<Status> {
+    let mut options = PropMap::new();
+    if let Some(token) = activation {
+        options.insert(
+            "activation_token".into(),
+            dbus::arg::Variant(Box::new(token)),
+        );
+    }
     let portal = bus.with_proxy(
         PORTAL,
         "/org/freedesktop/portal/desktop",
@@ -85,7 +106,7 @@ fn open(bus: &Connection, uri: &str, active: impl Fn() -> bool) -> Option<Status
         .method_call(
             "org.freedesktop.portal.OpenURI",
             "OpenURI",
-            ("", uri, PropMap::new()),
+            ("", uri, options),
         )
         .ok()?;
     // The method returns a request, not the result. Keep the connection alive for its

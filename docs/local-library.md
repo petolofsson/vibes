@@ -24,7 +24,7 @@ Right-click a song in the main list or highlight it and press **F10**. The heade
 
 **Record history** starts off. Enable it under **Menu → Settings** to record confirmed playback starts. Repeated updates and pausing and resuming the same play count once. **Listening history** keeps the latest 500 starts with timestamps. **Listening statistics**, **Recently played** and **Most played** use that window. Select a row to play it. Switching history off keeps previous entries. **Clear listening history** clears entries and statistics after confirmation.
 
-Only `play --library` uses this file. Ordinary playback, the demo and signed-in sessions leave it alone. Signed-in edits remain session copies. The local library sends no changes, history or ratings to a provider.
+Only `play --library` uses this file. Ordinary playback, the demo and signed-in sessions leave it alone. [YouTube Music additions](navigation.md#add-to-a-playlist) are saved separately on YouTube. The local library sends no changes, history or ratings to a provider.
 
 The private, unencrypted file is `$XDG_STATE_HOME/vibes/library/local.json` (normally `~/.local/state/vibes/library/local.json`). It contains absolute paths, playlists, likes, favourites, ratings, the history preference, any recorded starts and the queue position. The player saves imports, checks for changes every ten seconds and saves on exit. A crash can lose changes since the last save.
 

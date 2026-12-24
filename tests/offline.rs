@@ -534,6 +534,7 @@ fn one_radio_mix_after_natural_album_end_only() {
     let finish = |a: &mut App| {
         let intent = a.player.intent();
         a.player.apply(Update {
+            levels: None,
             generation: intent.generation,
             seek: intent.seek,
             status: Status::Ended,

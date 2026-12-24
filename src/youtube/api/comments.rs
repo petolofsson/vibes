@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::json;
 use vibes::{app::Comment, clean};
 
+#[derive(Clone)]
 pub(in crate::youtube) struct Post {
     pub id: String,
     pub message: Comment,

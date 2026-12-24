@@ -2,6 +2,59 @@
 
 ## Unreleased
 
+### 2026-12-24 · YouTube Music playlists
+
+- Right-click a song in your own playlist or open **F10 → Remove from playlist**. Review the entry, then click **Remove** or press **Ctrl+D**. Playback and the queue stay intact.
+- Remembered sign-ins with editing enabled need a fresh agreement for removal. Google permissions are unchanged.
+
+### 2026-12-24 · List navigation
+
+- Click the parent name in the header to go back. Click the current title to focus the list.
+- Click a match to select it while typing in Filter. Double-click to play it without pressing Enter first.
+
+### 2026-12-24 · Running player controls
+
+- Control YouTube Music from a second Linux terminal with `now`, `play`, `pause`, `next`, `prev`, `volume`, `queue` and `add`. Try `vibes play "Teardrop"` to play a song by title. [Command guide](README.md#control-the-running-player).
+
+### 2026-12-24 · Audio meter
+
+- Press `e` to choose Spectrum, Echo, Tide or off. In-app YouTube Music and local playback remember the same choice between launches.
+
+### 2026-12-24 · CLI installation
+
+- Run `./target/release/vibes setup` to make the command available outside the build directory. Setup preserves existing entries and reports whether this build is on `PATH`.
+
+### 2026-12-24 · YouTube sign-in
+
+- Select **Remember me** before signing in to return with `vibes` for up to seven days. Use `vibes logout` to forget the saved sign-in.
+- Agree and Retry request a new window in supported default browsers on Linux. Other browsers keep the desktop portal and manual link options.
+
+### 2026-12-23 · Audio meter
+
+- Press `e` during in-app playback to cycle through three animated playbar backgrounds. Spectrum shows rising columns, Echo scrolls past beats to the left and Tide blends rolling waves. A fourth press switches the meter off.
+
+### 2026-12-23 · YouTube Music playlists
+
+- Ctrl+A now saves songs to playlists you own after confirmation. The picker checks for duplicates and asks before adding another copy. Remembered sign-ins with editing enabled require a fresh agreement.
+- Run `vibes add` on Linux to open the picker for the playing or paused song in the running in-app player.
+
+### 2026-12-23 · Settings
+
+- Click a setting or press Enter to cycle through its values without closing the panel. The selected row shows the new value. Reloading configuration also keeps Settings open.
+
+### 2026-12-23 · Playback recovery
+
+- If two audio links are denied mid-song, vibes waits about two seconds and tries once more to resume where you left off. Pause, Stop and Skip still work during recovery.
+
+### 2026-12-23 · Info tabs
+
+- In-app YouTube playback prepares Lyrics, Related and enabled public comments for the playing song, plus Lyrics for the next song. Replies load when you open a thread.
+- Review the updated data sharing agreement on your next in-app sign-in. Use `--read-only` to keep comments private.
+
+### 2026-12-23 · Playlist filter
+
+- Opening a playlist from Playlists clears the filter. Press Esc to see all playlists again with your choice highlighted.
+
 ### 2026-12-21 · Private YouTube playback
 
 - Reuse the anonymous resolver and try combined formats when audio-only streams are unavailable. Video stays off.

@@ -120,6 +120,7 @@ fn printable(value: &str, max: usize) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 enum Error {
     Vault,
+    SignInPreference,
     Missing,
     Private,
     Invalid,
@@ -154,6 +155,11 @@ impl Error {
                 3,
                 "keyring_unavailable",
                 "Cannot access saved sign-in. Unlock the system keyring or use vibes login without --remember. On Linux check secret-tool and Secret Service.",
+            ),
+            Self::SignInPreference => (
+                3,
+                "sign_in_preference",
+                "Cannot update automatic sign-in. Check permissions on the vibes state directory. Use vibes login --remember to check the keyring or vibes logout to forget a saved sign-in.",
             ),
             Self::Missing => (
                 3,
@@ -269,6 +275,7 @@ pub struct LoginOptions {
     pub comments: bool,
     pub no_cache: bool,
     pub remember: bool,
+    pub auto_resume: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -288,6 +295,7 @@ pub fn login(
 ) -> ExitCode {
     let LoginOptions {
         music_home: _,
+        auto_resume: _,
         authorized_audio,
         comments,
         no_cache,

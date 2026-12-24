@@ -23,19 +23,25 @@ def sample(path, seconds):
 
 
 class Player:
-    def __init__(self, *files, width=120, height=35, fixture=False, device=False, state=None):
+    def __init__(self, *files, width=120, height=35, fixture=False, device=False, state=None, home=None, no_config=True):
         self.fd, self.tty = pty.openpty()
         self.grid = [bytearray(b" " * width) for _ in range(height)]
         self.width = width
         self.x = self.y = 0
         termios.tcsetwinsize(self.tty, (height, width))
         self.old = termios.tcgetattr(self.tty)
-        args = [BINARY, "--no-config", "--plain", "play"]
+        args = [BINARY]
+        if no_config:
+            args.append("--no-config")
+        args.extend(["--plain", "play"])
         if not device:
             args.append("--silent")
         if fixture:
             args.append("--fixture")
         env = dict(ENV, VIBES_CANARY="secret-canary", MPV_HOME="/bad-canary")
+        if home is not None:
+            base = str(home.resolve())
+            env.update(HOME=base, XDG_CONFIG_HOME=base, XDG_STATE_HOME=base, XDG_CACHE_HOME=base)
         if state is not None:
             env["XDG_STATE_HOME"] = str(state.resolve())
             args.append("--library")
@@ -88,6 +94,8 @@ class Player:
         def ready(screen):
             row = screen.splitlines()[-5]
             center = (self.width - len(title)) // 2
+            # Leave room for [+], the volume control, Repeat and Shuffle.
+            center = min(center, self.width - 5 - 8 - 15 - 6 - len(title))
             return row.startswith(icon, start) and row.startswith(f" {title} ", center - 1)
 
         return self.send(keys, ready)
@@ -166,6 +174,25 @@ def headless(first, short):
                 proc.kill()
 
 
+def meter_resume(root, first):
+    home = root / "meter-home"
+    home.mkdir(mode=0o700)
+    saved = home / "vibes/audio-meter"
+    for style in ("spectrum", "echo", "tide", "off", "spectrum"):
+        with Player(first, home=home, no_config=False) as p:
+            p.track("first.wav")
+            p.send(b"e")
+            p.close()
+        assert saved.read_text() == style + "\n", style
+        if style == "echo":
+            with Player(first, home=home) as p:
+                p.track("first.wav")
+                p.send(b"e")
+                p.close()
+            assert saved.read_text() == "echo\n"
+    print("meter cycle across launches, off and --no-config passed")
+
+
 def library_resume(root, first, second):
     state = root / "state"
     with Player(first, second, state=state) as p:
@@ -215,9 +242,9 @@ def controls(first, second):
             assert p.seconds() == expected, (key, p.seconds())
         p.send(b"+", "########.-  83%")
         p.send(b"m", "MUTED  83%")
-        p.send(mouse(65, p.width - 5, len(p.grid) - 4), "MUTED  80%")
+        p.send(mouse(65, p.width - 13, len(p.grid) - 4), "MUTED  80%")
         p.send(b"m", "########--  80%")
-        p.send(mouse(64, p.width - 5, len(p.grid) - 4), "########.-  83%")
+        p.send(mouse(64, p.width - 13, len(p.grid) - 4), "########.-  83%")
         p.send(b"-", "########--  80%")
         p.send(b"-" * 24, "----------   0%")
         p.send(b"+", ".---------   3%")
@@ -389,6 +416,7 @@ def main():
         sample(first, 60)
         sample(second, 45)
         sample(short, 1)
+        meter_resume(root, first)
         headless(first, short)
         source_errors(root)
         resize_with_lyrics()

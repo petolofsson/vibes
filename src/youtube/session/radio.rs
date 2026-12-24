@@ -209,6 +209,7 @@ mod tests {
     fn end(app: &mut App, radio: &mut Radio) {
         let intent = app.player.intent();
         app.player.apply(Update {
+            levels: None,
             status: Status::Ended,
             generation: intent.generation,
             seek: intent.seek,

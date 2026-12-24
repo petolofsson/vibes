@@ -65,7 +65,7 @@ impl App {
         let keys = &self.config.keys;
         let single = if editing {
             keys.find_editor(&key).or_else(|| {
-                if matches!(self.layer, Some(Layer::Help(_))) {
+                if self.filtering_list() || matches!(self.layer, Some(Layer::Help(_))) {
                     return keys.find(&key).filter(|a| matches!(a, PageUp | PageDown));
                 }
                 // In the playlist filter, printable aliases still belong to the query.
@@ -85,7 +85,13 @@ impl App {
         }
         if editing {
             if let Some(action) = single {
-                self.modal(Some(action), None);
+                if self.filtering_list()
+                    && matches!(action, Up | Down | First | Last | PageUp | PageDown)
+                {
+                    self.move_cursor(action, 1);
+                } else {
+                    self.modal(Some(action), None);
+                }
             }
             return;
         }

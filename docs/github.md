@@ -4,7 +4,7 @@
 
 The owner reviews the latest diff and the **Ready for review** check on every contributor PR. Leave auto-merge off. The check reports CI results only. Review edits to the workflow, scripts, manifests, lockfile and CODEOWNERS as carefully as player changes.
 
-This private personal repository initially has one writer. [Personal repository collaborators](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository) get write access. Keep the owner as the only writer until [branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) is available and verified. GitHub requires a supporting plan for private repositories. A template or [CODEOWNERS](../.github/CODEOWNERS) file alone cannot enforce approval.
+This personal repository initially has one writer. [Personal repository collaborators](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository) get write access. Keep the owner as the only writer until [branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) is available and verified. A template or [CODEOWNERS](../.github/CODEOWNERS) file alone cannot enforce approval.
 
 After the first successful workflow run and the owner file lands on main, configure a rule for `main` under **Settings → Rules**.
 
@@ -17,7 +17,7 @@ After the first successful workflow run and the owner file lands on main, config
 
 The [workflow](../.github/workflows/ci.yml) runs on PRs into main and pushes to main. It uses hosted runners, read-only repository access, pinned action commits and checksum-verified tools. Keep accounts and secrets out of CI. Linux exercises minimal, default and full features, including the synthetic Spotify callback. macOS runs default tests and full-feature Clippy. A required Linux job builds on Ubuntu 22.04. It runs both player configurations through doctor, setup, settings and demo search, then checks the Spotify executable starts in Debian 13, Arch, CachyOS and Ubuntu 22.04, 24.04 and 26.04 containers. Host-only ignored cases, native packaging, playback, signing and live authorization remain separate [release checks](phase-6.md#repeat-the-checks).
 
-After successful main checks, Actions builds two private Linux x86_64 previews on Ubuntu 22.04. Each download contains an archive and SHA-256 checksum. The archive includes a commit ID, compiler details and instructions. Artifacts expire after seven days. There is no automatic release, deployment or invitation.
+The public repository skips the private preview job. In a private repository, after successful main checks, Actions builds two Linux x86_64 previews on Ubuntu 22.04. Each download contains an archive and SHA-256 checksum. The archive includes a commit ID, compiler details and instructions. Artifacts expire after seven days. There is no automatic release, deployment or invitation.
 
 ## Invite a Spotify tester
 

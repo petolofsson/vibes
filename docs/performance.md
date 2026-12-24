@@ -25,6 +25,88 @@
 
 ## Results
 
+### YouTube Data API quota
+
+**Phase 6.1 · 2026-12-24 · Offline estimate.** One listener starts vibes with Remember me, opens one 250-song playlist and plays 15 different four-minute songs. Assume at most 50 owned playlists, full pages, no other browsing, no changes or errors, a fresh one-hour access token and successful renewal. Comments stays closed. A warm cache holds the complete, unchanged collection and playlist checked within the last day.
+
+| First hour | Cold cache | Warm cache |
+|---|---:|---:|
+| Channel checks at startup and renewal | 2 | 2 |
+| Owned playlists, including scheduled checks | 2 | 2 |
+| Playlist entries, up to 50 per page | 5 | 0 |
+| Background comments | 15 | 15 |
+| **Total units** | **24** | **19** |
+| Total with `--read-only` | 9 | 4 |
+| Total with one confirmed addition to another 250-song playlist | 81 | 76 |
+
+The [Google quota table](https://developers.google.com/youtube/data/determine_quota_cost) gives these methods a shared default budget of 10,000 units per project per day, resetting at midnight Pacific time. Each list page costs one unit. At this rate, the entire budget covers about 416 cold or 526 warm one-hour sessions per day. Leave room for other activity and failed requests. The figures describe launches, so longer sessions have a different average.
+
+**Reproduce the background counts** with `cargo test --locked --offline --bin vibes first_hour_background_reads`. The [test](../src/youtube/session/tests/info_tabs.rs) advances a simulated clock with a fake account and a temporary cache. It counts 15 comment reads with either cache, zero without public comments and 60 when switching to a new song every minute. It also counts one background collection check after a cold foreground load and two after a warm start. The table adds the foreground pages and [channel checks](../src/youtube/api.rs) from code inspection. The OAuth exchange itself doesn't use Data API units. This estimate excludes separate services used for search, audio, lyrics and recommendations. No live project counters were sampled.
+
+**What changes the total**
+
+- [Comment preloading](../src/youtube/session/comments.rs) starts after two seconds of playback and a 350 ms delay. Up to eight tracks stay in memory for five minutes. Replaying a cached song can save a read. Long songs may trigger another read after expiry. Opening replies can add up to five pages. Preparing and publishing a comment or reply costs one channel check plus 50 units before any refresh.
+- [Adding to a playlist](../src/youtube/session/playlist.rs) checks the owned lists, reads the destination for duplicates and checks the channel before confirmation. In this example that costs seven reads even if cancelled at confirmation. Each confirmed song adds 50 units. A five-song batch costs 257 units including checks. Removing one entry uses the same ownership, playlist and channel checks plus 50 units for the confirmed [removal](https://developers.google.com/youtube/v3/docs/playlistItems/delete).
+- [Highlighting an uncached playlist](../src/youtube/session/preload.rs) can cost a page after 450 ms. Opening it can reuse that page. Changes and older cached entries can trigger [extra checks](../src/youtube/session/sync.rs). The sync budget covers only background reconciliation.
+
+Loading comments only when opened would save 15 units here while keeping playlist edits available. This is a proposed change. The existing `--read-only` option also disables edits.
+
+### Audio meter
+
+**Phase 6.1 · Linux · 2026-12-23.** Short runs on a modified `1b384e8` checkout, default release, Rust 1.96.0, Ryzen 7 9800X3D, Linux 7.3.7-2-cachyos, mpv 0.42.0 with silent output. A 120×35 truecolor PTY played a 64-entry local queue of generated stereo tones with decaying envelopes at 80, 900 and 5200 Hz. After one second of settling per state, measure elapsed scheduler time across each process's threads from procfs, PTY bytes per second and total completed frames. CPU is a percentage of one core.
+
+The revised meter run advertised a direct Rex session to exercise the graphics path. The second effect now changes text and colors across the entire screen. Replaying captured bytes through Ghostty VT with 12×24 cells showed a single 1416×120 pixel meter spanning the rounded playbar below the text during playback and none while paused or disabled. The measurements exclude the terminal emulator and replay.
+
+| State | Seconds | Core CPU | mpv CPU | PTY B/s | Frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 5 | 0.030% | 0.170% | 190 | 5 |
+| Spectrum | 5 | 0.230% | 0.335% | 26,055 | 45 |
+| Echo | 5 | 0.357% | 0.488% | 52,554 | 47 |
+| Tide | 5 | 0.311% | 0.385% | 18,882 | 45 |
+| Tide paused | 3 | 0.000% | 0.002% | 0 | 0 |
+| Tide and second effect | 5 | 0.430% | 0.317% | 167,158 | 43 |
+| Second effect only | 5 | 0.259% | 0.310% | 156,279 | 48 |
+| Last shortcut removed during playback | 5 | 0.034% | 0.208% | 190 | 5 |
+
+Before extending the meter into the border cells, the same test used a 1392×72 pixel placement.
+
+| State | Seconds | Core CPU | mpv CPU | PTY B/s | Frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 5 | 0.032% | 0.165% | 190 | 5 |
+| Spectrum | 5 | 0.210% | 0.308% | 26,336 | 47 |
+| Echo | 5 | 0.258% | 0.312% | 52,453 | 46 |
+| Tide | 5 | 0.254% | 0.306% | 19,160 | 42 |
+| Tide paused | 3 | 0.000% | 0.002% | 0 | 0 |
+| Tide and second effect | 5 | 0.461% | 0.355% | 168,828 | 45 |
+| Second effect only | 5 | 0.266% | 0.327% | 142,096 | 44 |
+| Last shortcut removed during playback | 5 | 0.030% | 0.156% | 190 | 5 |
+
+The previous text-only implementation and original second effect gave these results.
+
+| State | Seconds | Core CPU | mpv CPU | PTY B/s | Frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 5 | 0.033% | 0.196% | 190 | 5 |
+| Spectrum | 5 | 0.132% | 0.343% | 28,045 | 46 |
+| Echo | 5 | 0.132% | 0.316% | 24,927 | 44 |
+| Tide | 5 | 0.137% | 0.320% | 17,125 | 43 |
+| Tide paused | 3 | 0.000% | 0.002% | 0 | 0 |
+| Tide and second effect | 5 | 0.175% | 0.383% | 21,401 | 44 |
+| Second effect only | 5 | 0.133% | 0.350% | 4,175 | 45 |
+| Last shortcut removed during playback | 5 | 0.036% | 0.215% | 190 | 5 |
+
+The full backgrounds increased terminal traffic. For comparison, the earlier meter occupied only the volume blocks in the same setup.
+
+| State | Seconds | Core CPU | mpv CPU | PTY B/s | Frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 6 | 0.029% | 0.156% | 190 | 6 |
+| Meter | 6 | 0.093% | 0.299% | 2,204 | 52 |
+| Both effects | 6 | 0.123% | 0.306% | 6,245 | 54 |
+| Both paused | 3 | 0.000% | 0.001% | 0 | 0 |
+| Second effect only | 6 | 0.120% | 0.297% | 4,279 | 53 |
+| Last shortcut removed during playback | 5 | 0.030% | 0.166% | 192 | 5 |
+
+Core CPU stayed below the 1% playback target in this sample. Verify sustained CPU, memory, terminal traffic and audible synchronization during a requested streaming review. This run used no live provider, audio device or terminal emulator.
+
 ### Private audio transitions
 
 **Phase 6.1 · Linux · 2026-12-17** — Default release tests on a modified `915b415` checkout. CachyOS 7.3.7-2-cachyos x86_64, Ryzen 7 9800X3D, 16 logical CPUs, performance governor, 30.5 GiB RAM, Rust 1.96.0, mpv 0.42.0 with null output and FFmpeg 9.1. Cargo.lock SHA-256 `a4f0f8404681e4b5318abc256020649df20c6f6579cdbddcd05978714297b65e`. Other jobs could run concurrently. No terminal rendering, resolver, live provider, credentials or hardware output.

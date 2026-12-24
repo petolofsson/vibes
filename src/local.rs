@@ -110,7 +110,7 @@ pub(crate) fn apply_update(
         app.refresh_library();
     }
     let current = app.player.intent();
-    if before.generation != current.generation {
+    if before.generation != current.generation || before.analyze != current.analyze {
         if effect == UpdateEffect::Ended {
             app.lyric = None;
         }

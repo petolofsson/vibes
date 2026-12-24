@@ -1,3 +1,4 @@
+mod remote;
 use crate::{audio, local, setup, terminal, youtube};
 use clap::{Parser, Subcommand, error::ErrorKind};
 use serde_json::{Value, json};
@@ -18,7 +19,8 @@ use vibes::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "vibes · terminal music player (choose a source or reopen the last one)"
+    about = "vibes · terminal music player (choose a source or reopen the last one)",
+    after_help = "Control a running YouTube Music player on Linux from another terminal:\n  vibes now       vibes play       vibes pause       vibes next       vibes prev\n  vibes queue     vibes volume 70  vibes play \"Teardrop\"  vibes add"
 )]
 struct Cli {
     /// Start the silent offline demo
@@ -53,7 +55,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Play trusted local WAV, FLAC, MP3 or Ogg audio with system mpv (Linux)
+    /// Show the current song, artist, playback state and progress
+    #[command(alias = "now-playing")]
+    Now,
+    /// Resume playback, play a song by title, or open local audio files
+    #[command(
+        after_help = "Examples:\n  vibes play\n  vibes play \"Teardrop\"\n  vibes play ./song.flac\n  vibes play --library"
+    )]
     Play {
         /// Allow your local Linux desktop session to observe timing and control playback
         #[arg(long)]
@@ -79,12 +87,29 @@ enum Command {
         /// Import files into a private local library, or restore its paused queue
         #[arg(long, conflicts_with_all=["background","lyrics","fixture","album"])]
         library: bool,
-        #[arg(required_unless_present="library",num_args=1..=400)]
+        /// One quoted song title for YouTube Music, or trusted local WAV, FLAC, MP3 or Ogg files
+        #[arg(value_name="TITLE_OR_FILE",num_args=0..=400)]
         files: Vec<PathBuf>,
     },
+    /// Pause playback
+    Pause,
+    /// Play the next song
+    Next,
+    /// Play the previous song
+    #[command(alias = "previous")]
+    Prev,
+    /// Set player volume from 0 to 100
+    Volume {
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=100))]
+        percent: u8,
+    },
+    /// List upcoming songs in playback order
+    Queue,
+    /// Choose a playlist for the current song in the running YouTube Music player
+    Add,
     /// Remove the remembered YouTube sign-in from this OS account
     Logout,
-    /// YouTube Music with in-app audio and public comments (private Linux preview)
+    /// YouTube Music with audio, playlist edits and public comments (private Linux preview)
     #[command(long_flag = "youtube")]
     Login {
         /// Check registration offline and, with --authorized-audio, verify the yt-dlp version
@@ -126,9 +151,9 @@ enum Command {
     },
     /// Report offline capabilities without launching tools
     Doctor,
-    /// Choose a music source, install terminal themes and report capabilities
+    /// Install the vibes command and terminal themes, report capabilities and choose a source
     Setup {
-        /// Check capabilities without installing themes
+        /// Check capabilities without installing the command or themes
         #[arg(long)]
         check: bool,
     },
@@ -138,8 +163,6 @@ enum Command {
         action: ConfigCommand,
     },
     Version,
-    /// Check for a controllable session
-    NowPlaying,
 }
 #[derive(Subcommand)]
 enum ConfigCommand {
@@ -209,6 +232,25 @@ pub(crate) fn run() -> ExitCode {
             4,
             "spotify_unavailable",
             "Spotify requires the separate test build. Run ./vibes --spotify there. See INSTALL_SPOTIFY_STREAM.md",
+        );
+    }
+    if let Some(request) = cli.cmd.as_ref().and_then(remote::request) {
+        if cli.demo {
+            return fail(
+                json,
+                2,
+                "invalid_input",
+                "Run player controls outside the demo",
+            );
+        }
+        return remote::run(request, json);
+    }
+    if matches!(&cli.cmd, Some(Command::Play { files, library:false, .. }) if files.is_empty()) {
+        return fail(
+            json,
+            2,
+            "invalid_input",
+            "Supply a file for local playback options",
         );
     }
     if matches!(cli.cmd, Some(Command::Logout)) {
@@ -363,13 +405,24 @@ pub(crate) fn run() -> ExitCode {
                     music_home,
                     comments: !read_only,
                     remember,
+                    auto_resume: false,
                     no_cache,
                 },
                 (source, input),
             )
         }
-        Some(Command::Logout | Command::Cache { .. }) => {
-            unreachable!("cache commands handled before settings")
+        Some(
+            Command::Now
+            | Command::Pause
+            | Command::Next
+            | Command::Prev
+            | Command::Volume { .. }
+            | Command::Queue
+            | Command::Add
+            | Command::Logout
+            | Command::Cache { .. },
+        ) => {
+            unreachable!("commands handled before settings")
         }
         Some(Command::Version) => success(json, json!({"version":version}), version),
         Some(Command::Config { .. }) => {
@@ -426,12 +479,6 @@ pub(crate) fn run() -> ExitCode {
                 ),
             )
         }
-        Some(Command::NowPlaying) => fail(
-            json,
-            5,
-            "no_session",
-            "No controllable session in the offline demo",
-        ),
         Some(Command::Play {
             ref files,
             fixture,
@@ -481,6 +528,7 @@ fn choose(
                 music_home: None,
                 comments: true,
                 remember: false,
+                auto_resume: source.path().is_some(),
                 no_cache: false,
             },
             (source, input),

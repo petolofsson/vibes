@@ -82,7 +82,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut library = Library::default();
         let mut app = App::music(self.config.clone(), self.authorized_audio);
         if let Some(settings) = &mut self.settings {
-            settings.restore_pins(&mut app).await;
+            settings.restore_preferences(&mut app).await;
         }
         let mut groups = super::super::catalog::browse::GROUPS;
         let personal = match self.home_choice().await? {
@@ -212,6 +212,13 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         if self.authorized_audio && !cfg!(test) {
             streams.warm_resolver();
         }
+        let listener = if self.authorized_audio && !cfg!(test) {
+            crate::control::listen()
+        } else {
+            None
+        };
+        let mut incoming = Box::pin(crate::control::receive(&listener, None));
+        let mut controls = remote::Controls::default();
         let mut hits = HitMap::default();
         let start = Instant::now();
         let mut dirty = true;
@@ -277,9 +284,14 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     &mut hits,
                     |app| {
                         // Visibility depends on the new size. Actual reads run in the event loop.
-                        related.sync(app, &library, self.prepare_allowed || self.catalog_allowed);
-                        lyrics.sync(app, &library, self.prepare_allowed || self.catalog_allowed);
-                        thread.sync(app, &library, session);
+                        let info = info::Info::for_player(
+                            &app.player,
+                            self.prepare_allowed && self.catalog_allowed,
+                        );
+                        let catalog = self.prepare_allowed || self.catalog_allowed;
+                        related.sync(app, &mut library, catalog, info.related);
+                        lyrics.sync(app, &library, catalog, &info);
+                        thread.sync(app, &library, session, info.comments);
                     },
                 )?;
                 if !loading.opening() {
@@ -361,6 +373,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 }
                 (config, _) = reload => {
                     app.reconfigure(config);
+                    self.drive(&app,&library,before,&mut streams,false,&mut start_audio).await?;
                     self.config = app.config.clone();
                     if !self.config.ui.audio_cache { streams.cache = None; }
                     if let Some(guard) = &mut self.guard {guard.capture(self.config.ui.mouse).map_err(|_| Failure::Capture)?;}
@@ -374,6 +387,14 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     continue;
                 }
                 update = update => {
+                    if crate::terminal::frame::levels(
+                        &mut self.screen, self.guard.as_deref_mut(), &mut app, self.mono, &mut hits, update,
+                    )? {
+                        if before.analyze != app.player.intent().analyze {
+                            self.drive(&app,&library,before,&mut streams, false, &mut start_audio).await?;
+                        }
+                        continue;
+                    }
                     let effect = app.player.apply(update);
                     if effect == UpdateEffect::Applied && update.status == AudioStatus::Playing {
                         unavailable = Unavailable::default();
@@ -394,7 +415,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         }
                         if app.queue_cursor==before_queue {app.queue_cursor=app.player.current();}
                     }
-                    if skipped || matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
+                    let analysis_changed = effect == UpdateEffect::Applied
+                        && before.analyze != app.player.intent().analyze
+                        && matches!(update.status, AudioStatus::Playing | AudioStatus::Paused);
+                    if skipped || analysis_changed || matches!(effect, UpdateEffect::Ended | UpdateEffect::RestartSeek) {
                         self.drive(&app,&library,before,&mut streams, effect == UpdateEffect::Ended, &mut start_audio).await?;
                     } else if matches!(app.player.status, AudioStatus::Ended | AudioStatus::Failed(_)) {
                         self.stop_audio().await?;
@@ -407,6 +431,19 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     continue;
                 }
                 event = self.events.next() => event.transpose().map_err(|_| Failure::Input)?,
+                command = &mut incoming => {
+                    let reply = controls.request(command, &mut app, &library, loading.opening(), self.catalog_allowed);
+                    dirty = before != app.player.intent() || matches!(reply, Some((_, crate::control::Reply::Opened)));
+                    incoming = Box::pin(crate::control::receive(&listener, reply));
+                    self.drive(&app, &library, before, &mut streams, false, &mut start_audio).await?;
+                    continue;
+                }
+                (caller, reply) = controls.complete(&mut app, &mut library) => {
+                    caller.answer(reply).await;
+                    self.drive(&app, &library, before, &mut streams, false, &mut start_audio).await?;
+                    dirty = before != app.player.intent();
+                    continue;
+                }
             };
             match event {
                 None => {
@@ -433,7 +470,13 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         }
                         crate::desktop::media(&mut app.player, media);
                     } else {
+                        let previous = app.player.effects.meter;
                         app.input(key, elapsed());
+                        if previous != app.player.effects.meter
+                            && let Some(settings) = &self.settings
+                        {
+                            settings.save_meter(&mut app).await;
+                        }
                     }
                 }
                 Some(Event::Mouse(mouse))
@@ -474,6 +517,15 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             recorder.configure(&mut app, &mut library, request);
                         }
                         continue;
+                    }
+                    MusicRequest::Add { .. } | MusicRequest::RemoveEntry { .. } => {
+                        if let MusicRequest::RemoveEntry { page, .. } = request
+                            && let Some(source) = library.source(page)
+                        {
+                            refresh.supersede(source);
+                        }
+                        refresh.supersede(&Source::Playlists);
+                        loading.preload.invalidate();
                     }
                     MusicRequest::RefreshPlaylist { page } => {
                         if let Some(source) = library.source(page) {
@@ -516,7 +568,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         {
                             break 'player exit;
                         }
-                        thread.invalidate();
+                        thread.invalidate(song);
                         continue;
                     }
                     MusicRequest::OnlineRelated if self.prepare_allowed || self.catalog_allowed => {
@@ -573,6 +625,12 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     ) -> Result<(), Error> {
         let intent = app.player.intent();
         if !self.authorized_audio || before == intent {
+            return Ok(());
+        }
+        if before.generation == intent.generation
+            && before.analyze != intent.analyze
+            && self.active.is_none()
+        {
             return Ok(());
         }
         if before.generation == intent.generation
@@ -760,10 +818,17 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 return Ok((action == Quit).then_some(Exit::Close));
             }
             LoadDestinations | LoadPlaylists => (Read::default(), None),
-            Add {
-                collection, index, ..
+            RemoveEntry { .. } => {
+                return self
+                    .remove_from_playlist(request, app, library, loading, session)
+                    .await;
             }
-            | Entries { collection, index } => (
+            Add { .. } => {
+                return self
+                    .add_to_playlist(request, app, library, loading, session)
+                    .await;
+            }
+            Entries { collection, index } => (
                 library.entries(collection, index).ok_or(Error::Response)?,
                 Some(collection),
             ),
@@ -791,22 +856,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             };
             display
         };
-        if let Add {
-            tracks,
-            from_playback,
-            ..
-        } = request
-        {
-            if display.key.is_some_and(|key| loading.pending(key)) {
-                app.notice = "Finish loading the destination playlist before adding".into();
-            } else if let Some((updated, count)) =
-                display.key.and_then(|key| library.add(key, &tracks))
-            {
-                app.playlist_added(updated, &tracks, count, from_playback);
-            } else {
-                app.notice = "Cannot add tracks. Check session limits".into();
-            }
-        } else if request == LoadDestinations {
+        if request == LoadDestinations {
             app.show_destinations(display);
         } else {
             if let Some(key) = display.key {

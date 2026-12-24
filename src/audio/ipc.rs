@@ -210,6 +210,7 @@ pub struct Backend {
     sequence: u64,
     observed: Observed,
     initial_gain: Option<(f64, bool)>,
+    tap: super::levels::Tap,
 }
 
 impl Backend {
@@ -241,7 +242,7 @@ impl Backend {
             .process_group(0)
             .kill_on_drop(true)
             .stdin(Stdio::from(OwnedFd::from(remote)))
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .args([
                 "--no-config",
@@ -284,8 +285,11 @@ impl Backend {
                 cmd.env("XDG_RUNTIME_DIR", dir);
             }
         }
+        let mut child = cmd.spawn()?;
+        let tap = super::levels::Tap::new(child.stdout.take().ok_or(INVALID)?);
         Ok(Self {
-            child: cmd.spawn()?,
+            child,
+            tap,
             stream,
             frame: Frame::default(),
             outbound: Vec::new(),
@@ -307,11 +311,16 @@ impl Backend {
     }
 
     async fn rpc(&mut self, command: Value) -> io::Result<Value> {
+        let v = self.exchange(command).await?;
+        reply(v, self.sequence)
+    }
+
+    async fn exchange(&mut self, command: Value) -> io::Result<Value> {
         self.send(command).await?;
         loop {
             let v = self.frame.read(&mut self.stream).await?;
             if v.get("request_id").is_some() {
-                return reply(v, self.sequence);
+                return Ok(v);
             }
             self.observed.event(&v)?;
         }
@@ -338,6 +347,7 @@ impl Backend {
     pub async fn stop(&mut self) -> io::Result<()> {
         self.observed.clear_file();
         self.rpc(json!(["stop"])).await?;
+        self.tap.reset();
         Ok(())
     }
 
@@ -363,10 +373,32 @@ impl Backend {
         Ok(())
     }
 
+    async fn set_analysis(&mut self, enabled: bool) -> io::Result<()> {
+        if enabled == self.tap.enabled {
+            return Ok(());
+        }
+        self.tap.reset();
+        let command = if enabled {
+            json!(["af", "pre", super::levels::TAP])
+        } else {
+            json!(["af", "remove", "@levels"])
+        };
+        let v = self.exchange(command).await?;
+        // A missing optional filter must not stop music. Reject malformed or unrelated replies.
+        if v["request_id"].as_u64() == Some(self.sequence) && v["error"] == "error running command"
+        {
+            return Ok(());
+        }
+        reply(v, self.sequence)?;
+        self.tap.enabled = enabled;
+        Ok(())
+    }
+
     pub async fn load(&mut self, media: Media, position: u32, intent: Intent) -> io::Result<()> {
         self.observed.clear_file();
         self.rpc(json!(["set_property", "pause", true])).await?;
         self.prepare_gain(intent).await?;
+        self.set_analysis(intent.analyze).await?;
         let mut options = json!({"demuxer-lavf-format":media.format,"start":position.to_string()});
         if media.is_pipe {
             // The input itself is forward-only. Keep a bounded, in-memory seek window.
@@ -396,6 +428,7 @@ impl Backend {
     }
 
     async fn seek_exact(&mut self, seconds: u32) -> io::Result<()> {
+        self.tap.reset();
         self.rpc(json!(["seek", seconds, "absolute+exact"])).await?;
         while !self.observed.ended {
             let v = self.frame.read(&mut self.stream).await?;
@@ -461,6 +494,9 @@ impl Backend {
                 self.seek_exact(desired.seconds).await?;
             }
         }
+        if !self.observed.ended {
+            self.set_analysis(desired.analyze).await?;
+        }
         // Confirm the filter accepts commands before releasing playback.
         // Leave mpv's block-based mixer at unity except for a hard mute.
         let volume = if desired.muted { 0.0 } else { 100.0 };
@@ -501,6 +537,11 @@ impl Backend {
     pub fn update(&self, intent: Intent) -> Update {
         let o = &self.observed;
         Update {
+            levels: if intent.analyze && !o.paused && !intent.muted && !o.ended {
+                self.tap.at(o.position)
+            } else {
+                None
+            },
             generation: intent.generation,
             seek: intent.seek,
             seconds: o.seconds(intent.seconds),
@@ -591,6 +632,7 @@ mod tests {
                 sequence: 0,
                 observed: Observed::default(),
                 initial_gain: None,
+                tap: super::super::levels::Tap::new(tokio::io::empty()),
             };
             let pid = backend.child.id().unwrap();
             let outcome = timeout(Duration::from_secs(5), backend.close())

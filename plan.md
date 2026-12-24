@@ -4,7 +4,7 @@ The [brief](BRIEF.md) defines the requirements. The [roadmap](ROADMAP.md) record
 
 ## Current milestone · UI and release readiness
 
-The owner prioritized the interface and a near-term release on 2026-12-21. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
+**Feature freeze · 2026-12-23.** The owner chose the audio meter and Vibes Mode as the final additions. Limit remaining work to verification, bug fixes and release readiness. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
 
 1. **Finish the first-run experience.** Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
 2. **Check a complete listening session.** Follow [T01–T08](docs/acceptance.md) through search, album return, playback, queue edits, recovery and exit. Check help and controls against the active bindings. Record remaining accessibility and real desktop gaps.
@@ -36,11 +36,27 @@ The current milestone takes priority over new features in this backlog.
 
 1. **Everyday controls · implemented** · [Filters, mouse selection, playbar controls and queue drag and drop](docs/keybindings.md#mouse) passed offline checks. Verify streaming repeat with a live account when authorized.
 2. **Session recovery · implemented by source** · [Library mode](docs/local-library.md) and optional [YouTube queue saving](docs/authentication.md#streaming-library) restore playback paused. Remembered YouTube sessions attempt renewal during use. Live renewal, extended live playback and historical exit causes need verification.
-3. **Library · implemented by source** · Likes, favourites, ratings and playlist creation, renaming, editing and deletion persist in library mode. Optional history feeds recent plays and statistics. YouTube Music supports read-only playlist refresh, Liked Songs with signed-in Browse and optional device history. Playlist uploads and history sync remain off.
+3. **Library · implemented by source** · Likes, favourites, ratings and playlist creation, renaming, editing and deletion persist in library mode. Optional history feeds recent plays and statistics. YouTube Music supports read-only playlist refresh, Liked Songs with signed-in Browse and optional device history. Confirmed additions persist on YouTube Music. History sync stays off.
 4. **Finding and managing songs · implemented** · Right-click or F10 opens the song menu and Settings. Sort by title, artist, album and duration where supplied. Import local files explicitly with `play --library`.
 5. **Playback options · implemented by source** · [Sleep timer, speed, normalization and quality](docs/local-library.md#playback-settings) adapt to the player. See separate measurements for [local files](docs/local-library.md#track-transitions) and [private streaming](docs/performance.md#private-audio-transitions). Gapless playback is unverified. Crossfade requires overlapping audio and remains deferred.
-6. **Desktop and integrations · after playback review** · Notifications, control of a running player from the CLI, optional alternative lyrics, Last.fm and Discord. Activity sharing stays off by default.
+6. **Desktop and integrations · after playback review** · Notifications, optional alternative lyrics, Last.fm and Discord. Activity sharing stays off by default.
 7. **Later work** · Artwork and selectable Spotify after 1.0. Offline downloads depend on media rights and service authorization. AI and Playlist Studio come last.
+
+## CLI controls for a running player
+
+These commands control the first running in-app YouTube Music player on Linux.
+
+| Command | Behavior |
+| --- | --- |
+| `vibes now` | Show the song, artist, playback state and progress. |
+| `vibes play` and `vibes pause` | Resume or pause. Repeating either command leaves playback in the requested state. |
+| `vibes next` and `vibes prev` | Move to the next or previous song. |
+| `vibes volume 70` | Set the player volume to 70%. |
+| `vibes queue` | List upcoming songs in playback order. |
+| `vibes play "Teardrop"` | Search the active source and play the best song match. Preserve local file playback and keep file paths out of catalog searches. |
+| `vibes add` | Open the playlist picker in the running Linux YouTube Music player for the playing or paused song. |
+
+The [installed command](README.md#control-the-running-player) and player need the same private runtime directory. Confirm additions and individual removals in the player. See the [session design](docs/decisions/0001-session.md) and [edit boundaries](docs/threat-model.md#confirmed-playlist-edits).
 
 ## YouTube Music follow-up
 

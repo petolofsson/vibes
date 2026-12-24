@@ -99,3 +99,95 @@ async fn measure() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires system mpv with null output and lavfi"]
+async fn levels_follow_the_decoder_clock() -> io::Result<()> {
+    timeout(Duration::from_secs(12), check_levels()).await?
+}
+
+async fn check_levels() -> io::Result<()> {
+    let dir = tempfile::tempdir_in(".")?;
+    let input = dir.path().join("bands.wav");
+    let mut wav = b"RIFF".to_vec();
+    let bytes = 48000_u32 * 2 * 6;
+    wav.extend((36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48000_u32.to_le_bytes());
+    wav.extend(96000_u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(bytes.to_le_bytes());
+    for hz in [80., 900., 5200., 0., 80., 900.] {
+        for i in 0..48000 {
+            let time = f64::from(i) / 48000.;
+            let decay = if hz == 80. { (-time * 3.).exp() } else { 1. };
+            let signal = (std::f64::consts::TAU * hz * time).sin() * decay;
+            wav.extend(((signal * 24000.) as i16).to_le_bytes());
+        }
+    }
+    fs::write(&input, wav)?;
+    let mut backend = Backend::start(true)?;
+    backend.init().await?;
+    let mut player = Player::local(&[1], true);
+    player.effects.mode = true;
+    let mut intent = player.intent();
+    backend.load(Media::open(&input)?, 0, intent).await?;
+    backend.control(intent, None).await?;
+    let mut seen = [false; 6];
+    while !backend.observed.ended {
+        backend.event().await?;
+        let pos = backend.observed.position;
+        let update = backend.update(intent);
+        if let Some(levels) = update.levels {
+            let t = levels.millis as usize;
+            assert!((0.0..0.201).contains(&(pos + 0.0005 - t as f64 / 1000.)));
+            if (100..800).contains(&(t % 1000)) && t < 6000 {
+                let i = t / 1000;
+                let [low, mid, high] = levels.bands;
+                assert!(
+                    match i {
+                        0 | 4 => low > mid && low > high,
+                        1 | 5 => mid > low && mid > high,
+                        2 => high > low && high > mid,
+                        _ => levels.bands == [0; 3],
+                    },
+                    "{levels:?}"
+                );
+                seen[i] = true;
+            }
+        }
+        if pos > 0.45 && intent.seek == 0 {
+            let next = Intent {
+                seek: 1,
+                seconds: 2,
+                ..intent
+            };
+            backend.control(next, Some(intent)).await?;
+            intent = next;
+        } else if pos > 3.4 && intent.analyze && pos < 4. && !intent.paused {
+            let pause = Intent {
+                paused: true,
+                ..intent
+            };
+            backend.control(pause, Some(intent)).await?;
+            assert!(backend.update(pause).levels.is_none());
+            let off = Intent {
+                analyze: false,
+                ..intent
+            };
+            backend.control(off, Some(pause)).await?;
+            assert!(!backend.tap.enabled);
+            intent = off;
+        } else if pos > 4. && !intent.analyze {
+            let on = Intent {
+                analyze: true,
+                ..intent
+            };
+            backend.control(on, Some(intent)).await?;
+            intent = on;
+        }
+    }
+    backend.close().await?;
+    assert_eq!(seen, [true, false, true, true, true, true]);
+    Ok(())
+}

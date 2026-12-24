@@ -1,7 +1,9 @@
 //! User settings only. Never search the current project for configuration.
 pub mod library;
+pub mod meter;
 pub mod music;
 pub mod pins;
+pub mod sign_in;
 use super::{Config, InputOptions};
 use crate::actions::{Action, Keymap};
 use rustix::{

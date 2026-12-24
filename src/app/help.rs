@@ -68,7 +68,7 @@ impl App {
             }
             Browse | Context | Home | Library | AddSelection | RevokeAccess | LocalLyrics
             | MarkScope | Playlists | Refresh | Reload | Menu | Theme | Transliteration
-            | Related | Follow | Lyrics | Artist | Range
+            | Related | Follow | Lyrics | Artist | Range | Meter | VibesMode
                 if self.config.keys.aliases(*action).is_empty() =>
             {
                 None
@@ -99,7 +99,9 @@ const GROUPS: &[Group] = &[
     Group {
         title: "Playback",
         panes: &[],
-        actions: &[Pause, Previous, Next, Rewind, Seek, Quieter, Louder, Mute],
+        actions: &[
+            Pause, Previous, Next, Rewind, Seek, Quieter, Louder, Mute, Meter, VibesMode,
+        ],
     },
     Group {
         title: "Navigation",
@@ -346,4 +348,17 @@ fn help_groups_list_every_action_once() {
             "{action:?}"
         );
     }
+}
+
+#[test]
+fn hidden_effect_appears_only_while_bound_to_an_internal_player() {
+    let mut app = App::music(Config::default(), true);
+    assert!(app.help_actions(&VibesMode).is_none());
+    app.reconfigure(Config::parse("schema_version=1\n[keys]\nvibes_mode='F9'"));
+    assert_eq!(app.help_actions(&VibesMode), Some([VibesMode].as_slice()));
+    assert!(
+        App::music(app.config, false)
+            .help_actions(&VibesMode)
+            .is_none()
+    );
 }

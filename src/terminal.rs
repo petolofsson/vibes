@@ -292,7 +292,14 @@ pub async fn run(
         }
     };
     app.config = config;
-    settings.restore_pins(&mut app).await;
+    settings.restore_preferences(&mut app).await;
+    if let Some(session) = &audio
+        && app.player.intent().analyze
+    {
+        session
+            .submit(app.player.intent())
+            .map_err(|_| Failure::PlaybackCommand)?;
+    }
     let mono = std::env::var_os("NO_COLOR").is_some();
     let start = Instant::now();
     let mut next_tick = start + Duration::from_secs(1);
@@ -364,6 +371,12 @@ pub async fn run(
                     Ok::<_, io::Error>((session, update))
                 }, if audio.is_some() => {
                     let (session, update) = update.map_err(|_| Failure::PlaybackTask)?;
+                    if frame::levels(&mut screen, Some(&mut guard), &mut app, mono, &mut hits, update)? {
+                        if before.analyze != app.player.intent().analyze {
+                            session.submit(app.player.intent()).map_err(|_| Failure::PlaybackCommand)?;
+                        }
+                        continue;
+                    }
                     apply_update(&mut app, session, update).map_err(|_| Failure::PlaybackCommand)?;
                     dirty = true;
                 }
@@ -397,6 +410,9 @@ pub async fn run(
                 (result, manual) = settings.next() => {
                     let show_notice = manual || result.is_err();
                     app.reconfigure(result);
+                    if let Some(session)=&audio && before!=app.player.intent() {
+                        session.submit(app.player.intent()).map_err(|_| Failure::PlaybackCommand)?;
+                    }
                     if !show_notice {
                         app.notice.clear();
                     }
@@ -416,7 +432,11 @@ pub async fn run(
                                 desktop::media(&mut app.player,media);
                                 if before == app.player.intent() { continue; }
                             } else {
+                                let previous = app.player.effects.meter;
                                 app.input(key, ms);
+                                if previous != app.player.effects.meter {
+                                    settings.save_meter(&mut app).await;
+                                }
                             }
                         }
                         Some(Event::Mouse(mouse)) if crate::terminal::frame::mouse(

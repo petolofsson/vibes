@@ -295,7 +295,14 @@ impl View {
             self.route = Route::Music(page.clone());
             self.catalog = self.route.items().into();
             self.loaded = self.catalog.len();
+            let (cursor, top) = (self.cursor, self.top);
             self.rebuild(anchor);
+            if let Some((item @ Item::Track(_), _)) = anchor
+                && page.row(item).is_none()
+            {
+                self.cursor = cursor.min(self.rows.len().saturating_sub(1));
+                self.top = top.min(self.cursor);
+            }
         }
     }
 
@@ -461,7 +468,7 @@ impl View {
         self.rebuild(anchor);
     }
 
-    // Finishing a song action keeps the match in view. Manually clearing the
+    // Finishing a list action keeps the match in view. Manually clearing the
     // filter instead returns to the row from before the search.
     pub(crate) fn finish_filter(&mut self) {
         if self.filter.is_empty() {
@@ -534,7 +541,10 @@ impl View {
 
     pub fn ensure_visible(&mut self, height: usize) {
         self.top = visible_top(self.top, self.cursor, height);
-        if matches!(self.route, Route::Music(_)) {
+        if matches!(
+            self.route,
+            Route::Music(_) | Route::Playlists | Route::Shelf(_, None)
+        ) {
             self.top = self.top.min(self.rows.len().saturating_sub(height));
         }
     }

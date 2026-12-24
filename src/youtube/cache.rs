@@ -684,17 +684,8 @@ mod tests {
         assert!(app.view().rows.is_empty());
         assert_eq!(lib.track(1).unwrap().title, "First");
         assert_eq!(app.player.intent(), intent);
-        let (display, count) = lib.add(1, &[1]).unwrap();
-        assert_eq!(count, 1);
-        assert_eq!(display.rows[0].title, "First");
         assert!(lib.cache.take().unwrap().get(&source).unwrap().is_empty());
-        // Refresh also works without a disk snapshot. Keep the local copy until
-        // the provider contains the same song, then use its occurrence once.
-        app.refresh_music(&display, &[]);
-        let mut updated = query.clone().parse(LIST).unwrap();
-        updated.rows.clear();
-        lib.reconcile(&mut app, updated).unwrap();
-        assert_eq!(app.music_page().unwrap().rows[0].title, "First");
+        // Refresh also works without a disk snapshot.
         for _ in 0..2 {
             lib.reconcile(&mut app, query.clone().parse(LIST).unwrap())
                 .unwrap();

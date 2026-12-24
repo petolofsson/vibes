@@ -7,6 +7,7 @@ pub struct Surfaces {
     pub browse: Option<Surface>,
     pub info: Option<Surface>,
     pub player: Option<Surface>,
+    pub meter: Option<MeterFrame>,
     pub dialog: Option<Surface>,
     pub buttons: Option<[Surface; 2]>,
 }
@@ -36,7 +37,7 @@ fn color([r, g, b]: [u8; 3]) -> Color {
     Color::Rgb(r, g, b)
 }
 
-fn rgb(color: Option<Color>) -> Option<[u8; 3]> {
+pub(super) fn rgb(color: Option<Color>) -> Option<[u8; 3]> {
     match color? {
         Color::Rgb(r, g, b) => Some([r, g, b]),
         _ => None,

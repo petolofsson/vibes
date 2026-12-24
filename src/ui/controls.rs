@@ -139,10 +139,7 @@ impl Screen<'_> {
                 (Up, "up"),
                 (Down, "down"),
             ];
-            let visible = if matches!(
-                layer,
-                Layer::Edit(Editor::Filter, ..) | Layer::ConfirmQuit(_)
-            ) {
+            let visible = if matches!(layer, Layer::ConfirmQuit(_)) {
                 2
             } else {
                 actions.len()

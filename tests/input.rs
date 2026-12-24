@@ -285,14 +285,15 @@ fn left_is_the_default_and_vim_movement_is_opt_in() {
 fn signed_in_playlist_destination_uses_filtered_index_and_live_bindings() {
     use vibes::app::music::MusicRequest;
     let mut a = App::music(Config::default(), true);
+    a.enable_public_comments();
     a.resize(120, 35);
     a.show_music(signed_page(false));
     a.show_music(signed_page(true));
     let frame: String = screen(&a).content.iter().map(|c| c.symbol()).collect();
     assert!(!frame.contains("[+ Playlist"));
     ctrl(&mut a, 'a');
-    locate(&a, "session only");
-    locate(&a, "Clears on exit. No YouTube changes.");
+    locate(&a, "YouTube Music");
+    locate(&a, "Confirm to save on YouTube.");
     press(&mut a, KeyCode::Esc);
     assert!(a.take_music_request().is_none());
     add_selection(&mut a);
@@ -788,6 +789,7 @@ fn signed_in_progress_needs_a_duration_and_never_seeks_a_different_song() {
     let (_, y) = locate(&a, "•");
     assert!(!pointer(&mut a, Down(Left), 50, y, 0));
     a.player.apply_single(Update {
+        levels: None,
         generation: intent.generation,
         seek: intent.seek,
         status: Status::Playing,
@@ -803,6 +805,7 @@ fn signed_in_progress_needs_a_duration_and_never_seeks_a_different_song() {
     let next = a.player.intent();
     assert_ne!(intent.generation, next.generation);
     a.player.apply_single(Update {
+        levels: None,
         generation: next.generation,
         seek: next.seek,
         status: Status::Playing,
@@ -824,6 +827,7 @@ fn paused_stream_drag_commits_once_and_ignores_late_position_updates() {
     let start = a.player.intent();
     assert!(start.paused);
     let old = Update {
+        levels: None,
         generation: start.generation,
         seek: start.seek,
         status: Status::Paused,
@@ -1112,6 +1116,7 @@ fn compact_player_keeps_title_and_time_when_comments_resize() {
         (60001, 72000, "1000:01/1200:00"),
     ] {
         a.player.apply(Update {
+            levels: None,
             generation: before.generation,
             seek: before.seek,
             status: Status::Playing,
@@ -2221,6 +2226,11 @@ fn playlist_header_opens_the_filterable_main_list() {
         ));
         assert_eq!(a.focus, Pane::List);
         assert!(a.layer.is_none());
+        press(&mut a, KeyCode::Esc);
+        assert!(a.view().filter.is_empty());
+        assert_eq!(a.view().rows.len(), 3);
+        assert_eq!(a.view().selected(), Some(Item::Playlist(2)));
+        assert_eq!(a.view().top, 0);
     }
 }
 
@@ -2268,6 +2278,7 @@ fn opening_a_failed_song_retries_from_its_position_only_for_that_entry() {
         a.play_music(11);
         let before = a.player.intent();
         a.player.apply(Update {
+            levels: None,
             generation: before.generation,
             seek: before.seek,
             status: Status::Failed("Audio connection lost"),
@@ -2774,6 +2785,64 @@ fn backspace_only_edits_text_and_escape_stops_at_the_root() {
 }
 
 #[test]
+fn breadcrumb_labels_focus_the_song_list_and_restore_the_scrolled_parent() {
+    use unicode_width::UnicodeWidthStr;
+
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    a.show_music(long_list(false));
+    press(&mut a, KeyCode::End);
+    let parent = a.view().clone();
+    assert_eq!(parent.selected(), Some(Item::Playlist(120)));
+    let mut songs = signed_page(true);
+    std::sync::Arc::make_mut(&mut songs).title = "Musikhäng #1".into();
+    a.show_music(songs);
+    a.play_music(11);
+    press(&mut a, KeyCode::Down);
+    let list = a.view().clone();
+    let playing = a.player.intent();
+    type_text(&mut a, "z");
+    assert_eq!(a.focus, Pane::Queue);
+
+    let trail = "Your playlists / Musikhäng #1";
+    let (x, y) = locate(&a, trail);
+    let end = x + trail.width() as u16;
+    let parent_end = x + "Your playlists".width() as u16;
+    assert!(!pointer(&mut a, Down(Left), parent_end + 1, y, 10));
+    assert!(!pointer(&mut a, Down(Left), end, y, 20));
+    assert_eq!(a.focus, Pane::Queue);
+    assert!(pointer(&mut a, Down(Left), end - 1, y, 30));
+    assert!(!pointer(&mut a, Up(Left), end - 1, y, 40));
+    assert_eq!(a.focus, Pane::List);
+    assert_eq!(a.view(), &list);
+
+    assert!(pointer(&mut a, Down(Left), parent_end - 1, y, 50));
+    assert_eq!(a.view(), &parent);
+    assert_eq!(a.player.intent(), playing);
+    assert!(a.take_music_request().is_none());
+}
+
+#[test]
+fn breadcrumb_targets_follow_visible_labels_and_mouse_settings() {
+    let mut a = App::music(Config::default(), true);
+    a.config.ui.plain = true;
+    a.resize(120, 35);
+    a.show_music(signed_page(false));
+    a.show_music(signed_page(true));
+    let (x, y) = locate(&a, "Your playlists / Evening");
+    a.config.ui.mouse = false;
+    assert!(!pointer(&mut a, Down(Left), x, y, 10));
+    a.config.ui.mouse = true;
+    a.resize(64, 24);
+    let (x, y) = locate(&a, "< Evening");
+    assert!(pointer(&mut a, Down(Left), x + 2, y, 20));
+    assert!(!pointer(&mut a, Up(Left), x + 2, y, 30));
+    assert_eq!(a.view().heading(), "Evening");
+    click(&mut a, "< Evening");
+    assert_eq!(a.view().heading(), "Your playlists");
+}
+
+#[test]
 fn signed_in_parent_and_find_stay_local_and_never_expose_demo_routes() {
     use vibes::app::music::MusicRequest;
     for direct in [true, false] {
@@ -2819,8 +2888,14 @@ fn signed_in_parent_and_find_stay_local_and_never_expose_demo_routes() {
             }
         }
         press(&mut a, KeyCode::Esc);
-        assert_eq!(a.view().cursor, 1);
-        assert_eq!(a.view().filter, "even");
+        assert!(a.view().filter.is_empty());
+        assert_eq!(a.view().rows.len(), 3);
+        assert_eq!(a.view().selected(), Some(Item::Playlist(2)));
+        locate(&a, "Cafe");
+        type_text(&mut a, "/");
+        assert!(
+            matches!(a.layer, Some(Layer::Edit(Editor::Filter, ref text, _)) if text.is_empty())
+        );
     }
 }
 
@@ -3011,7 +3086,8 @@ fn signed_in_lists_scroll_and_filter_across_the_whole_collection() {
         assert!(pointer(&mut a, ScrollDown, x, y, 10));
         type_text(&mut a, "/120");
         press(&mut a, KeyCode::Enter);
-        press(&mut a, KeyCode::Enter);
+        click(&mut a, "Item 120");
+        click(&mut a, "Item 120");
         assert_eq!(
             a.take_music_request(),
             Some(MusicRequest::Entries {
@@ -3019,6 +3095,7 @@ fn signed_in_lists_scroll_and_filter_across_the_whole_collection() {
                 index: 120
             })
         );
+        assert_eq!(a.view().filter, "120");
         a.show_music(long_list(true));
         assert_eq!(a.view().rows.len(), 121);
         let y = if a.wide() { 7 } else { 5 };
@@ -3034,6 +3111,11 @@ fn signed_in_lists_scroll_and_filter_across_the_whole_collection() {
         press(&mut a, KeyCode::Enter);
         assert_eq!(a.view().rows, [Item::Track(121)]);
         assert!(a.take_music_request().is_none());
+        press(&mut a, KeyCode::Esc);
+        assert!(a.view().filter.is_empty());
+        assert_eq!(a.view().rows.len(), 121);
+        assert_eq!(a.view().selected(), Some(Item::Playlist(120)));
+        locate(&a, "Item 119");
     }
 }
 
@@ -3048,6 +3130,7 @@ fn selected_timed_lyrics_seek_a_paused_stream_and_resume_following() {
         press(&mut a, KeyCode::Char(' '));
         let start = a.player.intent();
         a.player.apply(Update {
+            levels: None,
             generation: start.generation,
             seek: start.seek,
             status: Status::Paused,
@@ -3508,6 +3591,7 @@ fn signed_in_search_uses_the_configured_binding_and_opens_playable_results() {
     for direct in [true, false] {
         let config = Config::parse("schema_version=1\n[keys]\nmusic_search='F3'\n").unwrap();
         let mut a = App::music(config, direct);
+        a.enable_public_comments();
         a.resize(120, 35);
         assert_eq!(locate(&a, "⌕ Search").1, locate(&a, " F3  │").1);
         press(&mut a, KeyCode::F(3));
@@ -3859,13 +3943,14 @@ fn unloaded_playlists_only_highlight_the_focused_pane() {
 #[test]
 fn playlist_picker_reports_the_actual_scope_and_cancel_does_not_write() {
     let mut signed = App::music(Config::default(), true);
+    signed.enable_public_comments();
     signed.show_music(signed_page(false));
     signed.show_music(signed_page(true));
     let local = App::local(vec!["first".into(), "second".into()], true, false);
     for (mut a, scope) in [
         (App::default(), "demo only"),
         (local, "session only"),
-        (signed, "session only"),
+        (signed, "YouTube Music"),
     ] {
         a.resize(120, 35);
         if scope == "demo only" {
@@ -4269,6 +4354,93 @@ fn filter_bar_keeps_the_draft_and_close_button_across_resizes() {
 }
 
 #[test]
+fn live_filter_double_click_plays_the_visible_match_without_enter() {
+    for (w, h) in [(40, 10), (80, 24), (120, 35)] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(w, h);
+        a.show_music(long_list(true));
+        let before = a.player.intent();
+        type_text(&mut a, "/11");
+        // At 40×10 there is room for one match at a time.
+        if a.page() == 1 {
+            press(&mut a, KeyCode::Down);
+        }
+        // This is the second filtered row, far from the second source row.
+        let (x, y) = locate(&a, "Item 110");
+        assert!(pointer(&mut a, Down(Left), x, y, 10));
+        pointer(&mut a, Up(Left), x, y, 30);
+        assert!(matches!(a.layer, Some(Layer::Edit(Editor::Filter, ..))));
+        assert_eq!(a.player.intent(), before);
+        assert_eq!(locate(&a, "Item 110"), (x, y));
+        assert!(pointer(&mut a, Down(Left), x, y, 100));
+        assert!(a.layer.is_none());
+        assert_eq!(a.player.playing().track.get(), 111);
+        assert_eq!(a.view().selected(), Some(Item::Track(111)));
+        assert!(a.view().filter.is_empty());
+    }
+}
+
+#[test]
+fn live_filter_navigation_preserves_the_draft_on_refresh_and_restores_on_cancel() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(80, 24);
+    let full = long_list(true);
+    let mut partial = full.clone();
+    std::sync::Arc::make_mut(&mut partial).rows.truncate(90);
+    a.show_music(partial);
+    let before = a.view().clone();
+    let playback = a.player.intent();
+    type_text(&mut a, "/item 0");
+    press(&mut a, KeyCode::End);
+    locate(&a, "Item 089");
+    press(&mut a, KeyCode::Home);
+    let (x, y) = locate(&a, "Item 000");
+    assert!(pointer(&mut a, ScrollDown, x, y, 10));
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Esc);
+    assert_eq!(a.view(), &before);
+    type_text(&mut a, "/item 0");
+    click(&mut a, "Item 003");
+    press(&mut a, KeyCode::Down);
+    assert!(pointer(&mut a, ScrollDown, x, y, 20));
+    a.refresh_music(&full, &[]);
+    a.resize(120, 35);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.view().selected(), Some(Item::Track(6)));
+    assert_eq!(a.view().filter, "item 0");
+    assert_eq!(a.view().rows.len(), 100);
+    assert_eq!(a.player.intent(), playback);
+}
+
+#[test]
+fn live_filter_right_click_and_mark_use_the_visible_song() {
+    let mut a = local_library();
+    type_text(&mut a, "/r");
+    let (column, row) = locate(&a, "Charlie");
+    // The same song in the queue is outside the active filter.
+    assert!(!pointer(&mut a, Down(Right), column, row, 0));
+    let (column, row) = locate(&a, "02  Charlie");
+    assert!(pointer(&mut a, Down(Right), column, row, 0));
+    locate(&a, "SONG   /   Charlie");
+    press(&mut a, KeyCode::Esc);
+    type_text(&mut a, "/");
+    let (column, row) = locate(&a, "01  Bravo");
+    let map = ui::render(&mut screen(&a), &a, false);
+    let _ = a.mouse(
+        &map,
+        MouseEvent {
+            kind: Down(Left),
+            column,
+            row,
+            modifiers: KeyModifiers::CONTROL,
+        },
+        100,
+    );
+    assert_eq!(a.view().filter, "r");
+    assert_eq!(a.view().marks.iter().copied().collect::<Vec<_>>(), [1002]);
+}
+
+#[test]
 fn live_filter_stays_in_place_and_cancel_restores_the_original_list() {
     for (w, h) in [(20, 10), (30, 10), (39, 41), (64, 24), (120, 35)] {
         let mut a = left(w, h);
@@ -4344,6 +4516,7 @@ fn quit_buttons_cancel_or_accept_once() {
 fn current_song_survives_loading_destinations_and_automatic_advance() {
     use vibes::{app::music::MusicRequest, playback::Status};
     let mut a = App::music(Config::default(), true);
+    a.enable_public_comments();
     a.resize(100, 30);
     let mut page = (*signed_page(true)).clone();
     page.mix = Some(Action::MusicSearch);
@@ -4376,6 +4549,7 @@ fn current_song_works_off_page_and_returns_to_the_focused_pane() {
     use vibes::{app::music::MusicRequest, playback::Status};
     for keys in ["", "a", "z", "d"] {
         let mut a = App::music(Config::default(), true);
+        a.enable_public_comments();
         a.resize(120, 35);
         a.show_music(signed_page(false));
         a.show_music(signed_page(true));
@@ -4409,6 +4583,7 @@ fn current_song_works_off_page_and_returns_to_the_focused_pane() {
 fn playlist_switch_preserves_filter_destination_and_unrelated_marks() {
     use vibes::{app::music::MusicRequest, playback::Status};
     let mut a = App::music(Config::default(), true);
+    a.enable_public_comments();
     a.resize(120, 35);
     a.show_music(signed_page(false));
     a.show_music(signed_page(true));
@@ -4435,7 +4610,7 @@ fn playlist_switch_preserves_filter_destination_and_unrelated_marks() {
             from_playback: true
         })
     );
-    a.playlist_added(signed_page(true), &[11], 1, true);
+    a.playlist_saved(&[11], true);
     assert_eq!(a.view().marked(), [11, 12]);
     add_selection(&mut a);
     locate(&a, "2 selected");
@@ -4455,6 +4630,7 @@ fn playlist_switch_preserves_filter_destination_and_unrelated_marks() {
 fn idle_player_falls_back_to_selection_and_duplicate_songs_need_no_switch() {
     use vibes::{app::music::MusicRequest, playback::Status};
     let mut a = App::music(Config::default(), true);
+    a.enable_public_comments();
     a.resize(100, 30);
     a.show_music(signed_page(false));
     let mut page = (*signed_page(true)).clone();
@@ -4886,6 +5062,7 @@ fn playbar_modes_resize_and_streaming_repeat_one_restarts_the_same_song() {
     assert_eq!(a.player.repeat, Repeat::One);
     let live = a.player.intent();
     a.player.apply(Update {
+        levels: None,
         generation: live.generation,
         seek: live.seek,
         status: Status::Ended,
@@ -4957,8 +5134,14 @@ fn song_menu_playlist_lifecycle_and_saved_collections() {
     click(&mut a, "Playlists");
     locate(&a, "Liked songs");
     locate(&a, "Driving");
+    type_text(&mut a, "/driv");
+    press(&mut a, KeyCode::Enter);
     press(&mut a, KeyCode::Enter);
     assert_eq!(a.view().heading(), "Driving");
+    press(&mut a, KeyCode::Esc);
+    assert!(a.view().filter.is_empty());
+    locate(&a, "Liked songs");
+    press(&mut a, KeyCode::Enter);
     assert_eq!(a.view().selected(), Some(Item::Track(1002)));
     press(&mut a, KeyCode::F(10));
     click(&mut a, "Rename");
@@ -4993,22 +5176,28 @@ fn settings_control_history_speed_and_timer() {
     click(&mut a, "Menu");
     click(&mut a, "Settings");
     click(&mut a, "Record history");
+    locate(&a, "Record history   /   On");
     assert!(a.library.as_mut().unwrap().observe(&a.player));
     assert!(!a.library.as_mut().unwrap().observe(&a.player));
     click(&mut a, "Volume normalization");
     assert!(a.player.intent().normalize);
+    locate(&a, "Volume normalization   /   On");
     click(&mut a, "Speed");
-    click(&mut a, "125%");
+    locate(&a, "Speed   /   110%");
+    press(&mut a, KeyCode::Enter);
     assert_eq!(a.player.intent().speed, 125);
-    click(&mut a, "Menu");
-    click(&mut a, "Settings");
+    locate(&a, "Speed   /   125%");
     click(&mut a, "Sleep timer");
-    click(&mut a, "15 minutes");
+    locate(&a, "Sleep timer   /   5 min");
+    click(&mut a, "Sleep timer");
+    locate(&a, "Sleep timer   /   15 min");
     let deadline = a.sleep.unwrap();
     a.expire_sleep(deadline - std::time::Duration::from_secs(1));
     assert!(!a.player.paused);
     a.expire_sleep(deadline);
     assert!(a.player.paused && a.sleep.is_none());
+    locate(&a, "Sleep timer   /   Off");
+    press(&mut a, KeyCode::Esc);
     click(&mut a, "Menu");
     click(&mut a, "Listening statistics");
     locate(&a, "1 play");
@@ -5018,6 +5207,97 @@ fn settings_control_history_speed_and_timer() {
     click(&mut a, "Clear listening history");
     click(&mut a, "Clear history");
     assert!(a.library.as_ref().unwrap().history.is_empty());
+}
+
+#[test]
+fn settings_cycle_in_place_and_wrap_without_moving_focus() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(80, 24);
+    press(&mut a, KeyCode::F(10));
+    click(&mut a, "Settings");
+    click(&mut a, "Theme");
+    locate(&a, "Theme   /   Vibes Absinthe");
+    for theme in Theme::ALL.into_iter().cycle().skip(2).take(5) {
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.theme(), theme);
+        locate(&a, theme.name(false));
+    }
+    let speed = locate(&a, "Speed   /");
+    for percent in [110, 125, 150, 175, 200, 50, 75, 90, 100] {
+        click(&mut a, "Speed   /");
+        assert_eq!(locate(&a, &format!("Speed   /   {percent}%")), speed);
+        assert_eq!(a.player.intent().speed, percent);
+    }
+    click(&mut a, "Sleep timer");
+    for value in ["15 min", "30 min", "45 min", "60 min", "90 min", "Off"] {
+        press(&mut a, KeyCode::Enter);
+        locate(&a, &format!("Sleep timer   /   {value}"));
+    }
+    assert!(a.sleep.is_none());
+    click(&mut a, "Quality");
+    locate(&a, "Quality   /   Data saver");
+    a.resize(40, 10);
+    press(&mut a, KeyCode::Enter);
+    locate(&a, "Quality   /   Best");
+    assert!(!a.data_saver);
+    press(&mut a, KeyCode::Up);
+    press(&mut a, KeyCode::Enter);
+    locate(&a, "Volume normalization   /   On");
+    press(&mut a, KeyCode::Enter);
+    locate(&a, "Volume normalization   /   Off");
+    a.config.ui.plain = true;
+    a.resize(20, 10);
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    locate(&a, "Quality / Saver");
+    click(&mut a, "[x]");
+    assert!(a.layer.is_none());
+
+    a.resize(80, 24);
+    press(&mut a, KeyCode::F(10));
+    click(&mut a, "Settings");
+    click(&mut a, "Reload configuration");
+    assert!(a.reload);
+    a.reconfigure(Config::parse("schema_version=1\n[ui]\ntheme='cassis'"));
+    locate(&a, "Theme   /   Vibes Cassis");
+    press(&mut a, KeyCode::Esc);
+    assert!(a.layer.is_none());
+}
+
+#[test]
+fn settings_show_confirmed_device_options_and_use_them_for_the_next_click() {
+    use vibes::app::music::{ListeningOptions, MusicRequest};
+    let mut a = App::music(Config::default(), true);
+    a.resize(80, 24);
+    let mut options = ListeningOptions::default();
+    a.streaming_library(false, Some(options));
+    press(&mut a, KeyCode::F(10));
+    click(&mut a, "Settings");
+    click(&mut a, "Save queue on device   /   Off");
+    assert_eq!(a.take_music_request(), Some(MusicRequest::SaveQueue(true)));
+    locate(&a, "Save queue on device   /   Off");
+    options.queue = true;
+    a.streaming_library(false, Some(options));
+    locate(&a, "Save queue on device   /   On");
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.take_music_request(), Some(MusicRequest::SaveQueue(false)));
+    options.queue = false;
+    a.streaming_library(false, Some(options));
+    click(&mut a, "Record history on device   /   Off");
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::RecordHistory(true))
+    );
+    options.record = true;
+    a.streaming_library(false, Some(options));
+    click(&mut a, "Record history on device   /   On");
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::RecordHistory(false))
+    );
+    a.streaming_library(false, None);
+    press(&mut a, KeyCode::Enter);
+    assert!(a.take_music_request().is_none());
 }
 
 #[test]
@@ -5112,6 +5392,71 @@ fn streaming_library_menu_requires_the_matching_capabilities() {
                 app.take_music_request(),
                 Some(MusicRequest::SaveQueue(true))
             );
+        }
+    }
+}
+
+#[test]
+fn cli_picker_requires_a_writable_idle_ui_and_freezes_the_playing_song() {
+    use vibes::{app::music::MusicRequest, playback::Status};
+    let mut a = App::music(Config::default(), true);
+    a.resize(100, 30);
+    a.show_music(signed_page(false));
+    a.show_music(signed_page(true));
+    ctrl(&mut a, 'a');
+    assert!(a.notice.contains("Read-only") && a.layer.is_none());
+    assert!(a.take_music_request().is_none());
+    assert!(!a.open_playing_playlist());
+    a.enable_public_comments();
+    assert!(!a.open_playing_playlist());
+    a.play_music(12);
+    a.player.status = Status::Paused;
+    a.player.paused = true;
+    type_text(&mut a, "/winter");
+    assert!(!a.open_playing_playlist());
+    press(&mut a, KeyCode::Esc);
+    assert!(a.open_playing_playlist());
+    assert!(!a.open_playing_playlist());
+    assert!(a.take_music_request().is_none());
+    a.player.skip(1);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(
+        a.take_music_request(),
+        Some(MusicRequest::Add {
+            collection: 0,
+            index: 0,
+            tracks: vec![12],
+            from_playback: true
+        })
+    );
+}
+
+#[test]
+fn playlist_removal_targets_the_right_clicked_song_in_an_editable_playlist_only() {
+    use vibes::app::music::MusicRequest;
+    for mode in ["edit", "readonly", "mix"] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(120, 35);
+        if mode != "readonly" {
+            a.enable_public_comments();
+        }
+        let mut page = signed_page(true);
+        if mode == "mix" {
+            std::sync::Arc::make_mut(&mut page).mix = Some(Action::Radio);
+        }
+        a.show_music(page);
+        let (x, y) = locate(&a, "Winter sun");
+        assert!(pointer(&mut a, Down(Right), x, y, 0));
+        locate(&a, "SONG   /   Winter sun");
+        if mode == "edit" {
+            click(&mut a, "Remove from playlist");
+            assert_eq!(
+                a.take_music_request(),
+                Some(MusicRequest::RemoveEntry { page: 1, track: 12 })
+            );
+        } else {
+            let text: String = screen(&a).content.iter().map(|c| c.symbol()).collect();
+            assert!(!text.contains("Remove from playlist"));
         }
     }
 }

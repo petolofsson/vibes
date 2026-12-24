@@ -153,6 +153,8 @@ impl App {
     pub(crate) fn destination_scope(&self) -> &'static str {
         if self.library.is_some() {
             "local library"
+        } else if self.music.is_some() && !self.is_spotify() {
+            "YouTube Music"
         } else if self.is_local() || self.music_page().is_some() {
             "session only"
         } else {
@@ -176,7 +178,26 @@ impl App {
         self.playlist_selection.as_ref()
     }
 
+    pub fn open_playing_playlist(&mut self) -> bool {
+        use crate::playback::Status;
+        if self.layer.is_some()
+            || !self.public_comments()
+            || self.is_spotify()
+            || !matches!(self.player.status, Status::Playing | Status::Paused)
+            || self.playlist_playing().is_none()
+            || self.destination_page().is_none()
+        {
+            return false;
+        }
+        self.open_destinations(AddToPlaylist);
+        true
+    }
+
     pub(super) fn open_destinations(&mut self, action: Action) {
+        if self.music.is_some() && !self.is_spotify() && !self.public_comments() {
+            self.notice = "Read-only session. Sign in without --read-only to save songs".into();
+            return;
+        }
         let playing = self.playlist_playing();
         let selected = self.view().edit_tracks();
         let from_playback = action == AddToPlaylist && playing.is_some();
@@ -205,8 +226,20 @@ impl App {
         }
     }
 
+    pub(super) fn filtering_list(&self) -> bool {
+        matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..)))
+    }
+
+    pub(super) fn list_view_mut(&mut self) -> &mut View {
+        if self.filtering_list() {
+            self.filter_draft.as_mut().unwrap_or(&mut self.nav.view)
+        } else {
+            &mut self.nav.view
+        }
+    }
+
     pub(crate) fn list_view(&self) -> &View {
-        if matches!(self.layer, Some(Layer::Edit(Editor::Filter, ..))) {
+        if self.filtering_list() {
             self.filter_draft.as_ref().unwrap_or_else(|| self.view())
         } else {
             self.view()
@@ -275,6 +308,10 @@ impl App {
             self.layer = Some(layer);
             return;
         }
+        if enter && let Layer::Panel(panel, n) = layer {
+            self.choose(panel, n);
+            return;
+        }
         match &mut layer {
             Layer::Edit(kind, text, n) => {
                 if matches!(kind, Editor::Comment(_)) && self.public_comments() {
@@ -312,8 +349,11 @@ impl App {
                             }
                         }
                         Editor::Filter => {
-                            self.filter_draft = None;
-                            self.nav.view.filter(text.clone());
+                            // Keep the exact row and scroll position the user picked.
+                            if let Some(view) = self.filter_draft.take() {
+                                self.nav.view = view;
+                                self.nav.view.ensure_visible(self.page());
+                            }
                         }
                         Editor::Destination => {
                             if let Some(&id) = self.playlist_matches(text).get(*n) {
@@ -447,10 +487,6 @@ impl App {
                 };
             }
             Layer::Panel(panel, n) => {
-                if enter {
-                    self.choose(panel, *n);
-                    return;
-                }
                 let end = panel.rows.len().saturating_sub(1);
                 *n = match action {
                     Some(First) => 0,

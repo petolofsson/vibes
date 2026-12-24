@@ -26,6 +26,7 @@ fn run(args: &[&str], code: i32) -> Output {
     let root = home.path().canonicalize().expect("resolve temporary home");
     let output = Command::new(env!("CARGO_BIN_EXE_vibes"))
         .env("XDG_CONFIG_HOME", &root)
+        .env("XDG_RUNTIME_DIR", &root)
         .env("XDG_STATE_HOME", &root)
         .env("HOME", &root)
         .args(args)
@@ -162,6 +163,11 @@ fn config_init_lists_all_presets_and_never_overwrites() {
         };
         assert!(init().status.success());
         let starter = fs::read_to_string(&path).unwrap();
+        assert!(
+            starter
+                .lines()
+                .any(|line| line == "# vibes_mode = []  # Vibes Mode")
+        );
         assert!(starter.contains(&format!("keymap = \"{canonical}\"")));
         assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
@@ -243,14 +249,14 @@ fn config_discovery_explicit_override_and_recovery() {
 #[test]
 fn play_requires_a_terminal_and_does_not_echo_paths() {
     for args in [
-        vec!["play"],
+        vec!["play", "--silent"],
         vec!["--demo", "play", "CANARY"],
         vec!["play", "--fixture", "CANARY", "second"],
         vec!["play", "--fixture", "--background", "CANARY"],
         vec!["play", "--background", "--lyrics", "CANARY.lrc", "CANARY"],
         vec!["login", "--background", "CANARY"],
         vec!["login", "--mpris"],
-        vec!["--json", "play", "CANARY"],
+        vec!["--json", "play", "CANARY.wav"],
     ] {
         let out = run(&args, 2);
         assert!(!String::from_utf8_lossy(&out.stderr).contains("CANARY"));
@@ -559,5 +565,141 @@ fn source_shortcuts_keep_login_checks_offline_and_spotify_separate() {
         ["--spotify", "--youtube", "--json"],
     ] {
         assert_eq!(json(&args, 2)["error"]["code"], "invalid_input");
+    }
+}
+
+#[test]
+fn setup_installs_a_reusable_command_and_preserves_existing_entries() {
+    use std::{fs, os::unix::fs::symlink};
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().canonicalize().unwrap();
+    let bin = root.join(".local/bin");
+    let link = bin.join("vibes");
+    let exe = fs::canonicalize(env!("CARGO_BIN_EXE_vibes")).unwrap();
+    let invoke = |check: bool, on_path: bool| {
+        let mut cmd = Command::new(&exe);
+        cmd.env("HOME", &root)
+            .env("XDG_CONFIG_HOME", root.join("config"))
+            .env(
+                "PATH",
+                if on_path {
+                    bin.clone()
+                } else {
+                    root.join("empty")
+                },
+            )
+            .args(["--no-config", "setup", "--json"]);
+        if check {
+            cmd.arg("--check");
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success());
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        reply["data"]["command"].clone()
+    };
+    assert_eq!(invoke(true, true)["status"], "missing");
+    assert!(!root.join(".local").exists());
+    assert_eq!(
+        invoke(false, true),
+        serde_json::json!({"status":"installed","on_path":true})
+    );
+    assert_eq!(fs::read_link(&link).unwrap(), exe);
+    assert_eq!(invoke(false, true)["status"], "current");
+    assert_eq!(
+        invoke(true, false),
+        serde_json::json!({"status":"current","on_path":false})
+    );
+    let version = Command::new("vibes")
+        .current_dir(&root)
+        .env("PATH", &bin)
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    assert!(version.stdout.starts_with(b"vibes "));
+
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, "keep me").unwrap();
+    assert_eq!(invoke(false, true)["status"], "preserved");
+    assert_eq!(fs::read_to_string(&link).unwrap(), "keep me");
+    fs::remove_file(&link).unwrap();
+    symlink("missing", &link).unwrap();
+    assert_eq!(invoke(false, true)["status"], "preserved");
+    assert_eq!(fs::read_link(&link).unwrap().to_str(), Some("missing"));
+}
+
+#[test]
+fn setup_reports_missing_path_and_refuses_a_redirected_bin_directory() {
+    use std::{fs, os::unix::fs::symlink};
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().canonicalize().unwrap();
+    let outside = root.join("other");
+    let bin = root.join(".local/bin");
+    fs::create_dir(&outside).unwrap();
+    fs::create_dir(root.join(".local")).unwrap();
+    symlink(&outside, &bin).unwrap();
+    let mut setup = Command::new(env!("CARGO_BIN_EXE_vibes"));
+    setup
+        .env("HOME", &root)
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("PATH", &outside)
+        .args(["--no-config", "setup"]);
+    let output = setup.output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("~/.local/bin/vibes"));
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    fs::remove_file(&bin).unwrap();
+    let output = setup.output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("~/.local/bin first on PATH"));
+}
+
+#[test]
+fn running_player_help_and_private_errors() {
+    let help = String::from_utf8(run(&["--help"], 0).stdout).unwrap();
+    for cmd in [
+        "now", "play", "pause", "next", "prev", "volume", "queue", "add",
+    ] {
+        assert!(
+            help.lines()
+                .any(|line| line.split_whitespace().next() == Some(cmd)),
+            "{cmd}"
+        );
+    }
+    for args in [
+        &["now"][..],
+        &["play"],
+        &["pause"],
+        &["next"],
+        &["prev"],
+        &["volume", "70"],
+        &["queue"],
+        &["play", "CANARY"],
+        &["add"],
+    ] {
+        let reply = json(&[&["--json"], args].concat(), 5);
+        assert_eq!(reply["error"]["code"], "no_session");
+        assert!(!reply.to_string().contains("CANARY"));
+    }
+    for args in [
+        &["volume", "101"][..],
+        &["volume", "-1"],
+        &["volume"],
+        &["like"],
+        &["--demo", "next"],
+        &["play", ""],
+    ] {
+        run(args, 2);
+    }
+    for path in [
+        "./song",
+        "missing.mp3",
+        "/tmp/private",
+        "C:\\private",
+        "https://example.test",
+        "Cargo.toml",
+        ".env",
+    ] {
+        run(&["play", path], 3);
     }
 }

@@ -1,5 +1,7 @@
 //! Queue order, user intent and confirmed playback. The demo alone advances on a timer.
+mod effects;
 use crate::provider::{WINDOW, track};
+pub use effects::{Effects, Levels, MeterStyle};
 use std::hash::{BuildHasher, RandomState};
 
 pub const MAX_QUEUE: usize = 10_000;
@@ -93,6 +95,7 @@ impl Status {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Intent {
+    pub analyze: bool,
     pub entry: Entry,
     pub generation: u64,
     pub seek: u64,
@@ -107,6 +110,7 @@ pub struct Intent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Update {
+    pub levels: Option<Levels>,
     pub generation: u64,
     pub seek: u64,
     pub status: Status,
@@ -132,6 +136,7 @@ struct Undo {
 
 #[derive(Debug)]
 pub struct Player {
+    pub effects: Effects,
     pub speed: u16,
     pub normalize: bool,
     queue: Vec<Entry>,
@@ -201,6 +206,7 @@ impl Player {
 
     fn new(tracks: &[u16], status: Status, silent: bool) -> Self {
         let mut p = Self {
+            effects: Effects::default(),
             queue: vec![],
             current: 0,
             seconds: 0,
@@ -253,6 +259,7 @@ impl Player {
     #[must_use]
     pub fn intent(&self) -> Intent {
         Intent {
+            analyze: self.effects.enabled(),
             entry: self.playing(),
             generation: self.generation,
             seek: self.seek,
@@ -264,6 +271,20 @@ impl Player {
             speed: self.speed,
             normalize: self.normalize,
         }
+    }
+
+    /// Consume sub-second samples without publishing a new transport state.
+    pub fn apply_levels(&mut self, update: Update) -> bool {
+        if update.levels.is_none()
+            || self.status != Status::Playing
+            || update.status != self.status
+            || self.seconds != update.seconds
+            || self.duration != update.duration
+        {
+            return false;
+        }
+        self.apply(update);
+        true
     }
 
     pub fn apply(&mut self, update: Update) -> UpdateEffect {
@@ -280,6 +301,12 @@ impl Player {
             return UpdateEffect::Ignored;
         }
         if self.seek == update.seek {
+            self.effects.observe(update.levels.filter(|_| {
+                update.status == Status::Playing
+                    && !self.paused
+                    && !self.muted
+                    && self.volume_step() != 0
+            }));
             self.seconds = update.seconds;
             self.duration = update.duration;
         } else {
@@ -503,6 +530,7 @@ impl Player {
     }
 
     fn select(&mut self, at: usize, paused: bool) {
+        self.effects.observe(None);
         self.generation += 1;
         self.current = at;
         self.seconds = 0;
@@ -525,6 +553,7 @@ impl Player {
 
     /// Stop the decoder, retain the queue and invalidate late worker events.
     pub fn stop(&mut self) {
+        self.effects.observe(None);
         self.generation += 1;
         self.paused = true;
         self.stopped = true;
@@ -554,6 +583,7 @@ impl Player {
             && !self.stopped
         {
             self.seconds = seconds;
+            self.effects.observe(None);
             self.seek += 1;
         } else {
             self.seek_to(seconds);
@@ -569,6 +599,7 @@ impl Player {
             self.select(self.current, true);
         }
         self.seconds = target;
+        self.effects.observe(None);
         self.seek += 1;
     }
 

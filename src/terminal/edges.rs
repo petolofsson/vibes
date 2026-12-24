@@ -1,13 +1,13 @@
 //! Optional edge tiles for direct Kitty graphics terminals. A background color
 //! covers an entire text cell, including the space outside a curved box glyph.
-//! Only the frame edges use graphics. Content and input stay in Ratatui.
+//! The optional meter sits below Ratatui text and above the panel fill.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ratatui::layout::Rect;
 use std::{
     env,
     io::{self, Write},
 };
-use vibes::ui::{Surface, Surfaces};
+use vibes::ui::{MeterFrame, Surface, Surfaces};
 
 pub(super) fn supported() -> bool {
     let term = env::var("TERM").unwrap_or_default();
@@ -79,9 +79,10 @@ impl Edges {
                 }
                 if let (Some(surface), Some(Piece { rect, x, y })) = (new, after) {
                     let (w, h, pixels) = tile(surface, side, x, y);
+                    let format = if side == Side::Meter { 32 } else { 24 };
                     write!(
                         out,
-                        "\x1b[{};{}H\x1b_Ga=T,f=24,s={w},v={h},c={},r={},i={id},C=1,q=2;{}\x1b\\",
+                        "\x1b[{};{}H\x1b_Ga=T,f={format},s={w},v={h},c={},r={},i={id},C=1,q=2;{}\x1b\\",
                         rect.y + 1,
                         rect.x + 1,
                         rect.width,
@@ -89,6 +90,14 @@ impl Edges {
                         STANDARD.encode(pixels)
                     )?;
                 }
+            }
+        }
+        if resized || self.committed.meter != next.meter {
+            if self.committed.meter.is_some() && (resized || next.meter.is_none()) {
+                write!(out, "\x1b_Ga=d,d=I,i={METER_ID},q=2\x1b\\")?;
+            }
+            if let Some(frame) = &next.meter {
+                meter(out, frame)?;
             }
         }
         out.flush()?;
@@ -99,9 +108,42 @@ impl Edges {
     }
 }
 
+// The player and sign-in button always have an uninterrupted outer
+// right edge, so their second lower-right divider slot is never occupied.
+const METER_ID: u32 = 0x56494210;
+
+fn meter(out: &mut impl Write, frame: &MeterFrame) -> io::Result<()> {
+    let rect = frame.rect;
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&frame.rgba(), 1);
+    let data = STANDARD.encode(compressed);
+    // Reuse a single placement between the background and foreground.
+    write!(
+        out,
+        "\x1b[{};{}H\x1b_Ga=T,f=32,o=z,s={},v={},c={},r={},i={METER_ID},p=1,z=-1,C=1,",
+        rect.y + 1,
+        rect.x + 1,
+        MeterFrame::WIDTH,
+        frame.pixel_height(),
+        rect.width,
+        rect.height,
+    )?;
+    let mut chunks = data.as_bytes().chunks(4096);
+    while let Some(bytes) = chunks.next() {
+        let more = u8::from(chunks.len() != 0);
+        write!(out, "q=2,m={more};")?;
+        out.write_all(bytes)?;
+        out.write_all(b"\x1b\\")?;
+        if more != 0 {
+            out.write_all(b"\x1b_G")?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
     Player,
+    Meter,
     Left,
     Right,
     Stacked { shared_bottom: bool },
@@ -124,7 +166,12 @@ fn slots(frame: Surfaces) -> [(Option<Surface>, Side); 4] {
                 },
                 _ => Side::Right,
             };
-            ((frame.player, Side::Player), (frame.info, side))
+            let player = if frame.meter.is_some() {
+                Side::Meter
+            } else {
+                Side::Player
+            };
+            ((frame.player, player), (frame.info, side))
         }
     };
     [
@@ -228,7 +275,8 @@ fn tile(s: Surface, side: Side, x: i8, y: i8) -> (usize, usize, Vec<u8>) {
         24
     };
     let height = if y == 0 { 1 } else { 24 };
-    let mut pixels = Vec::with_capacity(width * height * 3);
+    let channels = if side == Side::Meter { 4 } else { 3 };
+    let mut pixels = Vec::with_capacity(width * height * channels);
     let distance = |pos: usize, n: usize, direction: i8, inset: f32| match direction {
         0 => 20.,
         1 => pos as f32 + 0.5 - inset,
@@ -236,7 +284,7 @@ fn tile(s: Surface, side: Side, x: i8, y: i8) -> (usize, usize, Vec<u8>) {
     };
     // Only the expanded five-row playbar borrows space from its border
     // cells for padding. Keep the compact outline aligned with the text.
-    let inset = if side == Side::Player && s.rect.height == 5 {
+    let inset = if matches!(side, Side::Player | Side::Meter) && s.rect.height == 5 {
         0.7
     } else {
         12.
@@ -254,8 +302,18 @@ fn tile(s: Surface, side: Side, x: i8, y: i8) -> (usize, usize, Vec<u8>) {
             };
             let base = if d > 0. { s.inside } else { s.outside };
             let coverage = (1.15 - d.abs()).clamp(0., 1.);
+            // The stroke and exterior mask the meter, while the interior
+            // lets it show all the way to the rounded border.
+            if side == Side::Meter && d > 0. {
+                pixels.extend_from_slice(&s.stroke);
+                pixels.push((coverage * 255.).round() as u8);
+                continue;
+            }
             for (bg, line) in base.into_iter().zip(s.stroke) {
                 pixels.push((bg as f32 + (line as f32 - bg as f32) * coverage).round() as u8);
+            }
+            if side == Side::Meter {
+                pixels.push(255);
             }
         }
     }
@@ -266,6 +324,75 @@ fn tile(s: Surface, side: Side, x: i8, y: i8) -> (usize, usize, Vec<u8>) {
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn meter_round_trips_below_text_and_releases_its_placement() -> io::Result<()> {
+        use vibes::{
+            app::App,
+            playback::{Levels, MeterStyle, Status, Update},
+            ui,
+        };
+        let mut a = App::local(vec!["Track".into()], true, false);
+        a.resize(120, 35);
+        a.player.effects.meter = MeterStyle::Echo;
+        let intent = a.player.intent();
+        for i in 0..32 {
+            a.player.apply(Update {
+                levels: Some(Levels {
+                    millis: i * 100,
+                    bands: [72 + (i % 23) as u8, 76, 52],
+                }),
+                generation: intent.generation,
+                seek: intent.seek,
+                status: Status::Playing,
+                seconds: i / 10,
+                duration: 240,
+            });
+        }
+        let mut buf = ratatui::buffer::Buffer::empty(Rect::new(0, 0, a.width, a.height));
+        let frame = ui::render_frame(&mut buf, &a, false, &mut Default::default(), true);
+        let mut edges = Edges::default();
+        let mut out = vec![];
+        edges.update(&mut out, frame)?;
+        let commands = String::from_utf8(out).unwrap();
+        let (_, payload) = commands
+            .split_once(&format!("i={METER_ID},p=1,z=-1,C=1,"))
+            .unwrap();
+        let mut encoded = String::new();
+        for command in payload.split_terminator("\x1b\\") {
+            let (flags, data) = command.split_once(';').unwrap();
+            assert!(data.len() <= 4096);
+            if flags.ends_with("m=1") {
+                assert_eq!(data.len(), 4096);
+            }
+            encoded.push_str(data);
+        }
+        assert!(payload.contains("m=0;"));
+        let raw = STANDARD.decode(encoded).unwrap();
+        assert_eq!(
+            miniz_oxide::inflate::decompress_to_vec_zlib(&raw).unwrap(),
+            frame.meter.unwrap().rgba()
+        );
+        let mut out = vec![];
+        edges.update(&mut out, frame)?;
+        assert!(out.is_empty());
+        edges.invalidate();
+        edges.update(&mut out, frame)?;
+        assert!(String::from_utf8_lossy(&out).contains("z=-1,"));
+        out.clear();
+        edges.update(
+            &mut out,
+            Surfaces {
+                meter: None,
+                ..frame
+            },
+        )?;
+        let restored = String::from_utf8(out).unwrap();
+        assert!(restored.ends_with(&format!("\x1b_Ga=d,d=I,i={METER_ID},q=2\x1b\\")));
+        assert_eq!(restored.matches("a=T,f=24,").count(), 8);
+        assert!(!restored.contains("f=32,"));
+        Ok(())
+    }
 
     struct InterruptedWrite {
         remaining: usize,
@@ -769,6 +896,22 @@ mod tests {
                 visible.retain(|&xy| !dialog.contains(xy.into()));
                 assert_eq!(cells(dialog), visible);
             }
+        }
+    }
+
+    #[test]
+    fn meter_edges_mask_the_exterior_and_expose_the_inner_padding() {
+        for height in [4, 5] {
+            let s = panel(Rect::new(1, 27, 118, height));
+            let (_, _, top) = tile(s, Side::Meter, 0, 1);
+            let (_, _, bottom) = tile(s, Side::Meter, 0, -1);
+            assert!(top.chunks_exact(4).eq(bottom.chunks_exact(4).rev()));
+            assert_eq!(top[3], 255);
+            assert_eq!(top.last(), Some(&0));
+            let (_, _, corner) = tile(s, Side::Meter, 1, 1);
+            assert_eq!(&corner[..3], &s.outside);
+            assert_eq!(corner[3], 255);
+            assert_eq!(corner.last(), Some(&0));
         }
     }
 

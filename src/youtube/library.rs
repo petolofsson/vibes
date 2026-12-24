@@ -1,5 +1,5 @@
 //! A bounded, account-local mapping between UI rows and validated API results.
-//! Original API rows stay immutable. Display lists may include session-only additions.
+//! Original song rows stay immutable so queued tracks survive playlist edits.
 use super::{
     api::{Page, Read, Row, Source},
     cache::Cache,
@@ -51,7 +51,6 @@ enum Origin {
 }
 
 struct Stored {
-    local_rows: usize,
     folders: HashMap<u16, Target>,
     origin: Origin,
     rows: Arc<Vec<Row>>,
@@ -107,56 +106,6 @@ impl Library {
         })
     }
 
-    // Copy only display metadata. New session IDs refer to the original API rows
-    // and stay ordered so MusicPage::row can keep using binary search.
-    pub fn add(&mut self, key: usize, tracks: &[u16]) -> Option<(Arc<MusicPage>, usize)> {
-        let target = self.display(key)?;
-        target.collection?;
-        let mut present = std::collections::HashSet::new();
-        for row in &target.rows {
-            if let Item::Track(id) = row.item
-                && let Some(track) = &self.track(id)?.track
-            {
-                present.insert(track);
-            }
-        }
-        let mut additions = Vec::new();
-        let mut bytes = self.text;
-        for &id in tracks {
-            let track = self.track(id)?.track.as_ref()?;
-            if !present.insert(track) {
-                continue;
-            }
-            let &(source, offset) = self.tracks.get(usize::from(id.checked_sub(1)?))?;
-            let row = display_row(&self.song_keys, self.track(id)?, Item::Track(id));
-            bytes += row.title.len() + row.channel.as_ref().map_or(0, String::len);
-            additions.push((source, offset, row));
-        }
-        let count = additions.len();
-        if self.tracks.len() + count > MAX_TRACKS
-            || target.rows.len() + count > vibes::playback::MAX_QUEUE
-            || bytes > MAX_TEXT
-        {
-            return None;
-        }
-        drop(target);
-        let (data, display) = self.lists.get_mut(key)?;
-        if count > 0 {
-            data.local_rows += count;
-            let page = Arc::make_mut(display);
-            for (source, offset, mut row) in additions {
-                self.tracks.push((source, offset));
-                row.item = Item::Track(self.tracks.len() as u16);
-                if !page.positions.is_empty() {
-                    page.positions.insert(row.item, page.rows.len());
-                }
-                page.rows.push(row);
-            }
-            self.text = bytes;
-        }
-        Some((display.clone(), count))
-    }
-
     // Queue snapshots, history and likes have playable rows but no playlist
     // ownership or remote refresh capability.
     pub fn listening_page(&mut self, title: &str, rows: Vec<Row>) -> Option<Arc<MusicPage>> {
@@ -170,7 +119,6 @@ impl Library {
         }
         self.insert(
             Stored {
-                local_rows: 0,
                 folders: HashMap::new(),
                 origin: Origin::Continuation,
                 rows: Arc::new(rows),
@@ -268,7 +216,6 @@ impl Library {
         };
         self.insert(
             Stored {
-                local_rows: 0,
                 folders: HashMap::new(),
                 origin: Origin::Account(source),
                 rows,
@@ -328,10 +275,8 @@ impl Library {
             } else {
                 // The disk cache is optional. Only the displayed provider rows
                 // identify current occurrences, since old tracks stay playable.
-                let split = view.rows.len().checked_sub(self.lists[key].0.local_rows)?;
-                let (remote, local) = view.rows.split_at(split);
                 let mut previous = HashMap::new();
-                for item in remote.iter().rev() {
+                for item in view.rows.iter().rev() {
                     let Item::Track(id) = item.item else {
                         return None;
                     };
@@ -355,17 +300,6 @@ impl Library {
                     };
                     items.push(display_row(&self.song_keys, row, item));
                 }
-                // Session-only additions never reach the provider snapshot.
-                if !local.is_empty() {
-                    let present: std::collections::HashSet<_> =
-                        items.iter().filter_map(|row| row.song_key).collect();
-                    items.extend(
-                        local
-                            .iter()
-                            .filter(|row| !row.song_key.is_some_and(|id| present.contains(&id)))
-                            .cloned(),
-                    );
-                }
                 let text = self.text + text_bytes(&additions);
                 if items.len() > vibes::playback::MAX_QUEUE
                     || self.tracks.len() + additions.len() > MAX_TRACKS
@@ -380,7 +314,6 @@ impl Library {
                     raw.extend(additions);
                 }
                 self.text = text;
-                self.lists[key].0.local_rows = items.len() - rows.len();
                 display.positions = items
                     .iter()
                     .enumerate()
@@ -431,7 +364,6 @@ impl Library {
     pub fn radio(&mut self, rows: Vec<Row>) -> Option<Arc<MusicPage>> {
         self.insert(
             Stored {
-                local_rows: 0,
                 folders: HashMap::new(),
                 origin: Origin::Continuation,
                 rows: Arc::new(rows),
@@ -527,7 +459,6 @@ impl Library {
         }
         self.insert(
             Stored {
-                local_rows: 0,
                 origin,
                 folders,
                 rows: Arc::new(rows),
@@ -668,7 +599,7 @@ fn wrap(lines: &mut Vec<String>, text: &str) {
     lines.push(line);
 }
 
-fn display_title(title: &str) -> &str {
+pub(super) fn display_title(title: &str) -> &str {
     match title.trim() {
         "" => "(untitled)",
         name => name,
@@ -790,34 +721,6 @@ mod tests {
         }
         assert!(library.cached_catalog(&Picks(Some(2))).is_some());
         assert!(library.cached_catalog(&Radio(Some(2))).is_some());
-    }
-
-    #[test]
-    fn session_additions_keep_details_and_deduplicate_across_lists() {
-        let mut library = start();
-        let first = library.entries(0, 0).unwrap().parse(br#"{"items":[
-            {"snippet":{"title":"First","resourceId":{"kind":"youtube#video","videoId":"aZ03x-_9876"}}}
-        ]}"#).unwrap();
-        library.store(first, Some(0)).unwrap();
-        let second = library
-            .entries(0, 1)
-            .unwrap()
-            .parse(br#"{"items":[]}"#)
-            .unwrap();
-        let original = library.store(second, Some(0)).unwrap();
-        let original_key = library.display(1).unwrap().rows[0].song_key;
-        assert!(original_key.is_some());
-        let (updated, count) = library.add(2, &[1, 1]).unwrap();
-        assert_eq!(count, 1);
-        assert!(original.rows.is_empty());
-        assert_eq!(updated.rows[0].item, Item::Track(2));
-        assert_eq!(updated.rows[0].song_key, original_key);
-        assert_eq!(library.track(2).unwrap().title, "First");
-        assert_eq!(library.add(2, &[1]).unwrap().1, 0);
-        assert_eq!(library.add(1, &[2]).unwrap().1, 0);
-        assert!(library.add(0, &[1]).is_none());
-        assert!(library.add(2, &[0]).is_none());
-        assert_eq!(library.display(2).unwrap().rows.len(), 1);
     }
 
     #[test]

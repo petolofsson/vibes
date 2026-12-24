@@ -10,7 +10,9 @@ The [controls review](previews/keybindings/review.html) groups every configurabl
 
 In the player, **Search** queries the signed-in music service. **Filter** narrows the current list, side pane or playlist picker. Find, Search and Filter share a rounded field. In short panes the field shrinks to one row and keeps your draft visible. The bar shows a match count when the list is fully loaded and there is room.
 
-After you apply a main list filter, play a song, queue it or add the selection to a playlist to clear the filter and keep the matched row selected. An external player request clears it when vibes hands off the song. Cancelling, opening an album, acting on the playing song from the playbar or trying to add a duplicate keeps the filter. To return to the original row, clear the query yourself.
+While typing a main list filter, click a match or use ↑, ↓ or the wheel to highlight it. Keep typing to refine the list. Double-click to play or right-click for the song menu without pressing Enter first. Enter applies the filter at the highlighted row. Esc cancels the draft and restores your previous selection.
+
+Playing a song, queueing it or adding the selection to a playlist clears the filter and keeps the matched row selected. An external player request clears it when vibes hands off the song. Cancelling, opening an album, acting on the playing song from the playbar or trying to add a duplicate keeps the filter. To return to the original row, clear the query yourself.
 
 The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `⇧` for Shift. Space appears as `␣`, a Nerd Font spacebar icon or the word Space in plain mode. Commas separate aliases. A space between keys means press them in sequence. In the left-hand layout, `WASD` means lowercase `w`, `a`, `s` and `d`. A Shift symbol means hold Shift. Use `--plain` for ASCII labels.
 
@@ -23,6 +25,7 @@ The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `�
 | Space | Pause or resume playback |
 | Enter | Open a list, select an option or play a highlighted track |
 | `Ctrl+A` | Choose a playlist for the playing or paused song. When idle, use the main list selection |
+| F10 → Remove from playlist | [Review one selected entry](navigation.md#remove-from-a-playlist) in your own YouTube Music playlist. Click Remove or press Ctrl+D to confirm. Esc cancels |
 | Tab in the playlist picker | Switch between the playing song and highlighted or marked songs when they differ. Enter adds to the highlighted playlist. Esc cancels |
 | `Ctrl+Space` | Open Search in YouTube Music while signed in |
 | Left / Right | Switch search categories or cycle tabs when Info has focus |
@@ -32,10 +35,15 @@ The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `�
 | Backspace | Delete the last character in a text field |
 | Tab / Shift+Tab | Move one pane right / left, stopping at the same edges |
 | `+` / `-` / `m` | Raise volume / lower volume / mute |
+| `e` | Cycle the audio meter through Spectrum, Echo, Tide and off |
 | F10 | Open the menu for the current selection and Settings |
 | `v` | Toggle title sort |
 
-With the main list focused, open **Menu → Sort by** for title, artist, album, duration or original order where available. Signed-in songs use the channel for artist order when supplied. **Settings** offers playback controls supported by the current source. See the [local library guide](local-library.md) for saved playlists, ratings, history and the sleep timer.
+**Audio meter** starts off on first use. The player [remembers your last selection](configuration.md#audio-meter), including off. Press `e` during Linux in-app playback to cycle through Spectrum (rising columns), Echo (recent beats moving left), Tide (rolling waves) and off. From 40 columns wide, the meter fills the playbar behind the controls. Direct Rex, Ghostty and Kitty sessions show fine detail. Other terminals use text and shading. Short layouts without color use four characters by the percentage. Pause or mute to hide the effect. Both keyboard layouts use `e`. To reassign it, change `meter` under `[keys]`. Shift+E still skips to the next song.
+
+With the main list focused, open **Menu → Sort by** for title, artist, album, duration or original order where available. Signed-in songs use the channel for artist order when supplied.
+
+**Menu → Settings** shows the controls available for the current source. Click a setting or press Enter to cycle through its values. The panel stays open on the same row. Press Esc or click the close button when done. Quality changes apply to the next song. Clearing history still asks for confirmation. See the [local library guide](local-library.md) for saved playlists, ratings, history and the sleep timer.
 
 Collapsed sidebars open when you move into them and close when you leave. Either inward arrow pins its sidebar, even while you’re visiting it. Only the outward arrow unpins and hides it. Below 74 columns [pinned Info](configuration.md#sidebar-preferences) moves under the list automatically. D focuses it. A or Esc returns to the list and leaves pinned Info visible. In a narrow or short window A opens Browse beside the tracks. Press D or Esc to return to the list.
 
@@ -82,9 +90,9 @@ Existing `keymap = "classic"` settings and `--keymap classic` commands now selec
 
 ## YouTube sign-in and playlist browsing
 
-With [remembered sign-in](authentication.md#remember-a-sign-in), successful validation opens Playlists directly. On the sign-in screen, press `?` or click a permission for details. Use W/S to switch sections and Esc to return. Enter accepts the summary and opens sign-in in your default browser on supported Linux desktops. A one-time link appears if needed. Esc on the summary declines and exits.
+With [remembered sign-in](authentication.md#remember-a-sign-in), successful validation opens Playlists directly. Click **Remember me** or press Space (the `pause` binding) to toggle keyring storage before agreeing. Shift+Tab from the initial button also focuses the checkbox. Enter toggles the focused checkbox and Tab returns to **Agree & sign in**. Press `?` or click a permission for details. Use W/S to switch sections and Esc to return. Enter accepts the summary and opens sign-in in your default browser on supported Linux desktops. A one-time link appears if needed. Esc on the summary declines and exits.
 
-Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playlists header link returns to the main list from any section. You can also select Playlists in Browse. Custom `playlists`, `library` and `home` shortcuts share one row in Help while signed in. Use `/` to filter the current list locally. With `artist` assigned, use that key on a song for details and Esc to return. Press Ctrl+A to open the [playlist picker](navigation.md#add-to-a-playlist). Type `/` there to narrow the choices. **Changes last until exit.** Opening a destination may read its contents. No playlist changes are sent to Google.
+Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playlists header link returns to the main list from any section. You can also select Playlists in Browse. Custom `playlists`, `library` and `home` shortcuts share one row in Help while signed in. Use `/` to filter the current list locally. With `artist` assigned, use that key on a song for details and Esc to return. Press Ctrl+A to open the [playlist picker](navigation.md#add-to-a-playlist). Type `/` there to narrow the choices. Choosing a playlist checks its contents. Confirm **Save** to add songs to YouTube Music. Use **Add again** for duplicates. Read-only sessions disable edits.
 
 **In-app audio** is the default in the [private Linux preview](authentication.md#private-audio-preview) and requires permission. Enter plays a song. Space starts the selection when the queue is empty, then pauses or resumes. The playbar starts with `WASD nav   ␣ play/pause   ↵ select` in Browse, the main list and Queue when space permits. The keys follow your TOML bindings. Click the progress line, drag the dot and release, or use `⇧A` and `⇧D` for five-second jumps. Distant jumps may take time to load. Rewinding past the buffer reopens the stream. Playback continues through the queue when a song ends.
 
@@ -94,9 +102,9 @@ Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playl
 
 - Ctrl+Space (`⌃␣` or `^Space` in plain mode) and **Search** in Browse or the header open the same popup. Resizing keeps your draft. Enter submits a nonempty query to the current provider. Esc or `[×]` discards it. If your desktop intercepts Ctrl+Space, [remap `music_search`](configuration.md).
 - [Search results](navigation.md#youtube-preview) open on **All**. Click a heading or use Left and Right to see **Songs**, **Albums**, **Artists** or **Playlists**. Empty categories are hidden. Esc returns from a category to All. Remap the arrows with `previous_category` and `next_category`. Existing custom bindings for those arrows take priority over the new defaults.
-- **Playlists** next to **Search** returns to the main list. Press `/` to filter, Enter to apply the filter and Enter again to open the highlighted playlist.
+- **Playlists** next to **Search** returns to the main list. Press `/` to filter. Double-click a match to open it directly, or press Enter to apply the filter and Enter again to open the highlighted playlist. Once it opens, Esc returns to the full list with that playlist selected.
 - **Browse** expands one group at a time. Open Home (For You with signed-in Browse), Explore or Charts and choose a section. Results vary by region and date. Under **Mixes**, choose Top Picks, Radio or Discovery. Select a song first for Radio. Use `/` to filter the results locally. Demo and local mixes stay offline.
-- Click **↻** on **Your playlists** in YouTube Music to reload the collection. Click **↻** in the open playlist’s header to fetch that playlist again. The queue and session additions stay in place. Plain text shows `[Refresh]`. The same button refreshes the current Browse section, collection or mix. To change the song behind Radio or Top Picks, highlight it in a playlist or search results, open the section and press Refresh. Esc cancels the request.
+- Click **↻** on **Your playlists** in YouTube Music to reload the collection. Click **↻** in the open playlist’s header to fetch that playlist again. The queue stays in place. Plain text shows `[Refresh]`. The same button refreshes the current Browse section, collection or mix. To change the song behind Radio or Top Picks, highlight it in a playlist or search results, open the section and press Refresh. Esc cancels the request.
 - Info reopens on its last tab. Click Lyrics, Comments, Related or Queue. Queue is available for in-app playback and keeps your position when collapsed. From the list, press Tab and use Left or Right to cycle through the visible Info tabs. On wide layouts, click **Follow off** to resume following timed lyrics.
 - **Lyrics** follows timed lyrics in the private player. Move to a timed line and press Enter to seek. To enable local import in the signed-in player, set `local_lyrics = "F3"` under `[keys]`. It is unbound by default. Local playback still accepts `--lyrics`.
 - **Comments** shows [public threads](authentication.md#public-comments) by default. In a `--read-only` session, **+ Comment** saves a private note that disappears on exit. For public threads, Enter opens the selected comment and its replies. Scroll with the wheel or movement keys. Click **+ Comment** or **Reply** to write. Click **Submit ›** or press Down then Enter to publish immediately. Esc cancels.

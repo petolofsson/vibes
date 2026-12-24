@@ -95,10 +95,15 @@ fn private_desktop_bus() {
             match &*member {
                 "OpenURI" => {
                     let (window, uri, opts): (String, String, PropMap) = msg.read3().unwrap();
-                    assert!(window.is_empty() && opts.is_empty());
+                    assert!(window.is_empty());
                     if responses.len() == 1 {
+                        assert_eq!(
+                            prop_cast::<String>(&opts, "activation_token").map(String::as_str),
+                            Some("test-focus")
+                        );
                         assert_eq!(uri, "http://127.0.0.1:12345/test-launch");
                     } else {
+                        assert!(opts.is_empty());
                         assert_eq!(uri, "https://music.youtube.com/watch?v=aZ03x-_9876");
                     }
                     let path = "/org/freedesktop/portal/desktop/request/test";
@@ -140,16 +145,17 @@ fn private_desktop_bus() {
     for status in [Status::Opened, Status::Cancelled, Status::Manual] {
         let deadline = Instant::now() + Duration::from_secs(2);
         assert_eq!(
-            open(&client, &track.link(), || Instant::now() < deadline),
+            open(&client, &track.link(), None, || Instant::now() < deadline),
             Some(status)
         );
     }
-    assert_eq!(open(&client, &track.link(), || false), None);
+    assert_eq!(open(&client, &track.link(), None, || false), None);
     let deadline = Instant::now() + Duration::from_secs(2);
     assert_eq!(
         open(
             &client,
             "http://127.0.0.1:12345/test-launch",
+            Some("test-focus".into()),
             || Instant::now() < deadline
         ),
         Some(Status::Opened)

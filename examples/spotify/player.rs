@@ -91,6 +91,7 @@ fn feedback(app: &mut App, report: Report, seq: u64) {
     let intent = app.player.intent();
     let current = app.player.current();
     app.player.apply(Update {
+        levels: None,
         status,
         generation: intent.generation,
         seek: intent.seek,
