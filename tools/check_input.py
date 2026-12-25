@@ -198,6 +198,11 @@ def check(width, height, no_mouse, root, late_init=False):
             shuffle = position(b"SH")
             send(click(*shuffle), b"Shuffle on")
             assert b"80%   RP S*" in screen[-5]
+            resize(40, 20, b"80%")
+            send(b"?", b"Find")
+            send(b"\x1b", b"WASD")
+            send(b"\x03", b"Keep listening")
+            send(click(*position(b"Keep listening")), b"WASD")
             resize(40, 10, b"80%")
             assert b"RP" not in b"".join(screen) and b"S*" not in b"".join(screen)
             send(b"\x15", b"Repeat All")

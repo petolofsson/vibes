@@ -50,6 +50,10 @@ fn expiry(url: &Url) -> Option<u64> {
     values.next().is_none().then_some(expires)
 }
 
+fn reusable_expiry(url: &Url) -> Option<u64> {
+    expiry(url).filter(|deadline| *deadline > now().saturating_add(MARGIN))
+}
+
 pub(super) fn expired(url: &Url) -> bool {
     expiry(url).is_some_and(|deadline| deadline <= now())
 }
@@ -127,12 +131,9 @@ impl Links {
     pub(super) fn remember(&mut self, id: TrackId, url: &Url, address: Zeroizing<String>) {
         self.invalidate(&id);
         // Unknown lifetimes are usable only for the current foreground request.
-        let Some(expires) = expiry(url) else {
+        let Some(expires) = reusable_expiry(url) else {
             return;
         };
-        if expires <= now().saturating_add(MARGIN) {
-            return;
-        }
         if self.recent.len() == MAX_LINKS {
             self.recent.pop_front();
         }
@@ -150,10 +151,12 @@ struct Pending {
     lookup: Lookup,
 }
 
+type IntroResult = Result<Stream, (Url, transfer::Error)>;
+
 struct Preload {
     started: bool,
     promote: oneshot::Sender<()>,
-    transfer: BoxFuture<'static, Option<Result<Stream, transfer::Error>>>,
+    transfer: BoxFuture<'static, Option<IntroResult>>,
 }
 
 pub(super) struct Preparation {
@@ -168,14 +171,22 @@ pub(super) struct Preparation {
 
 impl Preparation {
     pub(super) async fn intro(&mut self, url: &Url) -> Result<Option<Stream>, transfer::Error> {
+        use transfer::Error::{Denied, Refresh, Stop};
         let stream = if let Some(work) = self.opening.take() {
             // Once headers are validated, promote the remaining response
             // immediately. Never spend the preload timeout on a manual skip.
             let _ = work.promote.send(());
             match tokio::time::timeout(SWITCH_GRACE, work.transfer).await {
-                Ok(Some(Err(limit @ transfer::Error::Stop("rate_limited", _)))) => {
+                Ok(Some(Err((_, limit @ Stop("rate_limited", _))))) => {
                     return Err(limit);
                 }
+                // The foreground already selected its URL before polling the
+                // intro. Refresh a rejected link instead of opening it again.
+                // Redirects still need the foreground's own validation.
+                Ok(Some(Err((failed, error)))) if &failed == url => match error {
+                    Denied(..) | Refresh("link_expired" | "link_gone", ..) => return Err(error),
+                    _ => None,
+                },
                 Ok(Some(Ok(stream))) => Some(stream),
                 _ => None,
             }
@@ -421,8 +432,18 @@ impl Streams {
             };
             tokio::select! {
                 result = load => {
-                    if let Some(Ok(stream)) = result && let Some(id) = self.target.take() {
-                        self.ready.insert(id, stream);
+                    match result {
+                        Some(Ok(stream)) => {
+                            if let Some(id) = self.target.take() {
+                                self.ready.insert(id, stream);
+                            }
+                        }
+                        // A usable link disappeared while we waited for the song.
+                        // Let the scheduler resolve it again at its normal pace.
+                        None if self.preloading.as_ref().is_some_and(|work| work.started) => {
+                            self.target = None;
+                        }
+                        _ => {}
                     }
                     self.preloading = None;
                 }
@@ -447,7 +468,8 @@ impl Streams {
         }
         // A completed lookup is already in Links. A speculative failure
         // never interrupts playback or prevents a foreground attempt.
-        let resolved = matches!((&mut work.lookup).await, Ok(Some(_)));
+        let resolved = matches!((&mut work.lookup).await,
+            Ok(Some(url)) if reusable_expiry(&url).is_some());
         self.pending = None;
         if resolved
             && let Some(id) = self.target.clone()
@@ -465,7 +487,7 @@ impl Streams {
                     }
                     links.cooldown = Some(Instant::now() + COOLDOWN);
                 }
-                Some(stream)
+                Some(stream.map_err(|error| (url, error)))
             });
             self.preloading = Some(Preload {
                 started: false,
@@ -487,7 +509,7 @@ impl Streams {
                 Some(Ok(stream)) => {
                     self.ready.insert(id.clone(), stream);
                 }
-                Some(Err(limit @ transfer::Error::Stop("rate_limited", _))) => {
+                Some(Err((_, limit @ transfer::Error::Stop("rate_limited", _)))) => {
                     let mut prepared = self.take(id);
                     prepared.lookup = Some(Box::pin(async move { Err(limit.details()) }));
                     return prepared;
@@ -607,6 +629,26 @@ mod tests {
             assert_eq!(streams.ready.len(), index + 1);
         }
         (streams, queue)
+    }
+
+    #[tokio::test(start_paused = true)]
+    #[ignore = "release timing of repeated player updates, no network or decoder"]
+    async fn steady_preload_updates() {
+        for (count, size) in [(0, 0), (16, transfer::MAX_PREFIX as usize), (MAX_INTROS, 1)] {
+            let (mut streams, queue) = prepare_queue(count, size).await;
+            let start = std::time::Instant::now();
+            for _ in 0..50_000 {
+                streams.quality(false).await;
+                streams.schedule(&queue[..count], 180, 5, 100);
+                std::hint::black_box(&streams);
+            }
+            eprintln!(
+                "{count} intros: {} ns/update",
+                start.elapsed().as_nanos() / 50_000
+            );
+            assert_eq!(streams.ready.len(), count);
+            assert!(streams.target.is_none());
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -852,6 +894,44 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn expired_lookup_waiting_on_current_audio_can_be_rescheduled() {
+        let mut streams = Streams::default();
+        let current = streams.take(&track());
+        let next = TrackId::parse("bZ03x-_9876".into()).unwrap();
+        let url = link(&format!("expire={}", now() + 3600));
+        current
+            .links
+            .lock()
+            .await
+            .remember(next.clone(), &url, Zeroizing::new(url.to_string()));
+        streams.schedule([&next], 120, 1, 100);
+        streams
+            .advance_with(|_, _| async { panic!("expired intro") })
+            .await;
+        advance(LIFETIME).await;
+        streams.quality(false).await;
+        current.complete.send_replace(true);
+        streams.advance().await;
+        assert!(streams.preloading.is_none());
+        streams.schedule([&next], 120, 2, 100);
+        assert!(streams.pending.is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn uncacheable_lookup_does_not_repeat_on_each_update() {
+        let mut streams = Streams::default();
+        let current = streams.take(&track());
+        current.complete.send_replace(true);
+        pending_lookup(&mut streams)
+            .await
+            .send(Ok(Some(link("no_expiry=1"))))
+            .unwrap();
+        streams.advance().await;
+        streams.schedule([&track()], 120, 1, 100);
+        assert!(streams.pending.is_none() && streams.preloading.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn failed_current_transfer_never_starts_next_audio() {
         let mut streams = Streams::default();
         let current = streams.take(&track());
@@ -958,6 +1038,57 @@ mod tests {
                 }
             );
             assert_eq!(prepared.links.lock().await.get(&track()), Some(url));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn manual_skip_refreshes_only_the_matching_rejected_link() {
+        use transfer::Error::{Denied, Refresh};
+        let denied = Denied(Preferred::M4a, Some(251));
+        for (failure, replaced, refresh) in [
+            (denied, false, true),
+            (denied, true, false),
+            (Refresh("link_expired", "", Preferred::Webm), false, true),
+            (Refresh("link_gone", "", Preferred::M4a), false, true),
+            (Refresh("link_moved", "", Preferred::M4a), false, false),
+        ] {
+            let mut streams = Streams::default();
+            let current = streams.take(&track());
+            let next = TrackId::parse("bZ03x-_9876".into()).unwrap();
+            let url = link(&format!("expire={}&itag=251", now() + 3600));
+            current.links.lock().await.remember(
+                next.clone(),
+                &url,
+                Zeroizing::new(url.to_string()),
+            );
+            current.complete.send_replace(true);
+            streams.schedule([&next], 120, 0, 100);
+            streams
+                .advance_with(move |_, promote| async move {
+                    promote.await.unwrap();
+                    Err(failure)
+                })
+                .await;
+            assert!(streams.advance().now_or_never().is_none());
+            let mut prepared = streams.take(&next);
+            if replaced {
+                let fresh = link(&format!("expire={}&itag=140", now() + 3600));
+                prepared.links.lock().await.remember(
+                    next.clone(),
+                    &fresh,
+                    Zeroizing::new(fresh.to_string()),
+                );
+                assert!(prepared.intro(&fresh).await.unwrap().is_none());
+                assert_eq!(prepared.links.lock().await.get(&next), Some(fresh));
+            } else {
+                let result = prepared.intro(&url).await;
+                if refresh {
+                    assert!(matches!(result, Err(error) if error == failure));
+                } else {
+                    assert!(result.unwrap().is_none());
+                }
+                assert!(prepared.links.lock().await.get(&next).is_none());
+            }
         }
     }
 

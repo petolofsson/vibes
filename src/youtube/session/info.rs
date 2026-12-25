@@ -6,6 +6,7 @@ use vibes::playback::{Player, Repeat, Status};
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(super) struct Info {
     pub lyrics: Option<u16>,
+    pub keep_lyrics: Option<u16>,
     pub comments: Option<u16>,
     pub related: Option<u16>,
     pub next: Option<u16>,
@@ -14,12 +15,24 @@ pub(super) struct Info {
 impl Info {
     pub fn for_player(player: &Player, allowed: bool) -> Self {
         let intent = player.intent();
-        if !allowed || intent.stopped || intent.paused || player.status != Status::Playing {
+        if !allowed || intent.stopped || intent.paused {
             return Self::default();
+        }
+        let current = intent.entry.track.get();
+        if player.status != Status::Playing || player.seconds == 0 {
+            // A next-song read may already be in flight. Let it finish
+            // through startup without scheduling any new requests.
+            return Self {
+                keep_lyrics: matches!(
+                    player.status,
+                    Status::Loading | Status::Buffering(_) | Status::Playing
+                )
+                .then_some(current),
+                ..Self::default()
+            };
         }
         // Give audio a head start. Stagger the reads on playback updates
         // without a separate timer or a task that could outlive sign-out.
-        let current = intent.entry.track.get();
         let queue = player.queue();
         let next = match player.repeat {
             Repeat::One => None,
@@ -27,7 +40,8 @@ impl Info {
             _ => queue.get(player.current() + 1),
         };
         Self {
-            lyrics: (player.seconds >= 1).then_some(current),
+            lyrics: Some(current),
+            keep_lyrics: None,
             comments: (player.seconds >= 2).then_some(current),
             related: (player.seconds >= 3).then_some(current),
             next: next

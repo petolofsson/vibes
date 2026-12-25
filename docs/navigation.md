@@ -2,6 +2,10 @@
 
 Use the [current keybindings](keybindings.md) or press `?` for the active shortcuts. The [layout decisions](decisions/0004-layout.md) trace the changes from the original Columns design.
 
+## Small terminals
+
+Allow at least **40 columns and 20 rows** for all workflows. The player keeps working in smaller windows where space allows. On the sign-in screen, scroll the upper panel with Up, Down or the wheel. Page Up and Page Down move by a screen. The agreement and buttons stay in place. Press `?` or click a section to read more. Use Up, Down or the wheel to page through the text. Tab moves to the next section and Esc returns to the decision. Copy a wrapped one-time link as one continuous address.
+
 ## Return to the same song
 
 1. Run `vibes --no-config --demo --plain`. Press `a` for Browse, move down to Library and press Enter. Type `/night` and press Enter. Open Night Lines with Enter.
@@ -30,7 +34,8 @@ After confirming permission on Linux, press Enter on a song to play in the main 
 - Filter the available songs while a signed-in playlist grows. Keep the filter when later batches arrive. In the demo search, a local filter applies to loaded pages. Show loaded count and More when additional pages exist. Sort within loaded results using a stable tie breaker. Restore the unfiltered cursor on clear. Check the original selection again before accepting a playlist destination. Reject changed or unavailable tracks.
 - In **Playlists**, opening a playlist clears the filter. Esc returns to the full list with that playlist highlighted. If you cancel the request or the playlist fails to open, your filter stays in place. Opening a collection from Search keeps the search results filtered.
 - Playing, queueing or adding the selection to a playlist clears the local filter and keeps the highlighted song. If a match lies beyond the All preview, the Songs tab opens. Cancelling or failing an edit preserves the current filter.
-- Marks survive sorting and filtering. Ctrl-click to toggle a song. Shift-click to mark a range or assign a [range shortcut](keybindings.md#custom-shortcuts) to mark consecutive visible rows. Count marks outside the filter. Include all by default. Click **matching only** in the footer to limit the edit to matching marks. In an unfiltered queue use canonical order for moves. If filtered or sorted, offer Show playback order before moving. Never move an invisible neighbor silently.
+- Marks survive sorting and filtering. Ctrl-click to toggle a song. Shift-click to mark a range or assign a [range shortcut](keybindings.md#custom-shortcuts) to mark consecutive visible rows. The footer counts marks outside the filter. By default an edit includes all marked songs in the chosen sort order. Click **matching only** to use just the marked songs in the filtered list, in the order shown.
+- In an unfiltered queue use canonical order for moves. If filtered or sorted, offer Show playback order before moving. Never move an invisible neighbor silently.
 - Moving into a collapsed sidebar opens it until focus leaves. Click the inward arrow on the frame or divider to pin it. Click the reversed arrow to unpin and hide that side. The two pins are independent. Changing tabs, moving focus and resizing leave them intact.
 - [Resizing](../vibes-resizing.md#current-player) follows the same rules across providers. At 80×24 Info has priority over Browse. At 73 columns pinned Info moves below the list without taking focus. It returns to the right at 78 columns with at least 24 rows. Below 24 rows both inline sidebars collapse. Browse opens to the left of the tracks and temporarily hides stacked Info. From the list, press D to focus Info below the tracks. At 30–39 columns, Cmts opens Comments. Below 30 columns, navigation moves to the track list. The previous pane regains focus at 30 columns. Widen to 30 columns to submit a comment or apply a pane filter.
 - At 60×15 omit art, secondary columns and nonessential hints. Tiny screens prioritize the current action and keyboard exits. Use Esc to cancel an edit and Ctrl+C to request exit. Never confirm obscured changes. No zero-width indexing. Redraw only on visible changes.
@@ -47,6 +52,12 @@ After confirming permission on Linux, press Enter on a song to play in the main 
 
 A context pane can be open while the list holds focus. Help lists the active shortcuts. Optional mouse hit areas dispatch the same typed actions. Use the keyboard to mark tracks. Shortcut hints and marks ignore clicks.
 
+### Share a song
+
+Press **Shift+S** from any pane or click **Share** in the playbar to copy the playing or paused song. To share another song, highlight it and choose **F10 → Share**. Playback and the queue stay as they are.
+
+Vibes sends the plain YouTube Music link to your terminal’s clipboard using OSC 52. Paste it into a message to share it. The link contains only the song ID. Vibes cannot tell whether your terminal accepted the clipboard write.
+
 ### Add to a playlist
 
 - **Ctrl+A** or **[+]** beside the playbar title opens the picker for the playing or paused song. You can keep browsing another album. Your marks stay intact. If playback advances, **Was playing** identifies the original song. With no current song, Ctrl+A uses the main list selection.
@@ -54,16 +65,18 @@ A context pane can be open while the list holds focus. Help lists the active sho
 
 Press **Tab** or click the source label on the right to switch when the two choices differ. The highlighted destination and any `/` filter stay in place. Press **Enter** or click a destination. Esc cancels. The queue stays intact.
 
+If YouTube Music refreshes the list, the highlight follows the same playlist. If it disappears or stops matching, the picker keeps your filter and asks you to choose again. Use an arrow key to restore the highlight or click the destination you want.
+
 In [local library mode](local-library.md), the first addition prompts for a playlist name. **F10 → Add to playlist** uses the highlighted song or marked selection. Open **F10 → Local library and playlists** to browse the saved lists. New playlists, edits, renames and deletions persist in this mode.
 
-In YouTube Music, check the channel, destination and song or count. Press **Enter** or click **Save** to add the songs to your account. Anyone who can see the playlist may see the additions. Esc cancels before saving. With `--read-only`, edits are disabled.
+In YouTube Music, check the channel, destination and song or count. Press **Enter** or click **Save** to return to browsing. Vibes checks ownership and duplicates, saves missing songs and updates the playlist in the background. If the save fails, **Playlist save failed. Try again** stays in the playbar for five seconds, even as you navigate. A partial save shows the count. If Vibes cannot confirm a write, check YouTube before trying again. Anyone who can see the playlist may see the additions. Esc cancels before saving. With `--read-only`, edits are disabled.
 
-Each selected song counts once. If some songs are already in the playlist, vibes skips those. If all are present, press **Ctrl+A** again or click **Add again** to add another copy. Enter alone cannot add duplicates. Stopping a batch leaves completed saves in place. If a save was interrupted, check YouTube before trying again.
+Each selected song counts once. If some songs are already in the playlist, Vibes skips those. If all are present, press **Ctrl+A** again or click **Add again** to add another copy. Enter alone cannot add duplicates. If you have moved to another view or opened a dialog, Vibes skips duplicates and leaves you there. Quitting cancels pending saves. Completed additions remain on YouTube. Check YouTube before retrying an interrupted save.
 
-On Linux, `vibes add` opens the same picker in the first eligible in-app YouTube Music player under your user account. Play or pause a song and close other dialogs first. Both terminals need the same private `XDG_RUNTIME_DIR`. The command confirms only that the picker opened. Finish in the player.
+On Linux, `vibes add` opens the same picker in the running in-app YouTube Music player under your user account. Play or pause a song and close other dialogs first. Both terminals need the same private `XDG_RUNTIME_DIR`. The command confirms only that the picker opened. Finish in the player.
 
 ## Remove from a playlist
 
-Open one of your YouTube Music playlists and right-click the song or highlight it and press **F10**. Choose **Remove from playlist**. Check the channel, playlist, song and entry number in the latest playlist order. Click **Remove** or press **Ctrl+D** to confirm. Esc cancels. Enter alone leaves the song in place.
+Open one of your YouTube Music playlists, highlight the song and press **F10**. Choose **Remove from playlist**. Check the channel, playlist, song and entry number in the latest playlist order. Click **Remove** or press **Ctrl+D** to confirm. Esc cancels. Enter alone leaves the song in place.
 
 Only that occurrence is removed, even with other songs marked. Playback, queue order and other copies stay intact. Changes persist on YouTube. If the result is uncertain, check YouTube before trying again. Read-only sessions hide this action.

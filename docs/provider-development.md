@@ -6,7 +6,7 @@ The [Cargo workspace](../Cargo.toml) builds one player. The Spotify developer ca
 
 | Location | Responsibility |
 | --- | --- |
-| [vibes](../src/) | Application state, input, terminal rendering, settings, queue and local playback. The existing YouTube Music session still lives here. |
+| [Vibes](../src/) | Application state, input, terminal rendering, settings, queue and local playback. The existing YouTube Music session still lives here. |
 | [vibes-spotify](../crates/vibes-spotify/src/lib.rs) | Browser authorization, loopback callback, bounded catalog requests, fixed errors, Connect commands and the optional Web Playback SDK bridge. No terminal or player dependencies. |
 | [Read-only checker](../examples/spotify/main.rs) | Consent, masked input, cancellation, fictional controller and read-only account checks. |
 | [Streaming example](../examples/spotify_stream.rs) | Separate consent, a Connect device picker, optional browser audio activation, [catalog mapping](../examples/spotify/library.rs) and [shared terminal player](../examples/spotify/player.rs). |

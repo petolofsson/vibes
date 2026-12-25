@@ -33,7 +33,7 @@ async fn session(no_config: bool, entry: impl AsyncFnOnce(&mut Ui) -> Result<()>
     };
     let config = source
         .load(Default::default(), true)
-        .map_err(|_| Stop::Failure("Check vibes config or try --no-config."))?;
+        .map_err(|_| Stop::Failure("Check Vibes config or try --no-config."))?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;

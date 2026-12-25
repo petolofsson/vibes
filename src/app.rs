@@ -27,6 +27,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use music::{Music, MusicRequest};
 use unicode_segmentation::UnicodeSegmentation;
 
+/// Smallest terminal with all workflows. Narrower listening views remain available.
+pub const MIN_WIDTH: u16 = 40;
+pub const MIN_HEIGHT: u16 = 20;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editor {
     Filter,
@@ -103,6 +107,13 @@ pub(crate) struct QueueNotice {
     pub count: usize,
 }
 
+/// A background failure must survive the next navigation key.
+#[derive(Debug)]
+pub struct PlaylistError {
+    pub message: String,
+    pub until: std::time::Instant,
+}
+
 #[derive(Debug)]
 pub struct App {
     pub config: Config,
@@ -117,6 +128,7 @@ pub struct App {
     pub pins: SidebarPins,
     pub(crate) browse: usize,
     pub queue_cursor: usize,
+    target_revision: u64,
     queue_filter: Option<dialogs::QueueFilter>,
     filter_draft: Option<View>,
     playlist_selection: Option<dialogs::PlaylistPicker>,
@@ -136,6 +148,7 @@ pub struct App {
     pub layer: Option<Layer>,
     pub prefix: Prefix,
     pub notice: String,
+    pub playlist_error: Option<PlaylistError>,
     pub width: u16,
     pub height: u16,
     pub quit: bool,
@@ -165,6 +178,7 @@ impl Default for App {
             },
             browse: 0,
             queue_cursor: 0,
+            target_revision: 0,
             queue_filter: None,
             filter_draft: None,
             playlist_selection: None,
@@ -184,6 +198,7 @@ impl Default for App {
             layer: None,
             prefix: Prefix::default(),
             notice: String::new(),
+            playlist_error: None,
             width: 120,
             height: 35,
             quit: false,
@@ -233,6 +248,7 @@ impl App {
             .saturating_sub(crate::navigation::LOCAL_START) as usize;
     }
     pub fn refresh_library(&mut self) {
+        self.invalidate_targets();
         if let Some(state) = &self.library {
             for view in self.nav.parents.iter_mut().chain([&mut self.nav.view]) {
                 view.sync_library(state);
@@ -243,6 +259,7 @@ impl App {
         self.view().route.names().is_some()
     }
     pub fn set_lyrics(&mut self, sheet: Sheet) {
+        self.invalidate_targets();
         let id = self.side_id();
         if let Some(music) = &mut self.music {
             music.lyric_track = id;
@@ -266,6 +283,9 @@ impl App {
         })
     }
     pub(crate) fn supported(&self, a: Action) -> bool {
+        if a == Share {
+            return self.music.is_some() && !self.is_spotify() && !self.external_music();
+        }
         if matches!(a, Meter | VibesMode) {
             return self.player.status != crate::playback::Status::Demo
                 && !self.external_music()
@@ -324,7 +344,7 @@ impl App {
         }
     }
     pub fn reconfigure(&mut self, settings: Result<Config, String>) {
-        self.pointer = mouse::Pointer::default();
+        self.reset_pointer();
         self.reload = false;
         self.prefix = Prefix::default();
         self.notice = match settings {
@@ -414,6 +434,7 @@ impl App {
             }
             Append if self.focus == Pane::Related => !self.related().is_empty(),
             AddToPlaylist => self.playlist_playing().is_some() || self.allowed(AddSelection),
+            Share => self.playlist_playing().is_some(),
             Append | PlayNext | AddSelection => {
                 (a == AddSelection || self.focus == Pane::List)
                     && (!self.view().marks.is_empty()
@@ -432,6 +453,9 @@ impl App {
         }
     }
     pub(crate) fn playlist_matches(&self, filter: &str) -> Vec<u16> {
+        if let Some(page) = self.destination_page() {
+            return page.matching_playlists(filter).collect();
+        }
         let q = filter.trim().to_lowercase();
         if let Some(lib) = &self.library {
             return lib
@@ -439,20 +463,6 @@ impl App {
                 .iter()
                 .filter(|(_, list)| list.name.to_lowercase().contains(&q))
                 .map(|(&id, _)| id)
-                .collect();
-        }
-        if let Some(page) = self.destination_page() {
-            return page
-                .rows
-                .iter()
-                .filter_map(|row| match row.item {
-                    Item::Playlist(index)
-                        if q.is_empty() || row.title.to_lowercase().contains(&q) =>
-                    {
-                        Some(index)
-                    }
-                    _ => None,
-                })
                 .collect();
         }
         PLAYLISTS
@@ -674,7 +684,7 @@ impl App {
             LocalLyrics => self.open_lyric_file(),
             MarkScope if self.focus == Pane::List => {
                 let outside = self.view().hidden();
-                if outside > 0 && outside < self.view().marks.len() {
+                if self.view().can_switch_mark_scope(outside) {
                     self.nav.view.matching_only = !self.view().matching_only;
                 }
             }
@@ -694,6 +704,11 @@ impl App {
             }
             Append | PlayNext => self.apply_tracks(None, a == PlayNext),
             AddToPlaylist | AddSelection => self.open_destinations(a),
+            Share => {
+                if let Some(id) = self.playlist_playing() {
+                    self.music_request(music::MusicRequest::ShareLink(id));
+                }
+            }
             Undo => {
                 self.notice = if self.player.undo() {
                     "Queue edit undone"

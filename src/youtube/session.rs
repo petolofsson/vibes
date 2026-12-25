@@ -43,10 +43,11 @@ use vibes::{
 pub(super) async fn run(
     client: Desktop,
     config: &Config,
-    options: LoginOptions,
+    options: LoginOptions<'_>,
     settings: (vibes::config::files::Source, vibes::config::InputOptions),
 ) -> Result<&'static str, Error> {
     let LoginOptions {
+        instance,
         authorized_audio,
         music_home,
         comments,
@@ -63,6 +64,7 @@ pub(super) async fn run(
         .capture(config.ui.mouse)
         .map_err(|_| Failure::Capture)?;
     let mut ui = Prompt {
+        instance,
         cache_path: cache::path(),
         cache_failed: false,
         radio_allowed: false,
@@ -114,6 +116,7 @@ pub(super) async fn run(
 }
 
 struct Prompt<'a, B: Backend, E> {
+    instance: Option<&'a crate::control::Instance>,
     cache_path: Option<std::path::PathBuf>,
     cache_client: Option<String>,
     cache_failed: bool,
@@ -260,7 +263,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         // A single attempt per launch. Never loop on a rejected access token.
         let mut saved = if self.remember || self.auto_resume {
             match self
-                .wait("vibes", &["Checking saved sign-in..."], restore)
+                .wait("Vibes", &["Checking saved sign-in..."], restore)
                 .await?
             {
                 Some(result) => result,
@@ -391,7 +394,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let forgotten = !self.remember || vault::clear().await.is_ok();
         // Once confirmed, even a deadline makes revocation uncertain. Never offer a retry.
         let revoke = self.wait(
-            "vibes   /   YouTube",
+            "Vibes   /   YouTube",
             &["Requesting revocation from Google..."],
             session.revoke(),
         );
@@ -437,7 +440,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         track: &TrackId,
         title: &str,
     ) -> Result<Action, Error> {
-        let heading = "vibes   /   YouTube Music   /   External player";
+        let heading = "Vibes   /   YouTube Music   /   External player";
         let dismiss = [(Cancel, "Back"), QUIT];
         let title = clipped(title, 66);
         let mut command = Command::Open;
@@ -470,7 +473,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             if status == Status::Manual
                 || (command == Command::Open && status == Status::Unconfirmed)
             {
-                link = track.link();
+                link = track.browser_link();
                 lines.push(&link);
             } else {
                 lines.push("Keys work only while a single player reports this track.");
@@ -483,7 +486,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             lines.extend([
                 "",
                 "YouTube Music uses its own account and queue.",
-                "Going back or closing vibes leaves the player open.",
+                "Going back or closing Vibes leaves the player open.",
             ]);
             choices.extend(dismiss);
             command = match self.choose(heading, &lines, &choices).await? {
@@ -513,7 +516,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             };
             if let Err(message) = list.push(batch) {
                 return Ok(Load::dismiss(
-                    self.choose("vibes   /   YouTube", &[message], &[(Cancel, "Back"), QUIT])
+                    self.choose("Vibes   /   YouTube", &[message], &[(Cancel, "Back"), QUIT])
                         .await?,
                 ));
             }
@@ -530,7 +533,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         loaded: usize,
         mut first: Option<preload::Batch>,
     ) -> Result<Load, Error> {
-        let title = "vibes   /   YouTube";
+        let title = "Vibes   /   YouTube";
         let message = match query.source {
             Source::Entries(_) => "Loading playlist entries...",
             Source::Playlists => "Loading your playlists...",
@@ -634,7 +637,7 @@ mod tests {
         deleted: Vec<String>,
         delete_failure: Option<Error>,
         inserted: Vec<(super::super::api::PlaylistId, TrackId)>,
-        insert_failure: Option<usize>,
+        insert_failure: Option<(usize, Error)>,
         insert_stall: bool,
         posted: Vec<(TrackId, String, Option<String>)>,
         comment_reads: std::rc::Rc<std::cell::Cell<usize>>,
@@ -747,31 +750,39 @@ mod tests {
                 }])
             }
         }
-        async fn insert(
+        fn insert(
             &mut self,
             list: &super::super::api::PlaylistId,
             song: &TrackId,
-        ) -> Result<super::super::api::Row, Error> {
+        ) -> impl Future<Output = Result<super::super::api::Row, Error>> + 'static {
             self.inserted.push((list.clone(), song.clone()));
-            if self.insert_stall {
-                pending::<()>().await;
+            let index = self.inserted.len();
+            let stall = self.insert_stall;
+            let failure = self.insert_failure.take_if(|(at, _)| *at == index);
+            let song = song.clone();
+            async move {
+                if stall {
+                    pending::<()>().await;
+                }
+                if let Some((_, error)) = failure {
+                    return Err(error);
+                }
+                Ok(super::super::api::Row {
+                    entry: Some(format!("inserted-{index}")),
+                    title: "New song".into(),
+                    track: Some(song),
+                    ..Default::default()
+                })
             }
-            if self.insert_failure == Some(self.inserted.len()) {
-                return Err(Error::Network);
-            }
-            Ok(super::super::api::Row {
-                entry: Some(format!("inserted-{}", self.inserted.len())),
-                title: "New song".into(),
-                track: Some(song.clone()),
-                ..Default::default()
-            })
         }
         async fn delete_entry(&mut self, entry: &str) -> Result<(), Error> {
             self.deleted.push(entry.into());
             self.delete_failure.take().map_or(Ok(()), Err)
         }
-        async fn channel(&mut self) -> Result<String, Error> {
-            Ok("Test channel".into())
+        fn channel(
+            &mut self,
+        ) -> impl std::future::Future<Output = Result<String, Error>> + 'static {
+            std::future::ready(Ok("Test channel".into()))
         }
         async fn post(
             &mut self,
@@ -848,6 +859,7 @@ mod tests {
 
     fn prompt_with_events<E>(config: &Config, events: E) -> Prompt<'_, TestBackend, E> {
         Prompt {
+            instance: None,
             cache_path: None,
             cache_failed: false,
             radio_allowed: false,
@@ -905,8 +917,8 @@ mod tests {
     impl Player for FakePlayer {
         async fn send(&mut self, track: &TrackId, command: Command) -> Status {
             assert_eq!(
-                track.link(),
-                "https://music.youtube.com/watch?v=aZ03x-_9876"
+                track.browser_link(),
+                "https://music.youtube.com/watch?v=aZ03x-_9876&hl=en"
             );
             self.1.push(command);
             self.0
@@ -955,23 +967,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn personal_home_requires_a_visible_choice_even_with_remembered_login() {
+    async fn personal_music_is_disclosed_before_acceptance_without_exposing_the_path() {
         let config = Config::default();
-        for (key, expected) in [(Esc, Cancel), (Enter, Open)] {
-            let mut ui = prompt(&config, [key]);
-            ui.remember = true;
-            ui.apply_agreement(true);
-            assert_eq!(ui.home_choice().await.unwrap(), Cancel);
+        for audio in [false, true] {
+            let mut ui = prompt(&config, [Esc]);
             ui.music_home = Some("CANARY-session.json".into());
-            assert_eq!(ui.home_choice().await.unwrap(), expected);
+            ui.authorized_audio = audio;
+            assert!(!ui.consent(false).await.unwrap());
             let screen = rendered(ui.screen.backend());
-            assert!(screen.contains("suspend your account") && screen.contains("Accept risk"));
-            assert!(screen.contains("Public Browse") && !screen.contains("CANARY"));
-            assert!(screen.contains("searches") && screen.contains("song choices"));
+            assert!(screen.contains("Personalized") && screen.contains("suspension"));
+            assert!(screen.contains("Related") && screen.contains("Browse"));
+            assert!(!screen.contains("CANARY"));
+            assert!(!ui.prepare_allowed && !ui.catalog_allowed && !ui.radio_allowed);
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn restored_login_uses_the_selected_home_even_without_a_disk_cache() {
         let config = Config::default();
         let dir = tempfile::tempdir().unwrap();
@@ -980,16 +991,17 @@ mod tests {
             .canonicalize()
             .unwrap()
             .join("CANARY-session.json");
-        for (choice, label) in [(Esc, "Home"), (Enter, "For You")] {
-            if choice == Enter {
+        for (personal, label) in [(false, "Home"), (true, "For You")] {
+            if personal {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::write(&file, br#"{"Cookie":"CANARY"}"#).unwrap();
                 std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
             }
-            let mut ui = prompt(&config, [choice, Char('a'), KeyCode::Null]);
+            // Deliver Browse after the simulated account and playlist reads.
+            let mut ui = timed_prompt(&config, [(50, Char('a')), (0, KeyCode::Null)]);
             ui.remember = true;
             ui.authorized_audio = true;
-            ui.music_home = Some(file.clone());
+            ui.music_home = personal.then(|| file.clone());
             let account = Fake {
                 replies: [Reply(Source::Playlists, None, Ok(LISTS))].into(),
                 ..Fake::default()
@@ -1011,7 +1023,7 @@ mod tests {
     #[tokio::test]
     async fn missing_music_input_is_reported_at_login_before_browse() {
         let config = Config::default();
-        let mut ui = prompt(&config, [Enter, KeyCode::Null]);
+        let mut ui = prompt(&config, [KeyCode::Null]);
         ui.remember = true;
         ui.authorized_audio = true;
         let dir = tempfile::tempdir().unwrap();
@@ -1117,6 +1129,9 @@ mod tests {
                     KeyCode::Tab,
                     KeyCode::Tab,
                     KeyCode::Tab,
+                    Enter, // Read Security and Privacy without accepting.
+                    Esc,
+                    KeyCode::Tab, // Remember me
                     Enter,
                     KeyCode::Tab,
                     Enter,
@@ -1295,7 +1310,8 @@ mod tests {
             .login(std::future::pending(), async |ui| {
                 let summary = rendered(ui.screen.backend());
                 assert!(summary.contains("Agree & sign in"));
-                assert!(summary.contains("editing and deleting videos"));
+                assert!(summary.contains("Your posts appear publicly under your channel name."));
+                assert!(summary.contains("Google grants more access than Vibes uses."));
                 assert!(summary.contains("Cache off"));
                 assert!(ui.prepare_allowed && ui.radio_allowed && ui.catalog_allowed);
 
@@ -1329,6 +1345,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn minimum_size_pages_with_keys_and_wheel_before_enabling_actions() {
+        use crossterm::event::{MouseEvent, MouseEventKind::ScrollDown};
+        let config = Config::default();
+        let wheel = || {
+            Event::Mouse(MouseEvent {
+                kind: ScrollDown,
+                column: 20,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            })
+        };
+        let key = |code: KeyCode| Event::Key(code.into());
+        for next in [wheel(), key(Down)] {
+            let mut ui = timed_events(
+                &config,
+                [(0, key(Enter)), (0, next), (0, key(Enter)), (0, key(Esc))],
+            );
+            ui.screen.backend_mut().resize(40, 20);
+            let mut lines = vec!["Text"; 21];
+            lines.push("Last line");
+            assert_eq!(
+                ui.choose("Details", &lines, &[(Open, "Accept"), (Cancel, "Back")])
+                    .await,
+                Ok(Open)
+            );
+            let text = rendered(ui.screen.backend());
+            assert!(text.contains("Last line") && text.contains("2/2"), "{text}");
+        }
+        let mut ui = timed_events(
+            &config,
+            [(0, key(Char('?'))), (0, wheel()), (0, key(KeyCode::Null))],
+        );
+        ui.screen.backend_mut().resize(40, 20);
+        assert_eq!(
+            ui.startup(Stage::Consent { expired: false }).await,
+            Ok(Quit)
+        );
+        let text = rendered(ui.screen.backend());
+        assert!(
+            text.contains("2/") && !text.contains("Agree & sign in"),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn minimum_size_keeps_long_playlist_labels_and_decision_visible() {
+        let config = Config::default();
+        let mut ui = prompt(&config, [Enter, Esc]);
+        ui.screen.backend_mut().resize(40, 20);
+        let name = "海".repeat(26);
+        let lines = [
+            format!("Channel    {name} A"),
+            format!("Playlist   {name} B"),
+            format!("Song       {name} C"),
+        ];
+        assert_eq!(
+            ui.confirm_playlist(
+                "Save to YouTube Music?",
+                &lines.each_ref().map(String::as_str),
+                (Open, "Save")
+            )
+            .await,
+            Ok(Open)
+        );
+        let frame = rendered(ui.screen.backend());
+        assert!(
+            frame.contains("Save") && frame.contains("Cancel") && frame.matches('海').count() == 78,
+            "{frame}"
+        );
+    }
+
+    #[tokio::test]
     async fn tiny_login_ignores_acceptance_and_keeps_cancel() {
         let config = Config::default();
         let mut ui = prompt(&config, [Enter, Esc]);
@@ -1347,7 +1435,7 @@ mod tests {
         let frame = rendered(ui.screen.backend());
         assert!(frame.contains("I have provider permission"));
         assert!(frame.contains("~15s intros from queued songs"));
-        assert!(frame.contains("Unofficial tools get song links"));
+        assert!(frame.contains("Open source tools use song links"));
         assert!(frame.contains("searches and song IDs"));
         assert!(!ui.prepare_allowed);
         assert!(ui.active.is_none());
@@ -1871,7 +1959,8 @@ mod tests {
         results[1].channel = Some("First channel - Topic".into());
         results.swap(1, 2);
         related.complete(&mut app, &mut library, Ok(results));
-        app.input(Enter.into(), 3);
+        let append = KeyEvent::new(Char('n'), KeyModifiers::CONTROL);
+        app.input(append, 3);
         assert_eq!(app.player.queue().len(), 3);
         let id = app.player.queue()[2].track.get();
         assert_eq!(
@@ -1879,7 +1968,7 @@ mod tests {
             "cZ03x-_9876"
         );
         app.input(Down.into(), 4);
-        app.input(Enter.into(), 5);
+        app.input(append, 5);
         assert_eq!(app.player.queue().len(), 3);
         assert_eq!(app.queue_cursor, 1);
         assert_eq!(app.player.playing().track.get(), 1);
@@ -1888,6 +1977,8 @@ mod tests {
         related.sync(&mut app, &mut library, true, None);
         app.input(Enter.into(), 7);
         assert_eq!(app.queue_cursor, 2);
+        assert_eq!(app.player.playing().track.get(), id);
+        assert_eq!(app.player.queue().len(), 3);
     }
 
     #[tokio::test]
@@ -2933,7 +3024,7 @@ mod tests {
             let text = rendered(ui.screen.backend());
             assert!(text.contains("External player") && text.contains("Selected song"));
             let manual = matches!(status, Status::Manual | Status::Unconfirmed);
-            assert_eq!(text.contains(&track.link()), manual);
+            assert_eq!(text.contains(&track.browser_link()), manual);
             let pause_key = config.format_key(config.keys.key(Pause));
             assert_eq!(
                 text.contains(&format!("{pause_key} Pause / resume")),

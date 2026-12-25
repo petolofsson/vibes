@@ -113,6 +113,7 @@ impl App {
     }
 
     pub(super) fn group_related(&mut self, items: &[Item]) {
+        self.invalidate_targets();
         let mut rows = items.to_vec();
         rows.retain(|i| *i != Item::Track(self.side_id()));
         rows.sort_by_key(|&i| !self.same_artist(i));
@@ -153,6 +154,7 @@ impl App {
         status: &'static str,
     ) {
         if self.thread_target() == Some(target) {
+            self.invalidate_targets();
             self.conversation.size = (0, 0);
             self.conversation.replies = replies;
             self.conversation.status = status;

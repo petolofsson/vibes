@@ -30,6 +30,12 @@ def block_network(event, args):
         raise AssertionError("Unexpected socket operation")
 
 
+def check_english(request):
+    assert request.headers["Accept-Language"] == "en"
+    if request.method == "POST":
+        assert json.loads(request.body)["context"]["client"]["hl"] == "en"
+
+
 def main():
     if not __debug__ or len(sys.argv) != 1 or version("ytmusicapi") != "1.12.4":
         raise SystemExit("Use the pinned catalog interpreter with -I -B and no arguments.")
@@ -49,8 +55,11 @@ def main():
     home = {"contents": {"singleColumnBrowseResultsRenderer": {
         "tabs": [{"tabRenderer": {"content": content}}]}}}
     calls = []
+    standalone = True
 
     def respond(adapter, request, **kwargs):
+        if not standalone:
+            check_english(request)
         url = urlsplit(request.url)
         assert (url.scheme, url.netloc) == ("https", "music.youtube.com")
         assert not kwargs["proxies"]
@@ -80,6 +89,7 @@ def main():
         custom = YTMusic(auth={"Authorization": fixture}, requests_session=session)
         assert custom.auth_type.name == "OAUTH_CUSTOM_FULL"
         custom_rows = custom.get_home(limit=18)
+        standalone = False
         assert calls == [("GET", "/", False), ("POST", "/youtubei/v1/browse", True)]
         calls.clear()
         public = catalog["client"]()
@@ -108,6 +118,7 @@ def check_personal(catalog, home, rows, mix):
 
     owner = "UC" + "A" * 22
     config = {"Cookie": "__Secure-3PAPISID=offline-test", "Authorization": "SAPISIDHASH dummy",
+              "Accept-Language": "sv-SE,sv;q=0.9",
               "Origin": "https://music.youtube.com", "X-Goog-Visitor-Id": "test",
               "Host": "invalid.example", "Proxy-Authorization": "never sent"}
     data = json.dumps(config).encode()
@@ -135,6 +146,7 @@ def check_personal(catalog, home, rows, mix):
         """Stop when the signed-in lookup reaches the transport."""
 
     def respond(adapter, request, **kwargs):
+        check_english(request)
         url = urlsplit(request.url)
         assert url.scheme == "https" and url.netloc == "music.youtube.com"
         assert not kwargs["proxies"] and kwargs["verify"]
@@ -156,7 +168,7 @@ def check_personal(catalog, home, rows, mix):
             raise Prepared
         body = json.loads(request.body)
         if route == "next":
-            assert body.get("videoId") == "00000000000" or body.get("playlistId") == mix
+            assert body.get("videoId") in ("00000000000", "11111111111") or body.get("playlistId") == mix
         if route == "search":
             assert body["query"] == "Test song"
         response = requests.Response()
@@ -184,7 +196,10 @@ def check_personal(catalog, home, rows, mix):
         for other in [dict(request, group="unexpected"), dict(request, extra=True),
                       {"kind": "search"}, {"kind": "search", "query": " "},
                       {"kind": "picks", "seed": "bad"}, {"kind": "radio"},
-                      {"kind": "refill", "seeds": ["00000000000"]},
+                      {"kind": "refill"}, {"kind": "refill", "seeds": []},
+                      {"kind": "refill", "seeds": ["00000000000"] * 6},
+                      {"kind": "refill", "seeds": ["00000000000", "bad"]},
+                      {"kind": "refill", "seeds": ["00000000000"], "extra": True},
                       {"kind": "lyrics", "seed": "00000000000"},
                       dict(playlist, folder="artist"), dict(playlist, key="../outside")]:
             denied(other, owner, data, "InvalidSession")
@@ -217,6 +232,19 @@ def check_personal(catalog, home, rows, mix):
             assert through_pipe({"kind": kind, "seed": "00000000000"}, owner, data) == tracks
             assert calls == ["account/account_menu", "next"]
         calls.clear()
+        refill = {"kind": "refill", "seeds": ["00000000000", "11111111111", "00000000000"]}
+        assert through_pipe(refill, owner, data) == tracks
+        assert calls == ["account/account_menu", "next", "next"]
+        for lookup in [refill, {"kind": "picks", "seed": "00000000000"}]:
+            calls.clear()
+            through_pipe(lookup, "UC" + "B" * 22, data, expected_exit=4)
+            assert calls == ["account/account_menu"]
+            calls.clear()
+            replies["next"] = dict(songs, responseContext={"mainAppWebResponseContext": {"loggedOut": True}})
+            through_pipe(lookup, owner, data, expected_exit=4)
+            assert calls == ["account/account_menu", "next"]
+            replies["next"] = songs
+        calls.clear()
         search = {"kind": "search", "query": "Test song"}
         assert through_pipe(search, owner, data) == []
         assert calls == ["account/account_menu", "search"]
@@ -239,7 +267,7 @@ def check_personal(catalog, home, rows, mix):
         assert calls == ["account/account_menu"]
         replies["browse"] = dict(home, responseContext={"mainAppWebResponseContext": {"loggedOut": True}})
         denied(request, owner, data, "WrongChannel")
-    print("Signed-in Browse sections, folders, mixes, search, picks, radio, discovery and Liked Songs passed. Rejected invalid sessions, unrelated reads and wrong channels.")
+    print("Signed-in Browse sections, folders, mixes, search, picks, Related, radio, refill, discovery and Liked Songs passed. Rejected invalid sessions, unrelated reads and wrong channels.")
 
 
 if __name__ == "__main__":

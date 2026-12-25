@@ -36,7 +36,7 @@ pub(super) async fn sign_in(link: &SignInLink) -> Status {
 
 pub(super) async fn send(track: &TrackId, command: Command) -> Status {
     dispatch(match command {
-        Command::Open => Request::Open(track.link(), None),
+        Command::Open => Request::Open(track.browser_link(), None),
         _ => Request::Control(track.clone(), command),
     })
     .await

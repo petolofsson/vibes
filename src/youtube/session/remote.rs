@@ -350,11 +350,15 @@ mod tests {
         }
         assert_eq!(app.player.intent().generation, generation);
         assert_eq!(app.player.seconds, 32);
-        app.player.muted = true;
-        assert_eq!(
-            transport(Request::Volume(70), &mut app, &library, false),
-            Reply::Volume(70)
-        );
-        assert!(!app.player.intent().muted);
+        for percent in [70, 10, 5, 2, 1, 0, 100] {
+            app.player.muted = true;
+            assert_eq!(
+                transport(Request::Volume(percent), &mut app, &library, false),
+                Reply::Volume(percent)
+            );
+            assert_eq!(app.player.intent().volume.percent(), percent);
+            assert_eq!(app.player.intent().muted, percent == 0);
+            assert!(!app.player.muted);
+        }
     }
 }

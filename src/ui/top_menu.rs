@@ -12,7 +12,7 @@ impl Screen<'_> {
                 ("OFFLINE DEMO", p.soft)
             }
         } else if a.is_spotify() {
-            ("SPOTIFY", p.pause.bold())
+            ("SPOTIFY", p.success)
         } else if a.music_page().is_some() {
             ("YOUTUBE", p.pause.bold())
         } else if a.is_local() {

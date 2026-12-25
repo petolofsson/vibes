@@ -1,6 +1,6 @@
-# UI design principles for vibes
+# UI design principles for Vibes
 
-vibes is a keyboard-first music player built with Ratatui. A listener should be able to find a song, change what plays next and return to browsing without losing their place. Use these principles when sketching a feature, implementing it or reviewing a change.
+Vibes is a keyboard-first music player built with Ratatui. A listener should be able to find a song, change what plays next and return to browsing without losing their place. Use these principles when sketching a feature, implementing it or reviewing a change.
 
 ## 1. Keep the listener oriented
 
@@ -22,6 +22,8 @@ Choose the smallest interaction that gives the listener enough information to ac
 | Whether to accept a consequence | A short confirmation naming the outcome | Quit the session or revoke access |
 
 One Enter accepts the highlighted choice. Put the intended action first. Esc cancels the current step and restores the previous context. A click on a choice does the same work as accepting it by keyboard.
+
+**Keep the target stable.** Follow the chosen playlist or queue occurrence through a refresh. If it disappears, keep the query, remove the highlight and explain how to choose again. A new row at the same position must never inherit a click. For a group action, check the selected songs and their order again before applying it.
 
 **Protect drafts.** Enter while writing a public comment must never publish it. Show the audience and account, and require a deliberate Submit. Keep permission details readable before enabling consent. If a resize hides a decision, preserve the draft and prevent submission.
 
@@ -51,9 +53,11 @@ Use the [resize guide](../vibes-resizing.md) for precise breakpoints and the [la
 
 Use spacing and alignment to group related information. A frame should identify a distinct area. Let each panel own its border and fill. Keep the outside of rounded corners on the surrounding background.
 
-Use the [shared palette](../src/ui.rs) by meaning. Use `text` for the title a listener is scanning for and `soft` for supporting details. Keep `focus`, `select`, `marked` and `playing` distinct. When the playing song is also selected, its playback marker must still be legible on the highlight.
+Use the [shared palette](../src/ui/palette.rs) by meaning. Use `text` for the title a listener is scanning for and `soft` for supporting details. Keep `focus`, `select`, `marked` and `playing` distinct. When the playing song is also selected, its playback marker must still be legible on the highlight.
 
 Measure text in cells, keep grapheme clusters intact and reserve room for actions before truncating a title. Try a long title, 海辺の駅, an accented name and emoji. Use a word, marker or position alongside color. The player should remain understandable in monochrome and with plain controls. Optional graphics and special fonts can refine a complete text frame.
+
+Use [theme roles](themes.md) for waiting, success, recovery and failure. Show the state in words. When playback fails, keep the bound retry action visible alongside the cause. On narrow screens the shortcut can move beside the transport. Keep its click target on the same cells.
 
 ## 6. Keep input and drawing in agreement
 
@@ -64,7 +68,7 @@ In Ratatui, derive the frame and hit areas from the same rectangles. Draw from c
 ## Review a change
 
 1. **Walk the shortest path.** Which decision justifies each extra keypress? Try Enter, Esc and the mouse. Check where focus returns.
-2. **Interrupt it.** Resize while typing, cancel a picker, change tracks during an edit and let an old request finish late. Check for an unintended action or a lost draft.
-3. **Read the smallest frame.** Try 120×35, 64×24, 39×41 and 20×10, then grow back. Repeat with plain controls and no color. Check the corners, text clipping and click targets.
+2. **Interrupt it.** Resize while typing, cancel a picker, change tracks during an edit and let an old request finish late. Check for an unintended action or a lost draft. Filter a list, refresh it, resize, then act on the visible row. Verify the identity of the song or queue occurrence that receives the action.
+3. **Read the smallest frame.** Try 120×35, 64×24 and the 40×20 minimum. Check smaller listening views at 39×41 and 20×10, then grow back. Repeat with plain controls and no color. Check the corners, text clipping and click targets.
 
 For implementation, start with [layout](../src/app/visibility.rs), [rendering](../src/ui.rs), [surfaces](../src/ui/surface.rs), [input](../src/app/input.rs) and [mouse targets](../src/app/mouse.rs). See [keyboard and mouse](keybindings.md) for exact controls and [contributing](../CONTRIBUTING.md) for verification. The [brief](../BRIEF.md) defines requirements and the [roadmap](../ROADMAP.md) records implementation status.

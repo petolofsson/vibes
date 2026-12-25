@@ -295,6 +295,36 @@ fn volume_steps_span_minus_sixty_db_to_unity_with_a_separate_zero() {
 }
 
 #[test]
+fn exact_percentages_preserve_gain_order_and_wheel_direction() {
+    let mut p = Player::default();
+    let mut last_gain = 0.0;
+    for percent in 0..=100 {
+        p.set_volume(percent);
+        let intent = p.intent();
+        assert_eq!(p.volume(), percent);
+        assert_eq!(intent.muted, percent == 0);
+        assert_eq!(intent.volume.step() == 0, percent == 0);
+        let gain = intent.volume.gain();
+        if percent > 0 {
+            assert!(gain > last_gain && gain <= 1.0, "{percent}%");
+        }
+        last_gain = gain;
+        p.adjust_volume(1);
+        assert_eq!(p.volume() > percent, percent < 100);
+        p.set_volume_fraction(f64::from(percent) / 100.0);
+        assert_eq!(p.intent().volume, intent.volume);
+        p.adjust_volume(-1);
+        assert_eq!(p.volume() < percent, percent > 0);
+    }
+    p.set_volume(5);
+    p.adjust_volume(1);
+    assert_eq!(p.volume(), 7);
+    p.set_volume(5);
+    p.adjust_volume(-1);
+    assert_eq!(p.volume(), 3);
+}
+
+#[test]
 fn volume_clamps_before_crossing_the_decoder_boundary() {
     let mut p = Player::default();
     p.set_volume(u8::MAX);
@@ -303,6 +333,35 @@ fn volume_clamps_before_crossing_the_decoder_boundary() {
     assert_eq!(p.intent().volume.percent(), 0);
     p.adjust_volume(i8::MAX);
     assert_eq!(p.volume(), 100);
+}
+
+#[test]
+fn seek_during_stream_recovery_survives_a_late_update_without_duration() {
+    let mut player = Player::local(&[1001, 1002], true);
+    let start = player.intent();
+    let recovery = Update {
+        levels: None,
+        generation: start.generation,
+        seek: start.seek,
+        status: Status::Recovering,
+        seconds: 12,
+        duration: 0,
+    };
+    player.apply(recovery);
+    player.toggle();
+    player.seek_stream(7);
+    let target = player.intent();
+    assert_eq!(target.seconds, 7);
+    assert_ne!(target.seek, start.seek);
+    assert_eq!(player.apply(recovery), UpdateEffect::Ignored);
+    assert_eq!(player.intent(), target);
+    player.apply(Update {
+        status: Status::Failed("Audio link denied (403)"),
+        ..recovery
+    });
+    player.toggle();
+    assert_eq!(player.intent().seconds, 7);
+    assert_eq!(player.intent().entry, start.entry);
 }
 
 #[test]

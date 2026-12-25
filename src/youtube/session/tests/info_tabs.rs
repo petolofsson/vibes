@@ -39,6 +39,7 @@ async fn preload_requires_active_playback_and_follows_queue_order() {
         Info::for_player(p, true),
         Info {
             lyrics: Some(1),
+            keep_lyrics: None,
             comments: Some(1),
             related: Some(1),
             next: Some(3),
@@ -56,7 +57,13 @@ async fn preload_requires_active_playback_and_follows_queue_order() {
         }
     );
     p.play(1);
-    assert_eq!(Info::for_player(p, true), Info::default());
+    assert_eq!(
+        Info::for_player(p, true),
+        Info {
+            keep_lyrics: Some(3),
+            ..Info::default()
+        }
+    );
     p.seconds = 5;
     p.status = AudioStatus::Playing;
     p.repeat = Repeat::Off;
@@ -67,6 +74,74 @@ async fn preload_requires_active_playback_and_follows_queue_order() {
     assert_eq!(Info::for_player(p, true).next, None);
     p.stop();
     assert_eq!(Info::for_player(p, true), Info::default());
+}
+
+#[tokio::test]
+async fn pending_next_lyrics_survive_the_transition_only_while_allowed() {
+    for allowed in [true, false] {
+        let (mut app, library, _, _) = playing().await;
+        let plan = Info::for_player(&app.player, true);
+        let mut lyrics = lyrics::Lyrics::default();
+        lyrics.sync(&mut app, &library, true, &plan);
+        lyrics.complete(&mut app, &library, Ok(None));
+        lyrics.sync(&mut app, &library, true, &plan);
+        app.player.play(1);
+        for status in [
+            AudioStatus::Loading,
+            AudioStatus::Buffering(10),
+            AudioStatus::Playing,
+        ] {
+            app.player.status = status;
+            let plan = Info::for_player(&app.player, allowed);
+            lyrics.sync(&mut app, &library, true, &plan);
+        }
+        lyrics.complete(
+            &mut app,
+            &library,
+            Ok(Some(Sheet {
+                lines: vec![(Some(3), "next".into())],
+                alternate: None,
+            })),
+        );
+        assert!(app.sheet().is_none());
+        app.input(Char('L').into(), 1);
+        lyrics.sync(&mut app, &library, true, &Info::default());
+        assert_eq!(app.sheet().is_some(), allowed);
+    }
+}
+
+#[tokio::test]
+async fn next_lyrics_follow_the_recording_into_a_different_playlist() {
+    let (mut app, mut library, _, rows) = playing().await;
+    let mut lyrics = lyrics::Lyrics::default();
+    let plan = Info::for_player(&app.player, true);
+    lyrics.sync(&mut app, &library, true, &plan);
+    lyrics.complete(&mut app, &library, Ok(None));
+    lyrics.sync(&mut app, &library, true, &plan);
+
+    // Both rows have the same title. Only the second is the pending recording.
+    app.show_music(
+        library
+            .radio(vec![rows[0].clone(), rows[2].clone()])
+            .unwrap(),
+    );
+    app.play_music(5);
+    let loading = Info::for_player(&app.player, true);
+    assert_eq!(loading.keep_lyrics, Some(5));
+    lyrics.sync(&mut app, &library, true, &loading);
+    lyrics.complete(
+        &mut app,
+        &library,
+        Ok(Some(Sheet {
+            lines: vec![(Some(3), "pending".into())],
+            alternate: None,
+        })),
+    );
+    assert!(app.sheet().is_none());
+    app.input(Char('L').into(), 1);
+    lyrics.sync(&mut app, &library, true, &Info::default());
+    assert_eq!(app.lyrics_target(), Some(5));
+    assert_eq!(app.sheet().unwrap().lines[0].1, "pending");
 }
 
 #[tokio::test]

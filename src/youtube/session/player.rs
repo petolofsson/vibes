@@ -51,28 +51,6 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         self.play_session(session, external, Active::start).await
     }
 
-    pub(super) async fn home_choice(&mut self) -> Result<Action, Error> {
-        if self.music_home.is_none() {
-            return Ok(Cancel);
-        }
-        self.choose(
-            "vibes   /   Sign in   /   Signed-in Music Browse",
-            &[
-                "Browse uses your Music session with unofficial ytmusicapi.",
-                "YouTube could restrict access or suspend your account.",
-                "The likelihood is unknown. Use only with provider permission.",
-                "",
-                "The local Python helper can act as you. Only use it if trusted.",
-                "After a channel check, YouTube Music can link your searches,",
-                "song choices, Liked Songs reads and opened Browse sections.",
-                "The session file stays unchanged. Playback gets no credentials.",
-                "This choice lasts until sign-out, even with remembered login.",
-            ],
-            &[(Open, "Accept risk"), (Cancel, "Public Browse"), QUIT],
-        )
-        .await
-    }
-
     pub(super) async fn play_session(
         &mut self,
         session: &mut impl Account,
@@ -85,38 +63,37 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             settings.restore_preferences(&mut app).await;
         }
         let mut groups = super::super::catalog::browse::GROUPS;
-        let personal = match self.home_choice().await? {
-            Open => {
-                let file = self.music_home.clone().ok_or(Error::Response)?;
-                match super::super::catalog::read_session(file.clone()).await {
-                    Ok(_) => {
-                        groups[0] = "For You";
-                        Some(file)
+        // Supplying --music-home opts this launch into all supported Music reads.
+        let personal = if let Some(file) = self.music_home.clone() {
+            match super::super::catalog::read_session(file.clone()).await {
+                Ok(_) => {
+                    groups[0] = "For You";
+                    Some(file)
+                }
+                Err(reason) => {
+                    crate::diagnostics::log::warn("browse", "session_unavailable");
+                    let choice = self
+                        .choose(
+                            "Vibes   /   Signed-in Browse unavailable",
+                            &[reason, "No Music request was sent. Your file is unchanged."],
+                            &[(Open, "Public Browse"), QUIT],
+                        )
+                        .await?;
+                    if choice != Open {
+                        return Ok(Exit::Close);
                     }
-                    Err(reason) => {
-                        crate::diagnostics::log::warn("browse", "session_unavailable");
-                        let choice = self
-                            .choose(
-                                "vibes   /   Signed-in Browse unavailable",
-                                &[reason, "No Music request was sent. Your file is unchanged."],
-                                &[(Open, "Public Browse"), QUIT],
-                            )
-                            .await?;
-                        if choice != Open {
-                            return Ok(Exit::Close);
-                        }
-                        None
-                    }
+                    None
                 }
             }
-            Quit => return Ok(Exit::Close),
-            _ => None,
+        } else {
+            None
         };
         app.set_browse_groups(&groups);
         if self.comments {
             app.enable_public_comments();
         }
         let mut loading = loading::Loading::default();
+        let mut saves = playlist::Saves::default();
         let mut load_collection = true;
         let mut refresh = sync::Refresh::default();
         let cache_paths = self.cache_client.clone().zip(self.cache_path.clone());
@@ -134,7 +111,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 Ok((channel, cache))
             };
             let opened = if self.remember {
-                self.wait("vibes", &["Opening playlists..."], open).await
+                self.wait("Vibes", &["Opening playlists..."], open).await
             } else {
                 self.during_startup(Stage::Opening, open).await
             };
@@ -212,8 +189,14 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         if self.authorized_audio && !cfg!(test) {
             streams.warm_resolver();
         }
-        let listener = if self.authorized_audio && !cfg!(test) {
-            crate::control::listen()
+        let listener = if self.authorized_audio
+            && let Some(instance) = self.instance
+        {
+            instance.listen().unwrap_or_else(|_| {
+                app.notice =
+                    "CLI controls unavailable. Check the private runtime directory.".into();
+                None
+            })
         } else {
             None
         };
@@ -237,7 +220,13 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     app.notice = "Cache write failed. Use vibes cache clear after exit".into();
                 }
                 loading.sync(&mut app, &library, session);
-                if !loading.opening() {
+                if self.comments
+                    && app.public_comments()
+                    && matches!(app.layer, Some(vibes::app::Layer::Playlists(_)))
+                {
+                    saves.prepare(session);
+                }
+                if !loading.opening() && !saves.busy() {
                     refresh.schedule(&app, &library, session);
                 }
                 radio.sync(&app, &library, self.radio_allowed, &loading);
@@ -256,9 +245,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     && !intent.paused
                     && p.repeat != Repeat::One
                 {
-                    let current = library
-                        .track(intent.entry.track.get())
-                        .and_then(|row| row.track.as_ref());
+                    let current = library.recording(intent.entry.track.get());
                     let (before, after) = p.queue().split_at(p.current());
                     // Walk the active queue once, next song first. Browsing
                     // another page never authorizes speculative audio.
@@ -266,7 +253,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         .iter()
                         .skip(1)
                         .chain(before)
-                        .filter_map(|entry| library.track(entry.track.get())?.track.as_ref())
+                        .filter_map(|entry| library.recording(entry.track.get()))
                         .filter(|id| Some(*id) != current);
                     streams.schedule(queue, p.duration(), p.seconds, p.speed);
                 } else {
@@ -315,6 +302,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                 .prefix
                 .wake()
                 .map(|ms| start + Duration::from_millis(ms));
+            let error_until = app
+                .playlist_error
+                .as_ref()
+                .map(|error| Instant::from_std(error.until));
             let update = async {
                 match self.active.as_mut() {
                     Some(active) => active.update().await,
@@ -337,7 +328,19 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     dirty=true;
                     continue;
                 }
-                result = refresh.next(), if app.layer.is_none() && !loading.opening() => {
+                _ = tokio::time::sleep_until(error_until.unwrap_or(start)), if error_until.is_some() => {
+                    app.playlist_error = None;
+                    dirty = true;
+                    continue;
+                }
+                step = saves.next() => {
+                    if let Some(exit) = self.advance_save(&mut saves, step, &mut app, &mut library, &mut loading, session).await? {
+                        break 'player exit;
+                    }
+                    dirty = true;
+                    continue;
+                }
+                result = refresh.next(), if app.layer.is_none() && !loading.opening() && !saves.busy() => {
                     if let Some(result) = result {
                         refresh.complete(result,&mut library,&mut app,&mut loading.preload)?;
                     }
@@ -509,6 +512,19 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             }
             while let Some(request) = app.take_music_request() {
                 match request {
+                    MusicRequest::ShareLink(id) => {
+                        app.notice = match library.recording(id) {
+                            Some(track) => {
+                                match begin_frame().and_then(|out| copy_link(out, track)) {
+                                    Ok(()) => "Link sent to clipboard",
+                                    Err(_) => "Could not copy song link",
+                                }
+                            }
+                            None => "Song link unavailable",
+                        }
+                        .into();
+                        continue;
+                    }
                     MusicRequest::ListeningHistory
                     | MusicRequest::SaveQueue(_)
                     | MusicRequest::RecordHistory(_)
@@ -518,17 +534,36 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         }
                         continue;
                     }
-                    MusicRequest::Add { .. } | MusicRequest::RemoveEntry { .. } => {
-                        if let MusicRequest::RemoveEntry { page, .. } = request
-                            && let Some(source) = library.source(page)
+                    MusicRequest::Add { .. } => {
+                        loading.duplicate(&mut app, &request);
+                        if let Some(exit) = self
+                            .add_to_playlist(request, &mut app, &library, &mut saves, session)
+                            .await?
                         {
-                            refresh.supersede(source);
+                            break 'player exit;
+                        }
+                        if saves.busy() {
+                            refresh.supersede(&Source::Playlists);
+                            loading.preload.invalidate();
+                        }
+                        continue;
+                    }
+                    MusicRequest::RemoveEntry { page, .. } => {
+                        if library.source(page).is_some_and(|s| saves.editing(s)) {
+                            app.notice = "Wait for the playlist save before removing a song".into();
+                            continue;
                         }
                         refresh.supersede(&Source::Playlists);
                         loading.preload.invalidate();
                     }
                     MusicRequest::RefreshPlaylist { page } => {
                         if let Some(source) = library.source(page) {
+                            if saves.editing(source)
+                                || (*source == Source::Playlists && saves.busy())
+                            {
+                                app.notice = "Playlist save in progress".into();
+                                continue;
+                            }
                             refresh.supersede(source);
                         }
                     }
@@ -543,7 +578,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                                 Err(Error::Expired)=>return Err(Error::Expired),
                                 Err(_)=>app.notice="Cannot verify your YouTube channel. Nothing posted".into(),
                             },
-                            action=self.choose("vibes   /   YouTube",&["Checking your YouTube channel..."],&[(Cancel,"Cancel"),QUIT])=>{
+                            action=self.choose("Vibes   /   YouTube",&["Checking your YouTube channel..."],&[(Cancel,"Cancel"),QUIT])=>{
                                 if action?==Quit {break 'player Exit::Close;}
                             }
                         }
@@ -665,14 +700,14 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         }
         let choices = [(Open, "I have permission"), (Cancel, "Back"), QUIT];
         self.choose(
-            "vibes   /   YouTube Music catalog",
+            "Vibes   /   YouTube Music catalog",
             &[
-                "This private preview uses unofficial ytmusicapi.",
+                "The catalog uses the open source tool ytmusicapi.",
                 "Continue only with provider permission for this method.",
                 "Search sends your query. Top Picks and Radio can send a song ID.",
                 "Discovery reads releases and trends.",
-                "Lyrics and Related send a song ID to YouTube Music.",
-                "Signed-in Browse requires separate consent at login.",
+                "Related sends a song ID. Lyrics stay anonymous.",
+                "With --music-home, catalog reads use your Music account.",
                 "Consent lasts until you sign out. List filters stay local.",
             ],
             &choices,
@@ -694,8 +729,8 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             return Ok(None);
         }
         let (query, parent) = match request {
-            ListeningHistory | SaveQueue(_) | RecordHistory(_) | ClearHistory => {
-                unreachable!("player handles local listening choices")
+            ShareLink(_) | ListeningHistory | SaveQueue(_) | RecordHistory(_) | ClearHistory => {
+                unreachable!("player handles local actions")
             }
             Compose { .. } | SubmitComment { .. } => {
                 unreachable!("comment requests are bound to the active thread")
@@ -752,9 +787,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             Revoke => {
                 return match self
                     .choose(
-                        "vibes   /   Revoke Google access?",
+                        "Vibes   /   Revoke Google access?",
                         &[
-                            "Clear cached lists and audio, revoke access and close vibes?",
+                            "Clear cached lists and audio, revoke access and close Vibes?",
                             "This may revoke access for every app in this Google project.",
                             "Closing without revoking leaves the Google grant in place.",
                         ],
@@ -802,7 +837,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     );
                 }
                 match self
-                    .choose("vibes   /   YouTube   /   Entry details", &lines, &choices)
+                    .choose("Vibes   /   YouTube   /   Entry details", &lines, &choices)
                     .await?
                 {
                     Pause => app.play_music(id),
@@ -823,11 +858,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     .remove_from_playlist(request, app, library, loading, session)
                     .await;
             }
-            Add { .. } => {
-                return self
-                    .add_to_playlist(request, app, library, loading, session)
-                    .await;
-            }
+            Add { .. } => unreachable!("player queues confirmed additions"),
             Entries { collection, index } => (
                 library.entries(collection, index).ok_or(Error::Response)?,
                 Some(collection),
@@ -875,6 +906,14 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     }
 }
 
+// OSC 52 writes to the terminal's clipboard. Only the canonical watch URL
+// built from a validated recording ID can reach this escape sequence.
+fn copy_link(mut out: impl io::Write, track: &TrackId) -> io::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    write!(out, "\x1b]52;c;{}\x07", STANDARD.encode(track.link()))?;
+    out.flush()
+}
+
 async fn finish_lyric_read(
     app: &mut App,
     reader: tokio::task::JoinHandle<io::Result<vibes::lyrics::Sheet>>,
@@ -888,6 +927,24 @@ async fn finish_lyric_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn share_only_sends_the_public_song_link() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let track = TrackId::parse("aZ03x-_9876".into()).unwrap();
+        let mut bytes = vec![];
+        copy_link(&mut bytes, &track).unwrap();
+        let payload = bytes
+            .strip_prefix(b"\x1b]52;c;")
+            .unwrap()
+            .strip_suffix(b"\x07")
+            .unwrap();
+        assert_eq!(
+            STANDARD.decode(payload).unwrap(),
+            b"https://music.youtube.com/watch?v=aZ03x-_9876"
+        );
+        assert!(copy_link(&mut [0u8; 3][..], &track).is_err());
+    }
+
     #[tokio::test]
     async fn cancelled_lyric_read_stays_a_file_error() {
         let mut app = App::music(Config::default(), true);

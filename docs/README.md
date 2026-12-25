@@ -1,4 +1,4 @@
-# vibes documentation
+# Vibes documentation
 
 Start with the [player guide](../README.md) or [next-session handoff](../handoff.md). The [brief](../BRIEF.md) defines requirements, the [roadmap](../ROADMAP.md) tracks approvals and verified progress, and the [plan](../plan.md) lists the next steps.
 

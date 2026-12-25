@@ -1,4 +1,4 @@
-//! The shared vibes player with Spotify catalog and Connect or browser audio for the private test.
+//! The shared Vibes player with Spotify catalog and Connect or browser audio for the private test.
 #![forbid(unsafe_code)]
 #[path = "spotify/runner.rs"]
 mod runner;
@@ -46,11 +46,11 @@ fn main() -> std::process::ExitCode {
 fn consent(mode: Mode) -> Page {
     if mode == Mode::Connect {
         return Page::new(
-            "vibes  /  Spotify Connect",
+            "Vibes  /  Spotify Connect",
             &[
                 "Play on a Spotify app or speaker you choose.",
                 "Use your own Premium account. Browser for sign-in only.",
-                "playlist-read-private lets vibes display your playlists.",
+                "playlist-read-private lets Vibes display your playlists.",
                 "user-read-playback-state reads devices and current playback.",
                 "user-modify-playback-state controls your chosen device.",
                 "Starting music can interrupt playback on another device.",
@@ -61,13 +61,13 @@ fn consent(mode: Mode) -> Page {
         );
     }
     Page::new(
-        "vibes  /  Spotify streaming",
+        "Vibes  /  Spotify streaming",
         &[
             "Use your own Premium account and a private browser window.",
             "The Web Playback SDK needs streaming, user-read-email and",
             "user-read-private. This test does not fetch your profile.",
             "user-modify-playback-state lets you start a track in this tab.",
-            "playlist-read-private lets vibes display your playlists.",
+            "playlist-read-private lets Vibes display your playlists.",
             "Playing can interrupt music elsewhere on your account.",
             "Search terms go to Spotify. No saved sign-in. Ten-minute test.",
             "Only continue if you agree to these permissions.",
@@ -95,7 +95,7 @@ async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
         let session = ui
             .wait(
                 Page::new(
-                    "vibes  /  Spotify Connect",
+                    "Vibes  /  Spotify Connect",
                     &[
                         "Open this private link on this computer within two minutes.",
                         "Close the tab after sign-in and return here to choose a device.",
@@ -113,7 +113,7 @@ async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
     let mut test = ui
         .wait(
             Page::new(
-                "vibes  /  Sign in",
+                "Vibes  /  Sign in",
                 &[
                     "Open this private link on this computer within two minutes.",
                     "After sign-in keep that tab open for playback.",
@@ -127,10 +127,10 @@ async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
         .await?;
     drop(id);
     let mut activate = Page::new(
-        "vibes  /  Spotify audio",
+        "Vibes  /  Spotify audio",
         &[
             "Click Enable audio in the browser, then return here.",
-            "Keep that tab open for audio. Use vibes for everything else.",
+            "Keep that tab open for audio. Use Vibes for everything else.",
         ],
         &[(Cancel, "Cancel")],
     );
@@ -148,7 +148,7 @@ async fn run(ui: &mut Ui, mode: Mode) -> Result<()> {
 }
 
 fn picker(devices: &[String], index: usize) -> Page {
-    let title = "vibes  /  Spotify Connect";
+    let title = "Vibes  /  Spotify Connect";
     if devices.is_empty() {
         return Page::new(
             title,
@@ -188,7 +188,7 @@ async fn choose(ui: &mut Ui, mut session: Connect) -> Result<()> {
         let devices = ui
             .wait(
                 Page::new(
-                    "vibes  /  Spotify Connect",
+                    "Vibes  /  Spotify Connect",
                     &["Finding your devices..."],
                     &[(Cancel, "Cancel")],
                 ),

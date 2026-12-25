@@ -109,6 +109,15 @@ impl Screen<'_> {
                 );
                 return;
             }
+            if app.needs_choice(layer) {
+                self.hints(
+                    1,
+                    y,
+                    self.area.width,
+                    &[(Down, "choose"), (Cancel, "cancel"), (Up, "choose")],
+                );
+                return;
+            }
             if matches!(layer, Layer::Playlists(_)) {
                 self.hints(
                     1,
@@ -199,7 +208,7 @@ impl Screen<'_> {
     pub(super) fn selection_summary(&self) -> String {
         let v = self.app.list_view();
         let count = v.marked_count();
-        let outside = v.hidden();
+        let outside = self.hidden_marks;
         if outside == 0 {
             format!("{count} selected")
         } else if v.matching_only {
@@ -211,7 +220,90 @@ impl Screen<'_> {
         }
     }
 
-    pub(super) fn playbar_hints(&mut self, content: Rect) {
+    fn failure_reason(&self) -> Option<&'static str> {
+        match self.app.player.status {
+            Status::Failed(reason) if self.app.layer.is_none() && !self.app.prefix.active() => {
+                Some(reason)
+            }
+            _ => None,
+        }
+    }
+
+    // Move retry beside the transport when the footer cannot show both
+    // retry and quit alongside the full reason.
+    pub(super) fn inline_retry(&self, room: u16) -> Option<String> {
+        let reason = self.failure_reason()?;
+        if !self.app.minimal() {
+            return None;
+        }
+        let key = self.keycap(Pause);
+        let width = key.width() + " retry".width();
+        let quit = self.keycap(Quit);
+        let footer = reason.width()
+            + width
+            + 5
+            + if quit.is_empty() {
+                0
+            } else {
+                3 + quit.width() + " quit".width()
+            };
+        (!key.is_empty() && width <= usize::from(room) && footer > usize::from(self.area.width))
+            .then(|| format!("{key} retry"))
+    }
+
+    fn playback_failure(&mut self, reason: &str, retry_shown: bool) {
+        let y = self.area.height - 1;
+        let end = self.area.width - 1;
+        let hint = |action, label: &'static str| {
+            let key = self.keycap(action);
+            let width = (key.width() + 1 + label.width()) as u16;
+            (!key.is_empty() && width < end).then_some((action, key, label, width))
+        };
+        let retry = if retry_shown {
+            None
+        } else {
+            hint(Pause, "retry")
+        };
+        let actions = [retry, hint(Quit, "quit"), hint(Next, "skip")];
+        let mut hints = actions.into_iter().flatten().peekable();
+        let first = hints.peek().map_or(0, |hint| hint.3);
+        let room = end - 1 - first;
+        let gap = if room >= 9 { 3 } else { 1 };
+        let available = room.saturating_sub(gap);
+        let prefix = "Playback failed   ";
+        let mut x = 1;
+        if self.area.width >= 90 && prefix.width() + reason.width() <= usize::from(available) {
+            self.put(x, y, prefix.len() as u16, prefix, self.p.error);
+            x += prefix.len() as u16;
+        }
+        let message = if reason.width() > usize::from(available) && available < 12 {
+            "Failed"
+        } else {
+            reason
+        };
+        let width = available.min(message.width() as u16);
+        self.clipped(x, y, width, message, self.p.error);
+        x += width + gap;
+        let mut limit = end;
+        for (action, key, label, width) in hints {
+            if limit.saturating_sub(x) < width {
+                continue;
+            }
+            // Keep Quit on the right, with Skip in the remaining gap.
+            let left = if action == Quit {
+                limit = (end - width).saturating_sub(3);
+                end - width
+            } else {
+                let left = x;
+                x += width + 3;
+                left
+            };
+            self.hint(left, y, &key, label);
+            self.hit(left, y, width, Target::Button(action));
+        }
+    }
+
+    pub(super) fn playbar_hints(&mut self, content: Rect, retry_shown: bool) {
         let a = self.app;
         let p = self.p;
         let mut hint = if a.layer.is_none() {
@@ -229,35 +321,29 @@ impl Screen<'_> {
             let y = content.bottom() - 2;
             self.put(x, y, right - x, label, p.text.bold());
         }
-        if let Status::Failed(reason) = a.player.status
-            && a.layer.is_none()
-            && !a.prefix.active()
-        {
-            let y = self.area.height - 1;
-            let prefix = if self.area.width >= 90 {
-                "Playback failed   "
-            } else {
-                ""
-            };
-            let message = format!("{prefix}{reason}");
-            let x = 1 + message.width() as u16 + 3;
-            self.put(1, y, self.area.width - 2, message, p.focus);
-            let end = self.area.width - 1;
-            let quit = end.saturating_sub(self.keycap(Quit).width() as u16 + 5);
-            let limit = if quit >= x {
-                self.hints(quit, y, end, &[(Quit, "quit")]);
-                quit - 3
-            } else {
-                end
-            };
-            self.hints(x, y, limit, &[(Pause, "retry"), (Next, "skip")]);
+        if let Some(error) = &a.playlist_error {
+            self.clipped(
+                1,
+                self.area.height - 1,
+                self.area.width - 2,
+                &error.message,
+                p.error,
+            );
             return;
         }
+        if let Some(reason) = self.failure_reason() {
+            self.playback_failure(reason, retry_shown);
+            return;
+        }
+        let mut ink = p.focus;
         let status = if let Some(label) = a.music_loading() {
+            ink = p.info;
             format!("Loading {label}   {} Cancel", self.keycap(Cancel))
         } else if a.pending.is_some() {
+            ink = p.info;
             format!("Loading results   {} Cancel", self.keycap(Cancel))
         } else if a.retry.is_some() && !a.prefix.active() {
+            ink = p.error;
             format!(
                 "Could not load. {} to retry, {} to dismiss",
                 self.keycap(Open),
@@ -294,6 +380,7 @@ impl Screen<'_> {
             && let Some(edit) = a.queue_notice
             && edit.revision == a.player.revision()
         {
+            ink = p.success;
             let key = self.keycap(Undo);
             let result = match (edit.next, self.area.width < 32) {
                 (true, true) => format!("Next {}", edit.count),
@@ -305,7 +392,7 @@ impl Screen<'_> {
             let x = self.area.width.saturating_sub(1 + undo.width() as u16);
             if a.player.can_undo() && !key.is_empty() && x > 2 {
                 let y = self.area.height - 1;
-                self.clipped(1, y, x - 2, &result, p.focus);
+                self.clipped(1, y, x - 2, &result, ink);
                 self.button(x, y, &undo, Undo, p.text);
                 return;
             }
@@ -313,12 +400,12 @@ impl Screen<'_> {
         } else if a.layer.is_none()
             && a.focus == Pane::List
             && a.notice.is_empty()
-            && a.view().hidden() > 0
+            && self.hidden_marks > 0
         {
             let v = a.view();
             let summary = self.selection_summary();
             let key = self.keycap(MarkScope);
-            if v.hidden() < v.marks.len() {
+            if v.can_switch_mark_scope(self.hidden_marks) {
                 let action = if v.matching_only {
                     "all marked"
                 } else {
@@ -360,13 +447,7 @@ impl Screen<'_> {
                 let x = self.area.width - 1 - width;
                 self.put(x, self.area.height - 1, width, label, p.text.bold());
             }
-            self.put(
-                1,
-                self.area.height - 1,
-                self.area.width - 2,
-                status,
-                p.focus,
-            );
+            self.put(1, self.area.height - 1, self.area.width - 2, status, ink);
         }
     }
 }
@@ -416,14 +497,17 @@ fn pane_hints(app: &App) -> Vec<(Action, &'static str)> {
             ]);
         }
         Pane::Related => {
-            let label = if app.external_music() || app.related().is_empty() {
-                "open"
-            } else if app.queued_related().is_some() {
-                "show in queue"
+            if app.external_music() || app.related().is_empty() {
+                actions.push((Open, "open"));
             } else {
-                "queue"
-            };
-            actions.extend([(Open, label), (Filter, "filter"), (Cancel, "back")]);
+                let label = if app.queued_related().is_some() {
+                    "show in queue"
+                } else {
+                    "queue"
+                };
+                actions.extend([(Open, "play"), (Append, label)]);
+            }
+            actions.extend([(Filter, "filter"), (Cancel, "back")]);
         }
         Pane::Lyrics => {
             let timed = app.sheet().is_some_and(|s| s.timed());

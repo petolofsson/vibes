@@ -1,9 +1,11 @@
-"""One isolated Music query. Only manual Browse reads may use a session."""
+"""One isolated Music query. Only opt-in Browse and recommendation reads may use a session."""
 import json
 import re
 import sys
 from importlib.metadata import version
 from urllib.parse import urlsplit
+
+LANGUAGE = "en"
 
 
 class InvalidSession(Exception):
@@ -38,7 +40,10 @@ def client(*, mood=False, auth=None, search=False):
                 raise ValueError
             self.remaining -= 1
             kwargs.update(allow_redirects=False, stream=True, timeout=(3, 6), verify=True)
-            kwargs["headers"] = {**(kwargs.get("headers") or {}), "Accept-Encoding": "identity"}
+            # Keep the visitor bootstrap and API requests in the same language.
+            headers = requests.structures.CaseInsensitiveDict(kwargs.get("headers"))
+            headers.update({"Accept-Encoding": "identity", "Accept-Language": LANGUAGE})
+            kwargs["headers"] = headers
             with super().request(method, url, **kwargs) as response:
                 if response.status_code != 200 or response.headers.get("Content-Encoding", "identity") != "identity":
                     raise ValueError
@@ -56,7 +61,7 @@ def client(*, mood=False, auth=None, search=False):
 
     session = MusicSession()
     session.trust_env = False
-    return YTMusic(auth=auth, requests_session=session)
+    return YTMusic(auth=auth, requests_session=session, language=LANGUAGE)
 
 
 def browser_session(data):
@@ -76,7 +81,7 @@ def browser_session(data):
     # In particular never forward Host, proxy, framing or routing headers.
     allowed = {"cookie", "authorization", "origin", "x-origin", "x-goog-authuser",
                "x-goog-visitor-id", "x-goog-pageid", "user-agent", "accept",
-               "accept-language", "content-type", "x-youtube-client-name",
+               "content-type", "x-youtube-client-name",
                "x-youtube-client-version"}
     auth = {k.lower(): v for k, v in headers.items() if k.lower() in allowed}
     origins = {auth[k] for k in ("origin", "x-origin") if k in auth}
@@ -123,7 +128,14 @@ def valid_folder(kind, key):
             and re.fullmatch(FOLDER_KEYS[kind], key) is not None)
 
 
-def manual_browse(request):
+def valid_refill(request):
+    seeds = request.get("seeds")
+    return (len(request) == 2 and isinstance(seeds, list) and 1 <= len(seeds) <= 5
+            and all(isinstance(key, str) and re.fullmatch(r"[a-zA-Z0-9_-]{11}", key)
+                    for key in seeds))
+
+
+def signed_read(request):
     # Reject unexpected arguments before creating an authenticated client.
     kind = request.get("kind")
     if kind == "sections":
@@ -134,6 +146,8 @@ def manual_browse(request):
         text = request.get("query")
         return (len(request) == 2 and isinstance(text, str) and text.isprintable()
                 and 0 < len(text.strip()) <= len(text) <= 1024)
+    if kind == "refill":
+        return valid_refill(request)
     if kind in ("picks", "radio") and len(request) == 2:
         seed = request.get("seed")
         return isinstance(seed, str) and re.fullmatch(r"[a-zA-Z0-9_-]{11}", seed) is not None
@@ -147,14 +161,14 @@ def execute(request, channel, data):
         return query(client(mood=request.get("folder") == "mood"), request)
     if not isinstance(channel, str) or not re.fullmatch(r"UC[a-zA-Z0-9_-]{22}", channel):
         raise WrongChannel
-    if not manual_browse(request):
+    if not signed_read(request):
         raise InvalidSession
     yt = client(auth=browser_session(data), mood=request.get("folder") == "mood",
                 search=request["kind"] == "search")
     verify_channel(yt, channel)
     if request["kind"] == "liked":
         return list(songs(yt.get_liked_songs(limit=100)["tracks"]))
-    return query(yt, request)
+    return query(yt, request, personal=True)
 
 
 def duration(item):
@@ -350,7 +364,7 @@ def folder(yt, kind, key):
     raise ValueError
 
 
-def query(yt, request):
+def query(yt, request, *, personal=False):
     kind = request["kind"]
     if kind == "sections":
         return sections(yt, request["group"])
@@ -374,23 +388,24 @@ def query(yt, request):
     if kind == "search":
         return list(search_results(yt.search(request["query"], limit=100)))
     if kind == "refill":
-        import random
-
-        seeds = request["seeds"]
-        if not isinstance(seeds, list) or not 1 <= len(seeds) <= 5 or any(
-                not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{11}", key)
-                for key in seeds):
+        if not valid_refill(request):
             raise ValueError
         # Share the bounded session and stop on transport or rate-limit errors.
-        unique = dict.fromkeys(seeds)
-        pool = []
+        unique = dict.fromkeys(request["seeds"])
+        stations = []
         for key in unique:
             # In the pinned client the limit is a minimum. Use the first batch
             # per seed for a mix, avoiding extra continuation requests.
             result = yt.get_watch_playlist(videoId=key, radio=True,
                                            limit=1 if len(unique) > 1 else 25)
-            pool.extend((result.get("tracks") or [])[:25])
+            stations.append((result.get("tracks") or [])[:25])
+        if personal:
+            # Keep each station's ranking, starting with the most recent seed.
+            from itertools import chain, zip_longest
+            return list(songs(chain.from_iterable(zip_longest(*stations))))
+        pool = [track for station in stations for track in station]
         if len(unique) > 1:
+            import random
             random.SystemRandom().shuffle(pool)
         return list(songs(pool))
     if kind == "radio" or (kind == "picks" and seed):

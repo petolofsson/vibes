@@ -89,3 +89,9 @@ To reduce time to playback, allow one healthy mpv process to survive a manual ch
 Reconsider preparation after each completed intro, independently of screen redraws. The owner asked to reduce the [immediate skip time](../performance.md#automated-playback-checks). Start the next eligible lookup as soon as playback begins. Keep at least 600 ms between background lookup starts across skips, edits and quality changes. Later queue entries wait 600 ms after the previous intro finishes. An unknown duration keeps the ordinary delay until full transfer. The current song still has priority over every intro request.
 
 This supersedes cancelling all unfinished transfers on manual skips. A manual selection can take over one already started intro for the same track. Allow up to 15 ms for validated headers, then fall back to a foreground request. This small allowance covers a reply arriving alongside the keypress. A slower response can cost that additional wait and a second request. A natural end still polls only once. In both cases check the signed URL against the current link before playback, keep contiguous bytes with their remaining response and discard unrelated work.
+
+## Phase 6.1 · Exact volume percentages · 2026-12-25
+
+The owner reported that 5% became 7% and 2% became 3%. Store the integer percentage in the player. The CLI, playbar and desktop slider now share it. Keep the 30 existing keyboard and wheel stops, their original gains and their rounded percentage labels. Interpolate in dB between stops. At 1% and 2% continue the scale below the first stop. Only 0% forces silence. From an intermediate value, a key or wheel moves to the next stop in the requested direction.
+
+The [decoder test](../../src/audio/volume_test.rs) checks settled gain for 10%, 5% and 2% and verifies that the final gain survives a seek.

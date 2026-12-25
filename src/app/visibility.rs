@@ -1,5 +1,5 @@
 //! Shared pane layout and visibility, evaluated after each resize.
-use super::{App, Editor, Layer, Pane, mouse};
+use super::{App, Editor, Layer, Pane};
 use ratatui::layout::{Margin, Rect};
 
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
@@ -209,7 +209,7 @@ impl App {
     }
     pub fn resize(&mut self, w: u16, h: u16) {
         if (w, h) != (self.width, self.height) {
-            self.pointer = mouse::Pointer::default();
+            self.reset_pointer();
             self.layout.resize(w);
             self.width = w;
             self.height = h;

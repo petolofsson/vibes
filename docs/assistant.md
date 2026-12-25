@@ -1,6 +1,6 @@
 # Optional assistant design
 
-The owner deferred implementation until the rest of vibes is complete. This document records the proposed design for that later work. Once available, a disabled shortcut may explain settings. It must not initialize a client, read provider keys, spawn a model, allocate a worker, start a timer or make a request.
+The owner deferred implementation until the rest of Vibes is complete. This document records the proposed design for that later work. Once available, a disabled shortcut may explain settings. It must not initialize a client, read provider keys, spawn a model, allocate a worker, start a timer or make a request.
 
 | Mode | Allowed model context |
 |---|---|

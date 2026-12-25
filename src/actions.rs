@@ -41,6 +41,7 @@ registry! {
     Help,"help","Help";
     AddToPlaylist,"add_to_playlist","Add current to playlist";
     AddSelection,"add_selection","Add selected to playlist";
+    Share,"share","Share playing song";
     Filter,"filter","Filter focused pane";
     Home,"home","Home";
     Library,"library","Library";
@@ -170,13 +171,18 @@ impl Keys {
             Action::NextCategory,
             Action::Menu,
             Action::Meter,
+            Action::Share,
+            Action::MoveUp,
+            Action::MoveDown,
         ];
         for action in optional_defaults {
             if !overrides.contains_key(action.id())
                 && overrides.values().flatten().any(|key| {
-                    key.split(' ')
-                        .next()
-                        .is_some_and(|first| map.bindings(action).iter().any(|k| k == first))
+                    key.split(' ').next().is_some_and(|first| {
+                        map.bindings(action)
+                            .iter()
+                            .any(|k| normalize(k) == normalize(first))
+                    })
                 })
             {
                 overrides.insert(action.id().into(), vec![]);

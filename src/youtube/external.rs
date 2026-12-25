@@ -56,6 +56,10 @@ impl TrackId {
     pub fn link(&self) -> String {
         format!("https://music.youtube.com/watch?v={}", self.0)
     }
+
+    pub fn browser_link(&self) -> String {
+        format!("{}&hl=en", self.link())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -110,7 +114,7 @@ async fn without_desktop_support_offer_a_manual_link() {
         Status::Manual
     );
     assert_eq!(
-        track.link(),
-        "https://music.youtube.com/watch?v=abcdefghijk"
+        track.browser_link(),
+        "https://music.youtube.com/watch?v=abcdefghijk&hl=en"
     );
 }

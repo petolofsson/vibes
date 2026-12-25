@@ -32,13 +32,31 @@ fn add(tracks: Vec<u16>) -> MusicRequest {
     }
 }
 
+async fn drain_saves(
+    ui: &mut Prompt<'_, TestBackend, impl Stream<Item = io::Result<Event>> + Unpin>,
+    saves: &mut playlist::Saves,
+    app: &mut App,
+    library: &mut Library,
+    account: &mut Fake,
+) {
+    let mut loading = loading::Loading::default();
+    while saves.busy() {
+        let step = saves.next().await;
+        assert_eq!(
+            ui.advance_save(saves, step, app, library, &mut loading, account)
+                .await,
+            Ok(None)
+        );
+    }
+}
+
 #[tokio::test]
 async fn stale_or_read_only_targets_cannot_write() {
     let (mut app, mut library, mut account) = fixture().await;
     let config = Config::default();
-    let mut ui = prompt(&config, []);
-    let loading = loading::Loading::default();
-    ui.add_to_playlist(add(vec![1]), &mut app, &mut library, &loading, &mut account)
+    let mut ui = prompt(&config, [Enter]);
+    let mut saves = playlist::Saves::default();
+    ui.add_to_playlist(add(vec![1]), &mut app, &library, &mut saves, &mut account)
         .await
         .unwrap();
     assert!(app.notice.contains("Read-only"));
@@ -46,10 +64,11 @@ async fn stale_or_read_only_targets_cannot_write() {
     account
         .replies
         .push_back(Reply(Source::Playlists, None, Ok(EMPTY)));
-    ui.add_to_playlist(add(vec![1]), &mut app, &mut library, &loading, &mut account)
+    ui.add_to_playlist(add(vec![1]), &mut app, &library, &mut saves, &mut account)
         .await
         .unwrap();
-    assert!(app.notice.contains("changed"));
+    drain_saves(&mut ui, &mut saves, &mut app, &mut library, &mut account).await;
+    assert!(app.playlist_error.unwrap().message.contains("changed"));
     assert!(account.inserted.is_empty());
 }
 
@@ -71,15 +90,18 @@ async fn duplicate_on_later_page_requires_explicit_override_and_respects_remaps(
             Reply(source.clone(), Some("next"), Ok(EXISTING)),
         ]
         .into();
+        let mut saves = playlist::Saves::default();
         ui.add_to_playlist(
             add(vec![1, 1]),
             &mut app,
-            &mut library,
-            &loading::Loading::default(),
+            &library,
+            &mut saves,
             &mut account,
         )
         .await
         .unwrap();
+        assert!(account.inserted.is_empty());
+        drain_saves(&mut ui, &mut saves, &mut app, &mut library, &mut account).await;
         assert_eq!(account.inserted.len(), usize::from(confirmed));
         if confirmed {
             assert_eq!(library.cached(&source).unwrap().rows.len(), 2);
@@ -101,6 +123,28 @@ async fn duplicate_on_later_page_requires_explicit_override_and_respects_remaps(
 }
 
 #[tokio::test]
+async fn late_duplicate_does_not_take_over_a_new_picker() {
+    let (mut app, mut library, mut account) = fixture().await;
+    let config = Config::default();
+    let mut ui = prompt(&config, [Enter, Down]);
+    ui.comments = true;
+    account.replies = [
+        Reply(Source::Playlists, None, Ok(LISTS)),
+        Reply(library.entries(0, 1).unwrap().source, None, Ok(EXISTING)),
+    ]
+    .into();
+    let mut saves = playlist::Saves::default();
+    ui.add_to_playlist(add(vec![1]), &mut app, &library, &mut saves, &mut account)
+        .await
+        .unwrap();
+    app.show_destinations(library.display(0).unwrap());
+    drain_saves(&mut ui, &mut saves, &mut app, &mut library, &mut account).await;
+    assert!(app.notice.contains("Already in Morning"));
+    assert!(account.inserted.is_empty());
+    assert!(matches!(ui.events.next().await, Some(Ok(Event::Key(key))) if key.code == Down));
+}
+
+#[tokio::test]
 async fn mixed_selection_skips_duplicates_and_failure_never_replays_or_claims_success() {
     for (entries, failure) in [(EXISTING, None), (EMPTY, Some(2)), (EMPTY, Some(1))] {
         let (mut app, mut library, mut account) = fixture().await;
@@ -113,16 +157,19 @@ async fn mixed_selection_skips_duplicates_and_failure_never_replays_or_claims_su
             Reply(source.clone(), None, Ok(entries)),
         ]
         .into();
-        account.insert_failure = failure;
+        account.insert_failure = failure.map(|at| (at, Error::Network));
+        let mut saves = playlist::Saves::default();
         ui.add_to_playlist(
             add(vec![1, 1, 3]),
             &mut app,
-            &mut library,
-            &loading::Loading::default(),
+            &library,
+            &mut saves,
             &mut account,
         )
         .await
         .unwrap();
+        assert!(account.inserted.is_empty());
+        drain_saves(&mut ui, &mut saves, &mut app, &mut library, &mut account).await;
         assert_eq!(account.inserted.len(), failure.unwrap_or(1));
         assert!(
             account
@@ -133,11 +180,69 @@ async fn mixed_selection_skips_duplicates_and_failure_never_replays_or_claims_su
         let rows = library.cached(&source).unwrap().rows.len();
         if let Some(at) = failure {
             assert_eq!(rows, at - 1);
-            assert!(app.notice.contains("before retrying"));
+            let error = app.playlist_error.unwrap().message;
+            assert_eq!(
+                error,
+                if at == 1 {
+                    "Save unconfirmed. Check YouTube"
+                } else {
+                    "1/2 confirmed. Check YouTube"
+                }
+            );
         } else {
             assert_eq!(account.inserted[0].1.as_str(), "bZ03x-_9876");
             assert_eq!(rows, 2);
         }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_save_survives_navigation_then_clears_at_minimum_size() {
+    let config = Config::parse("schema_version=1\n[keys]\nadd_to_playlist='g x'").unwrap();
+    for (write, delay) in [(false, 100), (true, 100), (true, 5100)] {
+        let mut account = songs(0);
+        if write {
+            let list = Read::default().parse(LISTS).unwrap().rows[1]
+                .playlist
+                .clone()
+                .unwrap();
+            account.replies.extend([
+                Reply(Source::Playlists, None, Ok(LISTS)),
+                Reply(Source::Entries(list), None, Ok(EMPTY)),
+            ]);
+            account.insert_failure = Some((1, Error::Forbidden));
+        } else {
+            account
+                .replies
+                .push_back(Reply(Source::Playlists, None, Err(Error::Network)));
+        }
+        let mut ui = timed_prompt(
+            &config,
+            [
+                (400, Enter),
+                (0, Char('g')),
+                (0, Char('x')),
+                (0, Down),
+                (0, Enter),
+                (0, Enter),
+                (20, Down),
+                (delay, KeyCode::Null),
+            ],
+        );
+        ui.screen = Terminal::new(TestBackend::new(40, 20)).unwrap();
+        ui.comments = true;
+        let mut external = FakePlayer(Status::Opened, vec![]);
+        assert_eq!(
+            ui.browse_with(&mut account, &mut external).await,
+            Ok(Exit::Close)
+        );
+        assert_eq!(account.inserted.len(), usize::from(write));
+        let screen = rendered(ui.screen.backend());
+        assert_eq!(
+            screen.contains("Playlist save failed. Try again"),
+            delay < 5000,
+            "{screen}"
+        );
     }
 }
 
@@ -181,10 +286,33 @@ async fn confirmation_needs_a_full_click_on_the_same_button() {
 }
 
 #[tokio::test]
-async fn stopping_a_write_keeps_the_session_and_never_resends() {
+async fn cancelled_save_never_reads_or_writes_the_destination() {
+    let (mut app, library, mut account) = fixture().await;
+    let config = Config::default();
+    let mut ui = prompt(&config, [Esc]);
+    ui.comments = true;
+    let mut saves = playlist::Saves::default();
+    ui.add_to_playlist(add(vec![1]), &mut app, &library, &mut saves, &mut account)
+        .await
+        .unwrap();
+    assert!(!saves.busy());
+    assert!(account.inserted.is_empty());
+    let frame = rendered(ui.screen.backend());
+    for label in [
+        "Save to YouTube Music?",
+        "Morning",
+        "Test channel",
+        "Same title",
+    ] {
+        assert!(frame.contains(label), "{frame}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_save_does_not_consume_navigation_or_replay_a_write() {
     let (mut app, mut library, mut account) = fixture().await;
     let config = Config::default();
-    let mut ui = prompt(&config, [Enter, Esc]);
+    let mut ui = prompt(&config, [Enter, Down]);
     ui.comments = true;
     let source = library.entries(0, 1).unwrap().source;
     account.replies = [
@@ -193,20 +321,119 @@ async fn stopping_a_write_keeps_the_session_and_never_resends() {
     ]
     .into();
     account.insert_stall = true;
-    let exit = ui
-        .add_to_playlist(
-            add(vec![1, 3]),
+    let mut saves = playlist::Saves::default();
+    let mut loading = loading::Loading::default();
+    ui.add_to_playlist(
+        add(vec![1, 3]),
+        &mut app,
+        &library,
+        &mut saves,
+        &mut account,
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let step = saves.next().await;
+        ui.advance_save(
+            &mut saves,
+            step,
             &mut app,
             &mut library,
-            &loading::Loading::default(),
+            &mut loading,
             &mut account,
         )
         .await
         .unwrap();
-    assert_eq!(exit, None);
+    }
+    for _ in 0..3 {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), saves.next())
+                .await
+                .is_err()
+        );
+    }
+    assert!(matches!(ui.events.next().await, Some(Ok(Event::Key(key))) if key.code == Down));
     assert_eq!(account.inserted.len(), 1);
-    assert!(app.notice.contains("before retrying"));
     assert!(library.cached(&source).unwrap().rows.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn player_can_return_to_playlists_while_a_save_is_pending() {
+    let config = Config::parse("schema_version=1\n[keys]\nadd_to_playlist='g x'").unwrap();
+    let mut account = songs(0);
+    let list = Read::default().parse(LISTS).unwrap().rows[1]
+        .playlist
+        .clone()
+        .unwrap();
+    account.replies.extend([
+        Reply(Source::Playlists, None, Ok(LISTS)),
+        Reply(Source::Entries(list), None, Ok(EMPTY)),
+    ]);
+    account.insert_stall = true;
+    let mut ui = timed_prompt(
+        &config,
+        [
+            (400, Enter),
+            (0, Char('g')),
+            (0, Char('x')),
+            (0, Down),
+            (0, Enter),
+            (0, Enter),
+            (20, Esc),
+            (0, KeyCode::Null),
+        ],
+    );
+    ui.comments = true;
+    let mut external = FakePlayer(Status::Opened, vec![]);
+    assert_eq!(
+        ui.browse_with(&mut account, &mut external).await,
+        Ok(Exit::Close)
+    );
+    assert_eq!(account.inserted.len(), 1);
+    let screen = rendered(ui.screen.backend());
+    assert!(
+        screen.contains("Morning") && screen.contains("First Light"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("Saving") && !screen.contains("Save to YouTube"),
+        "{screen}"
+    );
+}
+
+#[tokio::test]
+async fn consecutive_saves_recheck_the_playlist_in_confirmation_order() {
+    let (mut app, mut library, mut account) = fixture().await;
+    let config = Config::default();
+    let mut ui = prompt(&config, [Enter, Enter]);
+    ui.comments = true;
+    let source = library.entries(0, 1).unwrap().source;
+    account.replies = [
+        Reply(Source::Playlists, None, Ok(LISTS)),
+        Reply(source.clone(), None, Ok(EMPTY)),
+        Reply(Source::Playlists, None, Ok(LISTS)),
+        Reply(source.clone(), None, Ok(EXISTING)),
+    ]
+    .into();
+    let mut saves = playlist::Saves::default();
+    for song in [1, 3] {
+        ui.add_to_playlist(
+            add(vec![song]),
+            &mut app,
+            &library,
+            &mut saves,
+            &mut account,
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(account.replies.len(), 3);
+    assert!(account.inserted.is_empty());
+    drain_saves(&mut ui, &mut saves, &mut app, &mut library, &mut account).await;
+    assert_eq!(account.inserted.len(), 2);
+    assert_eq!(account.inserted[0].1.as_str(), "aZ03x-_9876");
+    assert_eq!(account.inserted[1].1.as_str(), "bZ03x-_9876");
+    assert_eq!(library.cached(&source).unwrap().rows.len(), 2);
 }
 
 #[tokio::test]

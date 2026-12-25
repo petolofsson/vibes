@@ -2,6 +2,16 @@ use super::*;
 
 use std::borrow::Cow;
 
+impl Layer {
+    // A provider reply can arrive while a quit prompt covers the editor.
+    fn under_prompt(&mut self) -> &mut Layer {
+        match self {
+            Layer::ConfirmQuit(Some(previous)) => previous.as_mut(),
+            layer => layer,
+        }
+    }
+}
+
 pub(crate) enum PaneMatches<'a> {
     Queue(&'a App, Option<Cow<'a, [usize]>>),
     Other(Vec<(usize, String)>),
@@ -37,6 +47,7 @@ impl PaneMatches<'_> {
 
 #[derive(Debug)]
 pub(super) struct QueueFilter {
+    needs_choice: bool,
     revision: u64,
     query: String,
     indices: Vec<usize>,
@@ -47,6 +58,7 @@ pub(super) struct QueueFilter {
 #[derive(Debug)]
 pub(crate) struct PlaylistPicker {
     generation: u64,
+    needs_choice: bool,
     playing: Option<u16>,
     selected: Vec<u16>,
     pub(crate) from_playback: bool,
@@ -54,6 +66,30 @@ pub(crate) struct PlaylistPicker {
 }
 
 impl PlaylistPicker {
+    pub(super) fn refresh(
+        &mut self,
+        layer: &mut Layer,
+        old: &music::MusicPage,
+        new: &music::MusicPage,
+        remap: &[Option<u16>],
+    ) {
+        let (query, cursor) = match layer.under_prompt() {
+            Layer::Playlists(n) => ("", n),
+            Layer::Edit(Editor::Destination, text, n) => (text.as_str(), n),
+            _ => return,
+        };
+        // The provider maps collection rows. The cursor indexes filtered rows.
+        // Never infer identity from a title or a reused position.
+        let position = old
+            .matching_playlists(query)
+            .nth(*cursor)
+            .filter(|_| old.key == new.key && !self.needs_choice)
+            .and_then(|id| remap.get(usize::from(id)).copied().flatten())
+            .and_then(|id| new.matching_playlists(query).position(|item| item == id));
+        self.needs_choice = position.is_none();
+        *cursor = position.unwrap_or(0);
+    }
+
     pub(crate) fn tracks(&self) -> &[u16] {
         if self.from_playback {
             self.playing.as_slice()
@@ -78,8 +114,12 @@ impl App {
             .collect()
     }
 
-    // Refresh on edits only. Redrawing must never mutate the projection.
+    // Refresh on edits and provider changes. Redrawing never mutates the projection.
     pub(super) fn refresh_filter(&mut self) {
+        if matches!(self.layer, Some(Layer::Edit(Editor::Destination, ..))) {
+            self.choose_row();
+            return;
+        }
         if let Some(Layer::Edit(Editor::Filter, text, _)) = &self.layer {
             let mut view = self.view().clone();
             view.filter(text.clone());
@@ -94,11 +134,34 @@ impl App {
         self.queue_filter = (self.focus == Pane::Queue && !text.trim().is_empty()).then(|| {
             let query = text.trim().to_lowercase();
             QueueFilter {
+                needs_choice: false,
                 revision: self.player.revision(),
                 indices: self.queue_indices(&query),
                 query,
             }
         });
+    }
+
+    // The title of a queued track can change without a queue edit.
+    pub(super) fn refresh_queue_titles(&mut self) {
+        let Some(mut filter) = self.queue_filter.take() else {
+            return;
+        };
+        let indices = self.queue_indices(&filter.query);
+        let layer = self.layer.as_mut().map(Layer::under_prompt);
+        if let Some(Layer::Edit(Editor::PaneFilter, _, cursor)) = layer
+            && filter.revision == self.player.revision()
+            && !filter.needs_choice
+            && let Some(index) = filter.indices.get(*cursor)
+        {
+            // Queue positions distinguish repeated occurrences of one recording.
+            let selected = indices.binary_search(index).ok();
+            filter.needs_choice = selected.is_none();
+            *cursor = selected.unwrap_or(0);
+        }
+        filter.indices = indices;
+        filter.revision = self.player.revision();
+        self.queue_filter = Some(filter);
     }
 
     pub(crate) fn pane_matches(&self, text: &str) -> PaneMatches<'_> {
@@ -178,6 +241,27 @@ impl App {
         self.playlist_selection.as_ref()
     }
 
+    pub(crate) fn needs_choice(&self, layer: &Layer) -> bool {
+        match layer {
+            Layer::Playlists(_) | Layer::Edit(Editor::Destination, ..) => {
+                self.playlist_picker().is_some_and(|p| p.needs_choice)
+            }
+            Layer::Edit(Editor::PaneFilter, ..) => {
+                self.queue_filter.as_ref().is_some_and(|f| f.needs_choice)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn choose_row(&mut self) {
+        if let Some(filter) = &mut self.queue_filter {
+            filter.needs_choice = false;
+        }
+        if let Some(picker) = &mut self.playlist_selection {
+            picker.needs_choice = false;
+        }
+    }
+
     pub fn open_playing_playlist(&mut self) -> bool {
         use crate::playback::Status;
         if self.layer.is_some()
@@ -198,9 +282,14 @@ impl App {
             self.notice = "Read-only session. Sign in without --read-only to save songs".into();
             return;
         }
+        self.invalidate_targets();
         let playing = self.playlist_playing();
         let selected = self.view().edit_tracks();
         let from_playback = action == AddToPlaylist && playing.is_some();
+        if !from_playback && selected.is_empty() {
+            self.notice = "Select tracks first".into();
+            return;
+        }
         let can_switch = playing.is_some_and(|id| match selected.as_slice() {
             [] => false,
             [other] => !self.same_song(id, *other),
@@ -208,6 +297,7 @@ impl App {
         });
         self.playlist_selection = Some(PlaylistPicker {
             generation: self.nav.generation,
+            needs_choice: false,
             playing,
             selected,
             from_playback,
@@ -304,9 +394,21 @@ impl App {
             return;
         }
         let enter = action == Some(Open);
-        if enter && (self.small() || self.pane_edit_suspended(&layer)) {
+        let hidden = self.small() || self.pane_edit_suspended(&layer);
+        let needs_choice = self.needs_choice(&layer);
+        if enter && (hidden || needs_choice) {
             self.layer = Some(layer);
             return;
+        }
+        if needs_choice && matches!(action, Some(Up | Down | First | Last)) {
+            if !hidden {
+                self.choose_row();
+            }
+            // The first arrow restores the highlight without skipping a row.
+            if hidden || delta != 0 {
+                self.layer = Some(layer);
+                return;
+            }
         }
         if enter && let Layer::Panel(panel, n) = layer {
             self.choose(panel, n);

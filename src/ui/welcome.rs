@@ -31,19 +31,30 @@ impl Welcome {
         let p = Palette::new(config.ui.theme, config, mono);
         buf.set_style(area, p.base);
         let key = |action| config.format_key(config.keys.key(action));
-        let footer = format!(
+        let mut footer = format!(
             "{}/{} move   {} select   {} quit",
             key(Up),
             key(Down),
             key(Open),
             key(Cancel)
         );
-        let min_width = 40.max(footer.width() + 4);
+        if footer.width() + 4 > usize::from(area.width) {
+            footer = format!("{} select  {} quit", key(Open), key(Cancel));
+        }
+        if footer.width() + 4 > usize::from(area.width) {
+            footer = format!("{} select", key(Open));
+        }
+        let min_width = usize::from(crate::app::MIN_WIDTH).max(footer.width() + 4);
         if usize::from(area.width) < min_width || area.height < 10 {
             buf.set_stringn(
                 area.x,
                 area.y,
-                format!("Resize to {min_width}x10 or {} quit", key(Cancel)),
+                format!(
+                    "Resize to {}x{} or {} quit",
+                    crate::app::MIN_WIDTH,
+                    crate::app::MIN_HEIGHT,
+                    key(Cancel)
+                ),
                 area.width.into(),
                 p.focus,
             );
@@ -117,7 +128,7 @@ impl Welcome {
         );
         let [first, second] = self.message.unwrap_or(if self.remember {
             [
-                "vibes reopens your last source.",
+                "Vibes reopens your last source.",
                 "Run vibes setup to switch.",
             ]
         } else {
@@ -149,7 +160,7 @@ mod tests {
 
     #[test]
     fn chooser_fits_small_windows_and_keeps_selection_independent_of_hover() {
-        for (w, h) in [(40, 10), (74, 17), (80, 24), (120, 35)] {
+        for (w, h) in [(40, 10), (40, 20), (74, 17), (80, 24), (120, 35)] {
             for plain in [true, false] {
                 let mut config = Config::default();
                 config.ui.plain = plain;

@@ -132,6 +132,7 @@ enum Error {
     Scope,
     Expired,
     Forbidden,
+    SaveFailed,
     CommentsDisabled,
     Busy,
     // The refresh request has definitely not reached the token endpoint.
@@ -159,7 +160,7 @@ impl Error {
             Self::SignInPreference => (
                 3,
                 "sign_in_preference",
-                "Cannot update automatic sign-in. Check permissions on the vibes state directory. Use vibes login --remember to check the keyring or vibes logout to forget a saved sign-in.",
+                "Cannot update automatic sign-in. Check permissions on the Vibes state directory. Use vibes login --remember to check the keyring or vibes logout to forget a saved sign-in.",
             ),
             Self::Missing => (
                 3,
@@ -214,6 +215,7 @@ impl Error {
             Self::CommentsDisabled => {
                 (4, "comments_disabled", "Comments are disabled on this song")
             }
+            Self::SaveFailed => (4, "playlist_save_failed", "Playlist save failed. Try again"),
             Self::Forbidden => (
                 4,
                 "library_unavailable",
@@ -269,7 +271,8 @@ impl Error {
     }
 }
 
-pub struct LoginOptions {
+pub struct LoginOptions<'a> {
+    pub instance: Option<&'a crate::control::Instance>,
     pub authorized_audio: bool,
     pub music_home: Option<PathBuf>,
     pub comments: bool,
@@ -290,10 +293,11 @@ pub fn login(
     launch: Launch,
     json: bool,
     config: &Config,
-    options: LoginOptions,
+    options: LoginOptions<'_>,
     settings: (vibes::config::files::Source, vibes::config::InputOptions),
 ) -> ExitCode {
     let LoginOptions {
+        instance: _,
         music_home: _,
         auto_resume: _,
         authorized_audio,

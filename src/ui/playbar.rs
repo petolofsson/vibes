@@ -4,6 +4,7 @@ use super::*;
 
 const INLINE_TIME_WIDTH: u16 = 17;
 const MODE_WIDTH: u16 = 8; // Three cells after volume, two buttons and one spacer.
+const SHARE_INLINE_WIDTH: u16 = 100;
 
 impl Screen<'_> {
     pub(super) fn playbar(&mut self) {
@@ -29,8 +30,8 @@ impl Screen<'_> {
         };
         let y = content.bottom() - 1;
         if self.area.width < 40 {
-            self.narrow_playbar(content);
-            self.playbar_hints(content);
+            let retry_shown = self.narrow_playbar(content);
+            self.playbar_hints(content, retry_shown);
             return;
         }
         self.meter_background(content);
@@ -40,23 +41,37 @@ impl Screen<'_> {
         } else {
             0
         };
+        // Keep the title, buffering status and playlist button readable
+        // on narrow screens. The button must sit outside the seek target.
+        let mut timeline = content;
+        if a.width < SHARE_INLINE_WIDTH && a.allowed(Share) {
+            timeline.width -= 7;
+            self.button(
+                content.right() - 5,
+                content.top(),
+                "Share",
+                Share,
+                self.p.marked,
+            );
+        }
         let seconds = self.progress(
-            content.left() + inset,
-            content.top(),
-            content.width - 2 * inset,
+            timeline.left() + inset,
+            timeline.top(),
+            timeline.width - 2 * inset,
         );
-        if a.external_music() {
+        let retry_shown = if a.external_music() {
             self.browser_action(y);
+            false
         } else {
             let start = self.transport(content.left().max(2), y);
             let end = self.volume_and_modes(start, content.right(), y);
-            let right = self.times(content, seconds, inset, end);
-            self.current_track(content, start, right);
-        }
-        self.playbar_hints(content);
+            let right = self.times(timeline, seconds, inset, end);
+            self.current_track(content, start, right)
+        };
+        self.playbar_hints(content, retry_shown);
     }
 
-    fn narrow_playbar(&mut self, content: Rect) {
+    fn narrow_playbar(&mut self, content: Rect) -> bool {
         let y = content.y;
         if self.app.external_music() {
             self.put(content.x, y, content.width, "External player", self.p.soft);
@@ -69,7 +84,7 @@ impl Screen<'_> {
                     self.p.playing.bold(),
                 );
             }
-            return;
+            return false;
         }
         let time_width =
             clock(self.app.player.duration().max(self.app.player.seconds)).len() as u16;
@@ -86,8 +101,9 @@ impl Screen<'_> {
             };
             self.put(content.right() - 4, y + 1, 4, label, self.p.soft);
             self.hit(content.right() - 4, y + 1, 4, Target::Volume);
+            false
         } else {
-            self.current_track(content, start, content.right());
+            self.current_track(content, start, content.right())
         }
     }
 
@@ -326,12 +342,32 @@ impl Screen<'_> {
         x
     }
 
-    fn current_track(&mut self, content: Rect, start: u16, end: u16) {
+    fn song_buttons(&mut self, mut x: u16, y: u16, add: bool, share: bool) {
+        if add {
+            self.button(x, y, "[+]", AddToPlaylist, self.p.marked);
+            x += 5;
+        }
+        if share {
+            self.button(x, y, "Share", Share, self.p.marked);
+        }
+    }
+
+    // Return whether the retry binding fits here, leaving the footer for
+    // the cause and the remaining actions on narrow screens.
+    fn current_track(&mut self, content: Rect, start: u16, end: u16) -> bool {
         let a = self.app;
         let player = &a.player;
         let id = player.playing().track.get();
         let item = Item::Track(id);
         let expanded = a.expanded_playbar();
+        let width = end - start;
+        let add = a.playlist_playing().is_some() && width >= 18;
+        let share = a.width >= SHARE_INLINE_WIDTH && a.allowed(Share);
+        let room = width - 2 - if add { 5 } else { 0 } - if share { 7 } else { 0 };
+        let retry = self
+            .inline_retry(room)
+            .filter(|_| !player.queue().is_empty());
+        let retry_width = retry.as_deref().map_or(0, |key| key.width() as u16);
         let (title, artist) = if player.queue().is_empty() {
             ("Queue empty".into(), "".into())
         } else {
@@ -339,7 +375,7 @@ impl Screen<'_> {
             let status: std::borrow::Cow<'_, str> = match player.status {
                 Status::Loading if a.music_page().is_some() && player.paused => "Ready".into(),
                 Status::Buffering(percent) => format!("Buffering {percent}%").into(),
-                status => status.label().into(),
+                status => retry.as_deref().unwrap_or(status.label()).into(),
             };
             match player.status {
                 Status::Demo => (title, item.subtitle()),
@@ -348,18 +384,17 @@ impl Screen<'_> {
                 Status::Playing | Status::Paused => {
                     (title, a.track_channel(id).unwrap_or_default().into())
                 }
+                _ if retry_width != 0 && retry_width + 3 > room => (status, "".into()),
                 _ if !expanded || a.width < 80 => (format!("{status}  {title}").into(), "".into()),
                 _ => (status, title),
             }
         };
-        let add = a.playlist_playing().is_some() && end.saturating_sub(start) >= 18;
         if !expanded {
             let text = if a.width >= 80 && !artist.is_empty() {
                 format!("{title}  /  {artist}").into()
             } else {
                 title
             };
-            let room = end - start - 2 - if add { 5 } else { 0 };
             let offset = if a.minimal() {
                 room.saturating_sub(text.width() as u16) / 2
             } else {
@@ -370,21 +405,25 @@ impl Screen<'_> {
                 content.bottom() - 1,
                 room,
                 &text,
-                self.p.text.bold(),
+                self.p.playback_status(player.status),
             );
-            if add {
-                self.button(
-                    start + 3 + offset + room.min(text.width() as u16),
+            if retry_width != 0 {
+                self.hit(
+                    start + 1 + offset,
                     content.bottom() - 1,
-                    "[+]",
-                    AddToPlaylist,
-                    self.p.marked,
+                    retry_width,
+                    Target::Button(Pause),
                 );
             }
-            return;
+            self.song_buttons(
+                start + 3 + offset + room.min(text.width() as u16),
+                content.bottom() - 1,
+                add,
+                share,
+            );
+            return retry_width != 0;
         }
         let y = content.bottom() - 1;
-        let room = end - start - if add { 7 } else { 2 };
         let artist = if a.width < 80 { "" } else { &artist };
         let title_len = title.width();
         let artist_len = artist.width();
@@ -403,7 +442,7 @@ impl Screen<'_> {
         let used = title_w + gap + artist_w;
         let centered = content.left() + (content.width - used) / 2;
         let x = centered.clamp(start + 1, start + 1 + room - used);
-        self.clipped(x, y, title_w, &title, self.p.text.bold());
+        self.clipped(x, y, title_w, &title, self.p.playback_status(player.status));
         if gap != 0 {
             self.put(
                 x + title_w + gap / 2,
@@ -414,14 +453,7 @@ impl Screen<'_> {
             );
             self.clipped(x + title_w + gap, y, artist_w, artist, self.p.soft);
         }
-        if add {
-            self.button(
-                x + title_w + gap + artist_w + 2,
-                y,
-                "[+]",
-                AddToPlaylist,
-                self.p.marked,
-            );
-        }
+        self.song_buttons(x + used + 2, y, add, share);
+        false
     }
 }

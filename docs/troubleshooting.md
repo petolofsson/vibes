@@ -16,7 +16,7 @@ On macOS the path is `~/Library/Application Support/vibes/vibes.log`. Older entr
 
 Look for the UTC time of the exit. A Rust panic has `code=panic`, a source location and the last player size in columns × rows. `external` hides paths outside the project. `0x0` means no player frame was recorded. A hangup or termination signal can also explain an exit. A warning on its own does not establish a crash. For troubleshooting, note the relevant code, location, size and action just before the exit. Keep complete logs and account details private.
 
-**No entry** — Check [logging settings](configuration.md#player-log) and whether you used `--no-config`. The app skips unsafe storage. The vibes state directory must be private to your user and each log must be a regular file with one hard link and mode `0600`. A busy, full or unavailable disk can lose records. A forced kill, out-of-memory termination or native crash can bypass the panic handler entirely.
+**No entry** — Check [logging settings](configuration.md#player-log) and whether you used `--no-config`. The app skips unsafe storage. The Vibes state directory must be private to your user and each log must be a regular file with one hard link and mode `0600`. A busy, full or unavailable disk can lose records. A forced kill, out-of-memory termination or native crash can bypass the panic handler entirely.
 
 ### Reading signed-in player errors
 
@@ -24,11 +24,15 @@ The [timing configuration](../examples/playback-timing.toml) enables local measu
 
 On Linux, `python3 -B tools/check_streaming.py --live-log` summarizes the current log locally. It groups complete sequences by action and prepared versus ordinary opening. A recovered attempt appears under `refresh`. Its total includes the rejected attempt, with `before_refresh` and `refresh_to_link` showing time before the warning and time from that warning to the replacement link. The tool also counts diagnostic codes across the file. Earlier sessions can contribute to those counts. The command leaves the log untouched and excludes raw lines and timestamps. Do not combine overlapping player runs.
 
+For a manual switch, `lookup_ready` measures time from selection to finding the saved recording or link. `previous_stopped` measures time from the same selection to stopping the previous decoder. The two operations overlap, so compare the values without adding them. The existing `lookup_and_stop` interval also includes any wait for a pending intro. Older logs only have the combined interval.
+
+After a mid-song 403, `recover.link.playing` or `recover.link.paused` measures the first automatic attempt. If that link is also denied, `resume.link.playing` or `resume.link.paused` measures the final attempt separately. Each interval starts when Vibes schedules the retry, after any buffered audio drains. Its `wait_and_lookup` includes the retry delay. A failed or interrupted attempt contributes no successful duration. These measurements track player state and cannot establish when sound reached the speakers.
+
 Compare the UTC timestamps on `TIMING component=stream` lines. A new `start`, `switch`, `advance` or `seek` begins a measurement. For a song change, `intro_ready` indicates a prepared intro, `cache_ready` a verified saved song and `link_ready` an ordinary stream lookup. A `skip_unavailable` marker records automatic advance after an unavailable start. This interval can include stopping a previous decoder. The next `decoder_ready` marks the stream and decoder becoming available. A positioned `playing` or `paused` ends the interval. These events measure player state. Speaker output can start later. Ignore interrupted sequences and overlapping sessions. No song IDs or session identifiers are logged. Keep the timestamps private.
 
-Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. Before audio starts, the player allows one verified move to the same recording and format on a Google media host. A second redirect, an unverifiable destination or a redirect during a continuation can trigger the fresh lookup.
+Read the component and the code together. For example, `WARN component=stream_refresh code=link_moved` means the server redirected the request and Vibes is trying a fresh link. `ERROR component=stream code=link_moved` means playback failed on a redirect. Before audio starts, the player allows one verified move to the same recording and format on a Google media host. A second redirect, an unverifiable destination or a redirect during a continuation can trigger the fresh lookup.
 
-For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)**, vibes tries a fresh link. If both links return 403 after playback has progressed, vibes waits about two seconds and tries one last time automatically. If playback stopped, press Space to retry at the saved position. If the player skipped the unavailable song, select it in Queue. After a 403, vibes prefers another available format or bitrate for that song for up to five minutes. A failed track leaves the queue in place. For **Audio link expired**, check the system clock. If failures persist, `vibes --youtube --browser-player` lets you open a selected song in the official YouTube Music player. The browser manages its own queue. Keep signed links, full logs and account details private.
+For **Audio redirected**, **Audio link denied (403)** or **Audio link gone (410)**, Vibes tries a fresh link. If both links return 403 after playback has progressed, Vibes waits about two seconds and tries one last time automatically. If playback stopped, press Space to retry at the saved position. If the player skipped the unavailable song, select it in Queue. After a 403, Vibes prefers another available format or bitrate for that song for up to five minutes. A failed track leaves the queue in place. For **Audio link expired**, check the system clock. If failures persist, `vibes --youtube --browser-player` lets you open a selected song in the official YouTube Music player. The browser manages its own queue. Keep signed links, full logs and account details private.
 
 | Component | Meaning |
 |---|---|
@@ -116,22 +120,22 @@ These [release checks](feasibility.md#phase-3-findings) remain open during the p
 
 Open the destination in **Playlists** and use ↻ to reload its songs. Filter by title with `/`. Confirmed edits in the signed-in player persist on YouTube. If a request was interrupted, check YouTube before trying again.
 
-For [removal](navigation.md#remove-from-a-playlist), open a playlist you own, wait for loading to finish and right-click a song. Check that you signed in with editing enabled. Removing a song from the queue only changes playback.
+For [removal](navigation.md#remove-from-a-playlist), open a playlist you own, wait for loading to finish, select a song and press **F10**. Check that you signed in with editing enabled. Removing a song from the queue only changes playback.
 
 ### Sign-in browser
 
-**Agree & sign in** requests a new window in your default browser on supported Linux desktops. Other browsers and packaged installations such as Flatpak can open through the desktop portal instead. Check for a background tab with Alt+Tab. If the browser shows a missing temporary file or never reaches Google, use the private link in vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
+**Agree & sign in** requests a new window in your default browser on supported Linux desktops. Other browsers and packaged installations such as Flatpak can open through the desktop portal instead. Check for a background tab with Alt+Tab. If the browser shows a missing temporary file or never reaches Google, use the private link in Vibes. Minimal builds, SSH, headless sessions and macOS use the manual link. Open it on the computer running Vibes. The link works once and the sign-in attempt expires after two minutes. Choose **Retry** for a fresh attempt.
 
 ### For You session errors
 
 Seeing **For You** means you accepted the login prompt and passed the local file checks. The first lookup verifies the Music channel. Earlier builds showed “Check your private Music session file and permissions” for several failures. Clearing the playlist cache or repeating Google consent cannot resolve them.
 
-- **Music session file missing** — The Linux example assumes ytm-player already has a session at its standard location. `--music-home` needs an existing [ytmusicapi browser session](authentication.md#personalized-music-home). vibes does not create one. Omit the option if you have no session.
+- **Music session file missing** — The Linux example assumes ytm-player already has a session at its standard location. `--music-home` needs an existing [ytmusicapi browser session](authentication.md#personalized-music-home). Vibes does not create one. Omit the option if you have no session.
 - **Cannot open Music session safely** — Check that you own the file and its containing directory, only you can access the file, and others cannot write to the directory. Use a regular file without links or parent traversal.
 - **Exceeds 16 KiB**, **Google client JSON supplied** or **needs a ytmusicapi browser session JSON** — Check the file type. A Google app registration or remembered login cannot serve as a Music browser session. Keep all files and their contents private.
 - **Music channel mismatch or expired session** — The helper could not verify the same active channel in both sessions. Use public Browse if unsure.
 
-With **For You** enabled, manual Browse lookups use the Music session. Check the bottom line for **Music channel verified** after refreshing a group or mix. Charts and Discovery can still show regional trends. For a stronger comparison, open a recognizable personal mix in For You and compare it with official Music on the same channel.
+Supplying `--music-home <FILE>` enables **For You**, personalized Related and automatic radio. A failed channel check stops that lookup. Check the bottom line for **Music channel verified** after refreshing a group or mix. Charts and Discovery can still show regional trends. For a stronger comparison, open a recognizable personal mix in For You and compare it with official Music on the same channel.
 
 ### Signed-in music
 
@@ -142,13 +146,13 @@ With **For You** enabled, manual Browse lookups use the Music session. Check the
 
 ## Desktop controls
 
-If desktop controls are unavailable, start `vibes play` without `--mpris`. The optional service requires a local Linux graphical session with a private runtime directory and the user's Unix session bus. SSH is excluded. Select the correct vibes instance if other players are running. Foreground playback remains available with the keyboard if registration fails. A background job that explicitly requests `--mpris` exits with code 4 on connection failure or loss. Use your shell's job controls to terminate a background job without desktop controls.
+If desktop controls are unavailable, start `vibes play` without `--mpris`. The optional service requires a local Linux graphical session with a private runtime directory and the user's Unix session bus. SSH is excluded. Select the correct Vibes instance if other players are running. Foreground playback remains available with the keyboard if registration fails. A background job that explicitly requests `--mpris` exits with code 4 on connection failure or loss. Use your shell's job controls to terminate a background job without desktop controls.
 
 ## External player
 
 - **No sound** — In `vibes --youtube --browser-player` open an owned playlist, select a known song and press Enter. Check the YouTube Music tab. Select the intended browser account, press Play if needed and check tab mute and your audio output. Mixed playlists may include entries unavailable in Music. Try a different song if the service declines one.
 - **A link appears** — Open the displayed private link manually. Automatic opening requires a local graphical Linux session, a standard user bus, a working XDG desktop portal with its backend and a default HTTPS handler. SSH, headless sessions and macOS use the link. Audio comes from the device running the browser. If opening was unconfirmed, check for an existing tab first.
-- **Playback keys unavailable** — Some browsers omit the track URL. Two players reporting the same URL or a change of track also prevent safe control. Use YouTube Music directly. Previous and Next use its queue. To choose another playlist entry, press Esc, move to the row and press Space. Closing vibes never closes a tab.
+- **Playback keys unavailable** — Some browsers omit the track URL. Two players reporting the same URL or a change of track also prevent safe control. Use YouTube Music directly. Previous and Next use its queue. To choose another playlist entry, press Esc, move to the row and press Space. Closing Vibes never closes a tab.
 
 ## Local playback
 

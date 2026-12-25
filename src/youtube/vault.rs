@@ -224,7 +224,7 @@ async fn secret_tool(path: &std::path::Path, op: Operation) -> Result<Option<Byt
     match &op {
         Operation::Read => cmd.arg("lookup"),
         Operation::Write(_) => cmd
-            .args(["store", "--label=vibes YouTube sign-in"])
+            .args(["store", "--label=Vibes YouTube sign-in"])
             .stdin(Stdio::piped()),
         Operation::Clear => cmd.arg("clear"),
     };
@@ -314,7 +314,7 @@ mod tests {
             &path,
             r#"#!/bin/sh
 case "$*" in
-    "store --label=vibes YouTube sign-in service vibes.youtube.oauth.v1")
+    "store --label=Vibes YouTube sign-in service vibes.youtube.oauth.v1")
         [ "$#" = 4 ] && [ "$(cat)" = fixture ] ;;
     "lookup service vibes.youtube.oauth.v1") printf fixture ;;
     "clear service vibes.youtube.oauth.v1") exit 0 ;;

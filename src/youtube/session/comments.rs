@@ -46,7 +46,7 @@ impl Thread {
             self.read = None;
             if let Some((parent, count)) = opened.and_then(|i| self.parents.get(i))
                 && *count > 0
-                && let Some(track) = target.and_then(|i| library.track(i)?.track.clone())
+                && let Some(track) = target.and_then(|i| library.recording(i)).cloned()
             {
                 self.read = Some(Box::pin(account.comments(track, Some(parent.clone()))));
             }
@@ -65,9 +65,7 @@ impl Thread {
         let hidden = preload.filter(|_| {
             app.public_comments() && self.retry_after.is_none_or(|t| Instant::now() >= t)
         });
-        let key = target
-            .or(hidden)
-            .and_then(|id| library.track(id)?.track.as_ref());
+        let key = target.or(hidden).and_then(|id| library.recording(id));
         if self.pending.as_ref() != key || key.is_none() {
             self.read = None;
             self.pending = None;
@@ -218,7 +216,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         }
         let result = self
             .wait(
-                "vibes   /   YouTube",
+                "Vibes   /   YouTube",
                 &["Posting once. If interrupted, check YouTube before retrying."],
                 async { Ok(session.post(track, parent, text).await) },
             )

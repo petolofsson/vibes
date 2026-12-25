@@ -17,7 +17,7 @@ Use `vibes --config PATH` to select one file explicitly. For example, try `vibes
 
 On first launch, `vibes` shows YouTube Music, Local music and Demo. The Spotify shortcut is for the separate test build. Use `vibes setup` to reopen the chooser with your previous source highlighted. This command also installs missing terminal presets. Use `vibes setup --check` for the offline report alone. JSON and redirected output skip the chooser.
 
-Once the player opens, vibes saves one word (`youtube`, `local` or `demo`) in a private `last-source` file beside the [sidebar preferences](#sidebar-preferences). Launching a source directly updates the same file. A one-off `vibes play <file>`, a background job, cancelled sign-in or a failed launch leaves it unchanged. If a library or client file becomes unavailable, the chooser offers another source. With `--no-config`, the player skips both reading and saving this preference.
+Once the player opens, Vibes saves one word (`youtube`, `local` or `demo`) in a private `last-source` file beside the [sidebar preferences](#sidebar-preferences). Launching a source directly updates the same file. A one-off `vibes play <file>`, a background job, cancelled sign-in or a failed launch leaves it unchanged. If a library or client file becomes unavailable, the chooser offers another source. With `--no-config`, the player skips both reading and saving this preference.
 
 Returning to YouTube opens the standard `vibes login` consent flow. In-app audio still requires permission. For browser audio (`--browser-player`), read-only access, a particular client file or a saved grant, supply the relevant [login options](authentication.md) again. The source preference contains no credentials, permissions, filenames or login flags.
 
@@ -73,7 +73,7 @@ An empty list in the [default bindings](../src/shortcuts.toml) means the shortcu
 
 ### Apply and recover
 
-Save the file while vibes is running. It waits for a short pause in file changes, validates the whole file, then updates input, menus, help and hints together. It handles editors that replace the file on save. Invalid edits leave the active settings in place. If there is a collision, the message names both actions. Fix the file and save again.
+Save the file while Vibes is running. It waits for a short pause in file changes, validates the whole file, then updates input, menus, help and hints together. It handles editors that replace the file on save. Invalid edits leave the active settings in place. If there is a collision, the message names both actions. Fix the file and save again.
 
 The player detects a settings directory created by `vibes config init` after launch. If file notifications are unavailable, restart to apply changes. To enable manual reload, set `reload = "Shift+R"` under `[keys]`. To diagnose a startup failure, run `vibes config check`. An invalid file exits with code 2. A missing default file uses built-ins. An explicit path must exist for reading.
 

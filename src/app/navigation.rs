@@ -215,6 +215,30 @@ impl App {
         self.finish_list_action();
         self.lyric = None;
     }
+    fn open_related(&mut self) {
+        let Some(&Item::Track(id)) = self.related().get(self.side_cursor) else {
+            return;
+        };
+        if self.external_music() {
+            self.music_request(MusicRequest::External(id));
+            return;
+        }
+        let at = if let Some(at) = self.queued_related() {
+            at
+        } else {
+            // Keep the remaining songs after this recommendation.
+            let next = (self.player.current() + 1).min(self.player.queue().len());
+            if !self.player.insert(&[id], true) {
+                self.notice = "Queue limit reached".into();
+                return;
+            }
+            next
+        };
+        self.open_entry(at);
+        self.queue_cursor = at;
+        self.lyric = None;
+    }
+
     pub(super) fn open(&mut self) {
         match self.focus {
             Pane::Browse => self.open_browse_entry(),
@@ -225,12 +249,7 @@ impl App {
                 None => self.notice = "No selection".into(),
             },
             Pane::Comments => self.action(WriteComment),
-            Pane::Related if !self.external_music() => self.enqueue_related(),
-            Pane::Related => {
-                if let Some(Item::Track(id)) = self.related().get(self.side_cursor).copied() {
-                    self.music_request(MusicRequest::External(id));
-                }
-            }
+            Pane::Related => self.open_related(),
             Pane::Lyrics => {
                 if let Some(when) = self
                     .sheet()

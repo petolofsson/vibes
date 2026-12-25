@@ -1,4 +1,4 @@
-# vibes engineering audit · Phase 6.1 · 2026-12-13
+# Vibes engineering audit · Phase 6.1 · 2026-12-13
 
 The independent engineering review identified 14 concerns and proposed 15 implementation steps. This pass covered steps 1–14, including tests and the small module extractions. Step 15 changes navigation and remains a separate design decision. The original review was a local build artifact. This record uses the resulting source locations and can be read after a clean build.
 

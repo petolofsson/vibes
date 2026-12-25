@@ -1,6 +1,6 @@
-# vibes · Spotify terminal player
+# Vibes · Spotify terminal player
 
-The current private test uses **Spotify Connect**. The browser handles sign-in. Choose a Spotify app or speaker in the terminal and control it from vibes. The selected device plays the audio. The [older December 16 tester ZIP](docs/phase-6.md#spotify-terminal-player) only supports browser audio.
+The current private test uses **Spotify Connect**. The browser handles sign-in. Choose a Spotify app or speaker in the terminal and control it from Vibes. The selected device plays the audio. The [older December 16 tester ZIP](docs/phase-6.md#spotify-terminal-player) only supports browser audio.
 
 ## 1. Prepare
 

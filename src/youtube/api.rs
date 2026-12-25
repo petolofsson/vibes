@@ -121,7 +121,7 @@ impl Request<'_> {
                 .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
                 .body(body)
         };
-        match self {
+        let request = match self {
             Self::Exchange(app, grant) => {
                 let mut fields = vec![
                     ("client_id", app.client_id.as_str()),
@@ -192,6 +192,11 @@ impl Request<'_> {
                 }}).to_string()),
             Self::Comments(token, operation) => operation.build(client).bearer_auth(token),
             Self::Revoke(token) => post("revoke", form(&[("token", token)])),
+        };
+        if self.host() == YOUTUBE {
+            request.header(reqwest::header::ACCEPT_LANGUAGE, "en")
+        } else {
+            request
         }
     }
 
@@ -210,6 +215,11 @@ impl Request<'_> {
             }
             _ if matches!(self, Self::Revoke(_)) => Err(Error::Revoke),
             s if s.is_redirection() => Err(Error::Response),
+            StatusCode::BAD_REQUEST | StatusCode::CONFLICT | StatusCode::TOO_MANY_REQUESTS
+                if matches!(self, Self::Insert(..)) =>
+            {
+                Err(Error::SaveFailed)
+            }
             s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => Err(Error::Busy),
             _ if matches!(self, Self::Exchange(..)) => Err(Error::Exchange),
             StatusCode::UNAUTHORIZED => Err(Error::Expired),
@@ -228,6 +238,7 @@ impl Request<'_> {
         let host = self.host();
         let connection_error = || match self {
             Self::Renew(..) => Error::RenewalConnect,
+            Self::Insert(..) => Error::SaveFailed,
             _ => Error::Network,
         };
         let endpoint = match cache {
@@ -372,9 +383,13 @@ pub(super) trait Account {
         id: TrackId,
         parent: Option<String>,
     ) -> impl Future<Output = Result<Vec<Post>, Error>> + 'static;
-    async fn insert(&mut self, list: &PlaylistId, song: &TrackId) -> Result<Row, Error>;
+    fn insert(
+        &mut self,
+        list: &PlaylistId,
+        song: &TrackId,
+    ) -> impl Future<Output = Result<Row, Error>> + 'static;
     async fn delete_entry(&mut self, entry: &str) -> Result<(), Error>;
-    async fn channel(&mut self) -> Result<String, Error>;
+    fn channel(&mut self) -> impl Future<Output = Result<String, Error>> + 'static;
     async fn post(&mut self, id: &TrackId, parent: Option<&str>, text: &str) -> Result<(), Error>;
     async fn revoke(self) -> Result<(), Error>;
 }
@@ -686,15 +701,25 @@ impl Account for Session {
         }
     }
 
-    async fn insert(&mut self, list: &PlaylistId, song: &TrackId) -> Result<Row, Error> {
-        if !self.public_comments {
-            return Err(Error::Scope);
-        }
+    fn insert(
+        &mut self,
+        list: &PlaylistId,
+        song: &TrackId,
+    ) -> impl Future<Output = Result<Row, Error>> + 'static {
+        let allowed = self.public_comments;
+        let access = self.access.clone();
         let mut endpoint = self.data.borrow().clone();
-        let data = Request::Insert(&self.token(), list, song)
-            .send(&mut endpoint)
-            .await?;
-        inserted(&data, list, song)
+        let (list, song) = (list.clone(), song.clone());
+        async move {
+            if !allowed {
+                return Err(Error::Scope);
+            }
+            let token = access.borrow().token.clone();
+            let data = Request::Insert(&token, &list, &song)
+                .send(&mut endpoint)
+                .await?;
+            inserted(&data, &list, &song)
+        }
     }
 
     async fn delete_entry(&mut self, entry: &str) -> Result<(), Error> {
@@ -711,15 +736,20 @@ impl Account for Session {
         Ok(())
     }
 
-    async fn channel(&mut self) -> Result<String, Error> {
-        if !self.public_comments {
-            return Err(Error::Scope);
-        }
+    fn channel(&mut self) -> impl Future<Output = Result<String, Error>> + 'static {
+        let allowed = self.public_comments;
+        let access = self.access.clone();
         let mut endpoint = self.data.borrow().clone();
-        let data = Request::Comments(&self.token(), Operation::Channel)
-            .send(&mut endpoint)
-            .await?;
-        comments::channel(&data)
+        async move {
+            if !allowed {
+                return Err(Error::Scope);
+            }
+            let token = access.borrow().token.clone();
+            let data = Request::Comments(&token, Operation::Channel)
+                .send(&mut endpoint)
+                .await?;
+            comments::channel(&data)
+        }
     }
 
     async fn post(&mut self, id: &TrackId, parent: Option<&str>, text: &str) -> Result<(), Error> {
@@ -1011,6 +1041,7 @@ mod tests {
         assert_eq!(query["mine"], "true");
         assert_eq!(query["pageToken"], "next&mine=false");
         assert_eq!(playlists.headers()["authorization"], "Bearer TOKEN");
+        assert_eq!(playlists.headers()["accept-language"], "en");
         assert_eq!(query["part"], "id,snippet,contentDetails");
         assert_eq!(
             query["fields"],
@@ -1238,6 +1269,14 @@ mod tests {
         );
         assert_eq!(op.check(StatusCode::CREATED), Ok(()));
         assert_eq!(op.check(StatusCode::FORBIDDEN), Err(Error::Forbidden));
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::CONFLICT,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            assert_eq!(op.check(status), Err(Error::SaveFailed));
+        }
+        assert_eq!(op.check(StatusCode::BAD_GATEWAY), Err(Error::Busy));
         let mut response = body;
         response["id"] = "entry".into();
         response["snippet"]["title"] = "Example".into();

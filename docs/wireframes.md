@@ -1,6 +1,6 @@
-# vibes layout comparison
+# Vibes layout comparison
 
-[Compare the pictures side by side](previews/index.html) or open any full-size PNG below. These are design mockups rendered on a fixed text grid. They show the proposed color theme, with the `vi` in vibes highlighted as a nod to the keyboard controls. A · Columns was approved for Phase 1.
+[Compare the pictures side by side](previews/index.html) or open any full-size PNG below. These are design mockups rendered on a fixed text grid. They show the proposed color theme, with the `vi` in Vibes highlighted as a nod to the keyboard controls. A · Columns was approved for Phase 1.
 
 View the **implemented demo** at [120×35](previews/phase1-120.png) and [80×24](previews/phase1-80.png). Both images render the actual Ratatui cells for the marked album from the [snapshot test](../tests/offline.rs), with a fixed font. Terminal font metrics may differ. The table below preserves the three original alternatives.
 

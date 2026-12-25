@@ -85,7 +85,8 @@ impl Radio {
         }
         let query = Query::refill(&seeds);
         self.attempted = Some(intent.generation);
-        self.work = Some(Box::pin(async move { query.fetch(None).await }));
+        let account = library.browse_session.clone();
+        self.work = Some(Box::pin(async move { query.fetch(account.as_ref()).await }));
     }
 
     pub async fn next(&mut self) -> ResultRows {

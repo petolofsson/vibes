@@ -261,49 +261,70 @@ impl View {
         self.rows.get(self.cursor).copied()
     }
 
-    fn loaded_items(&self) -> Vec<Item> {
+    fn loaded_items(&self) -> impl Iterator<Item = Item> {
         self.catalog
             .iter()
             .chain(&self.additions)
             .take(self.loaded)
             .copied()
-            .collect()
     }
 
+    /// Returns true if the highlighted item disappeared from this view.
     pub(crate) fn refresh_music(
         &mut self,
         page: &Arc<crate::app::music::MusicPage>,
         playlists: &[Option<u16>],
-    ) {
-        if matches!(&self.route, Route::Music(old) if old.key == page.key && old.mix.is_none()) {
-            let remap = |item| match item {
-                Item::Playlist(i) if !playlists.is_empty() => playlists
-                    .get(i as usize)
-                    .copied()
-                    .flatten()
-                    .map(Item::Playlist),
-                _ => Some(item),
-            };
-            let anchor = self
-                .selected()
-                .and_then(remap)
-                .map(|item| (item, self.cursor.saturating_sub(self.top)));
-            self.before_filter = self
-                .before_filter
-                .and_then(|(item, offset)| Some((remap(item)?, offset)));
-            self.marks.retain(|id| page.row(Item::Track(*id)).is_some());
-            self.route = Route::Music(page.clone());
-            self.catalog = self.route.items().into();
-            self.loaded = self.catalog.len();
-            let (cursor, top) = (self.cursor, self.top);
-            self.rebuild(anchor);
-            if let Some((item @ Item::Track(_), _)) = anchor
-                && page.row(item).is_none()
-            {
-                self.cursor = cursor.min(self.rows.len().saturating_sub(1));
-                self.top = top.min(self.cursor);
-            }
+    ) -> bool {
+        if !matches!(&self.route, Route::Music(old) if old.key == page.key && old.mix.is_none()) {
+            return false;
         }
+        let remap = |item| match item {
+            Item::Playlist(i) if !playlists.is_empty() => playlists
+                .get(i as usize)
+                .copied()
+                .flatten()
+                .map(Item::Playlist),
+            _ => Some(item),
+        };
+        let selected = self.selected();
+        let offset = self.cursor.saturating_sub(self.top);
+        let target = selected.and_then(remap);
+        self.before_filter = self
+            .before_filter
+            .and_then(|(item, offset)| Some((remap(item)?, offset)));
+        self.marks.retain(|id| page.row(Item::Track(*id)).is_some());
+        self.route = Route::Music(page.clone());
+        self.catalog = self.route.items().into();
+        self.loaded = self.catalog.len();
+        let old = std::mem::take(&mut self.rows);
+        let cursor = self.cursor;
+        let matching_only = self.matching_only;
+        self.rebuild(target.map(|item| (item, offset)));
+        self.matching_only = matching_only && !self.marks.is_empty();
+        if selected.is_none() || target.is_some() && self.selected() == target {
+            return false;
+        }
+
+        // Find the next surviving neighbor in the old filtered order,
+        // then look backwards. A new row can reuse the old index.
+        let positions: std::collections::BTreeMap<_, _> = self
+            .rows
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, item)| (item, i))
+            .collect();
+        if let Some(&next) = old[cursor + 1..]
+            .iter()
+            .chain(old[..cursor].iter().rev())
+            .copied()
+            .filter_map(remap)
+            .find_map(|item| positions.get(&item))
+        {
+            self.cursor = next;
+            self.top = next.saturating_sub(offset);
+        }
+        true
     }
 
     fn sync_playlist(&mut self, additions: &[Item]) {
@@ -314,14 +335,6 @@ impl View {
         self.additions = additions.to_vec();
         self.loaded = self.loaded.max(PAGE);
         self.rebuild(anchor);
-    }
-
-    fn order(&self) -> Vec<Item> {
-        let mut all = self.loaded_items();
-        if self.sorted {
-            all.sort_by_cached_key(|i| (self.title_of(*i), *i))
-        }
-        all
     }
 
     pub(crate) fn is_music_search(&self) -> bool {
@@ -399,7 +412,7 @@ impl View {
     fn rebuild(&mut self, anchor: Option<(Item, usize)>) {
         self.total = self.catalog.len() + self.additions.len();
         self.loaded = self.loaded.min(self.total);
-        let mut rows = self.loaded_items();
+        let mut rows: Vec<_> = self.loaded_items().collect();
         if !self.filter.is_empty() {
             let filter = self.filter.to_lowercase();
             if self.route.names().is_some() || matches!(self.route, Route::Music(_)) {
@@ -580,25 +593,54 @@ impl View {
                 _ => vec![],
             };
         }
-        self.order()
-            .into_iter()
-            .filter_map(|i| match i {
-                Item::Track(t) if self.marks.contains(&t) => Some(t),
-                _ => None,
-            })
-            .collect()
-    }
-    pub(crate) fn edit_tracks(&self) -> Vec<u16> {
-        let mut tracks = self.marked();
-        if self.matching_only {
-            tracks.retain(|&t| self.rows.contains(&Item::Track(t)));
+        // Include hidden marks in the same stable order as the unfiltered list.
+        let mut tracks = self.marked_in(self.loaded_items());
+        if self.sorted {
+            tracks.sort_by_cached_key(|&id| self.sort_key(Item::Track(id)));
         }
         tracks
     }
+
+    fn marked_in(&self, rows: impl Iterator<Item = Item>) -> Vec<u16> {
+        rows.filter_map(|item| match item {
+            Item::Track(id) if self.marks.contains(&id) => Some(id),
+            _ => None,
+        })
+        .collect()
+    }
+
+    pub(crate) fn edit_tracks(&self) -> Vec<u16> {
+        if self.matching_only && !self.marks.is_empty() {
+            self.marked_in(self.rows.iter().copied())
+        } else {
+            self.marked()
+        }
+    }
+
+    pub(crate) fn can_switch_mark_scope(&self, hidden: usize) -> bool {
+        hidden > 0 && (self.matching_only || hidden < self.marks.len())
+    }
+
     pub fn hidden(&self) -> usize {
+        if self.marks.is_empty() {
+            return 0;
+        }
+        // A track can occur more than once. Index the visible IDs once in
+        // 8 KiB of scratch space instead of scanning the rows for every mark.
+        let mut visible = [0u64; (u16::MAX as usize + 1) / 64];
+        let bit = |id: u16| (usize::from(id / 64), 1u64 << (id % 64));
+        for &row in &self.rows {
+            if let Item::Track(id) = row {
+                let (word, mask) = bit(id);
+                visible[word] |= mask;
+            }
+        }
         self.marks
             .iter()
-            .filter(|&&id| !self.rows.contains(&Item::Track(id)))
+            .filter(|&&id| {
+                let (word, mask) = bit(id);
+                visible[word] & mask == 0
+            })
             .count()
     }
 }

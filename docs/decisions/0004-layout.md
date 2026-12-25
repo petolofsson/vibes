@@ -40,9 +40,9 @@ At 100×28 and larger, put a single `>` halfway down the [lyrics or queue divide
 
 ## Before Phase 6 · Terminal colors · 2026-12-12
 
-The owner wants vibes to fit each listener’s terminal by default. Keep the terminal foreground and background, including the selected row. Use ANSI slots for rules and configurable accents. Keep the cursor, bold emphasis, text and playback symbols so the user can distinguish states even when colors are similar. The terminal controls palette updates. This avoids color queries and works with both [dark](../previews/rose-120.png) and [light](../previews/rose-light.png) palettes.
+The owner wants Vibes to fit each listener’s terminal by default. Keep the terminal foreground and background, including the selected row. Use ANSI slots for rules and configurable accents. Keep the cursor, bold emphasis, text and playback symbols so the user can distinguish states even when colors are similar. The terminal controls palette updates. This avoids color queries and works with both [dark](../previews/rose-120.png) and [light](../previews/rose-light.png) palettes.
 
-Keep the original Midnight theme as an explicit choice. Offer [vibes rose](../themes.md#vibes-rose) separately for people who want the logo red and warm Midnight colors across their terminal. Leave existing user settings alone.
+Keep the original Midnight theme as an explicit choice. Offer [Vibes Rosé](../themes.md#vibes-rose) separately for people who want the logo red and warm Midnight colors across their terminal. Leave existing user settings alone.
 
 ## Phase 6 · Continuous lists and Rose · 2026-12-12
 
@@ -153,7 +153,7 @@ Keep Playlists and Search stable in the header. Edge arrows control Browse and I
 
 ### Phase 6.1 · Help and shortcut overrides · 2026-12-13
 
-The owner asked for a clear distinction between viewing the queue and adding to it. Put all three actions together at the top of Help when vibes manages playback. Use `z` to show or hide Queue, Ctrl+Q to add at the end and Ctrl+N to play after the current song. Ctrl+A opens the playlist destination picker. These defaults apply to all three presets. The classic preset drops its Ctrl+Q quit alias and Vim drops its Shift+A playlist alias.
+The owner asked for a clear distinction between viewing the queue and adding to it. Put all three actions together at the top of Help when Vibes manages playback. Use `z` to show or hide Queue, Ctrl+Q to add at the end and Ctrl+N to play after the current song. Ctrl+A opens the playlist destination picker. These defaults apply to all three presets. The classic preset drops its Ctrl+Q quit alias and Vim drops its Shift+A playlist alias.
 
 Keep physical shortcut assignments in [TOML](../../src/shortcuts.toml). Use the same resolved actions for keyboard input, sign-in prompts and hints. Mouse targets invoke actions directly. In text fields, reserve printable characters for typing. Use a preset nonprinting alternative only for essential editor commands that have no usable single key. Keep these alternatives inside the editor. See [custom shortcuts](../keybindings.md#custom-shortcuts).
 
@@ -312,7 +312,7 @@ Provide mouse selection without reinstating Shift+V. A queue drop uses the exist
 
 ## Phase 6.1 · Song menu and settings · 2026-12-17
 
-Use a single configurable F10 shortcut and a header button where space permits. Right-click selects the row before opening the same menu. Group less frequent operations here to limit default shortcuts. Keep `v` for title order. Offer additional sort fields when the list supplies their values. Keep settings specific to the current source and reserve saved collections and history for explicit [local library](../local-library.md) sessions.
+Use a single configurable F10 shortcut and a header button where space permits. Group less frequent operations here to limit default shortcuts. Keep `v` for title order. Offer additional sort fields when the list supplies their values. Keep settings specific to the current source and reserve saved collections and history for explicit [local library](../local-library.md) sessions.
 
 ## Phase 6.1 · Repeat and shuffle · 2026-12-21
 
@@ -329,3 +329,19 @@ Remove the confusing **[+ Playlist copy]** button from signed-in lists. Keep the
 ## Phase 6.1 · Terminal theme and optional fonts · 2026-12-24
 
 This supersedes the December 12 default. Start with **Terminal theme** and keep it selectable before the six color presets. Preserve explicit theme choices and old terminal-following settings. Only the six named presets generate terminal configuration files. Keep Vibes Mode unbound. Package both [Vibes Mono 1.02 editions](../../assets/fonts/README.md) with their licenses alongside the player. Choosing a font stays with the terminal user.
+
+## Phase 6.1 · Whole-app minimum · 2026-12-25
+
+The owner set **40×20** as the smallest supported terminal for every workflow. Wrap sign-in disclosures, keep both decisions reachable and page longer details with the keyboard and mouse wheel. Recompute rows and click targets on resize. Preserve the existing smaller listening layouts, including the 20×10 fallback. A resize prompt should point to the whole-app minimum.
+
+The owner rejected the borderless compact sign-in screen. Keep the Gatefold frames, internal padding, numbered sections and horizontal dividers across sizes. Scroll the full permission descriptions inside the upper panel and keep the agreement and decisions in the lower panel. Tab brings a focused section into view. Keep the same frames during the browser handoff and retries.
+
+## Phase 6.1 · Security and Privacy · 2026-12-25
+
+The owner requested **04 Security and Privacy** as a permanent part of sign-in. Keep the [privacy promise](../authentication.md#security-and-privacy) specific to Vibes. Explain local storage and Google’s separate policy. Open this section through Help, the privacy notice or the numbered row. Reading it never grants access.
+
+## Phase 6.1 · Share and terminal mouse controls · 2026-12-25
+
+The owner reserves right-click for terminal menus and paste. Vibes ignores right-button presses, drags and releases. Select a row and use F10 or the header Menu button for song actions.
+
+Shift+S copies the playing or paused song’s YouTube Music link from any pane. F10 → Share copies the selected song’s link. Queue moves use Alt+W and Alt+S in the default layout. Vim keeps K and J.

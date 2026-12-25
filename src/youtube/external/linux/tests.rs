@@ -4,6 +4,7 @@ use super::*;
 fn match_only_the_requested_track_on_the_music_origin() {
     let track = TrackId::parse("aZ03x-_9876".into()).unwrap();
     assert!(matches_track(&track.link(), &track));
+    assert!(matches_track(&track.browser_link(), &track));
     assert!(matches_track(
         "https://music.youtube.com/watch?list=PLx&v=aZ03x-_9876&t=20",
         &track
@@ -104,7 +105,7 @@ fn private_desktop_bus() {
                         assert_eq!(uri, "http://127.0.0.1:12345/test-launch");
                     } else {
                         assert!(opts.is_empty());
-                        assert_eq!(uri, "https://music.youtube.com/watch?v=aZ03x-_9876");
+                        assert_eq!(uri, "https://music.youtube.com/watch?v=aZ03x-_9876&hl=en");
                     }
                     let path = "/org/freedesktop/portal/desktop/request/test";
                     let mut signal =
@@ -142,14 +143,15 @@ fn private_desktop_bus() {
         commands
     });
     let active = || true;
+    let link = track.browser_link();
     for status in [Status::Opened, Status::Cancelled, Status::Manual] {
         let deadline = Instant::now() + Duration::from_secs(2);
         assert_eq!(
-            open(&client, &track.link(), None, || Instant::now() < deadline),
+            open(&client, &link, None, || Instant::now() < deadline),
             Some(status)
         );
     }
-    assert_eq!(open(&client, &track.link(), None, || false), None);
+    assert_eq!(open(&client, &link, None, || false), None);
     let deadline = Instant::now() + Duration::from_secs(2);
     assert_eq!(
         open(

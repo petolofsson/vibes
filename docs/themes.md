@@ -2,6 +2,8 @@
 
 **Terminal theme** is the default. It keeps your terminal’s foreground and background and uses ANSI colors for focus, selection, playback and marked rows. Customize those four roles in `[roles]` as in the [example](../examples/config.toml). The meter uses text in this mode. Choose a built-in theme for RGB panels and the full Vibes Mode color effects.
 
+Terminal theme uses bright black for muted text and borders, cyan for focus, magenta for selection, green for playback and yellow for marks. Status messages use blue for information, green for success, yellow for recovery and red for errors. These are ANSI slots, so your terminal sets the actual colors. Built-in themes use their own palettes. Status words and shortcut labels remain visible with `NO_COLOR`.
+
 Open **F10 → Settings → Theme**. Click the row or press Enter to cycle through all seven choices without closing Settings. After Cassis you’re back at Terminal theme.
 
 To enable theme preview, set `theme = "Shift+T"` under `[keys]` in your [configuration](configuration.md). Press **Shift+T** in the player to preview Terminal theme and the six built-in themes. Move with `w` / `s` or the arrows. Enter keeps the preview for this session. Esc restores the previous colors. You can also [remap the theme shortcut](keybindings.md#custom-shortcuts).

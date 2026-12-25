@@ -1,4 +1,126 @@
-# vibes progress and approvals
+# Vibes progress and approvals
+
+## Phase 6.1 · Review branch checkpoint · 2026-12-25
+
+The owner confirmed Alt+W and Alt+S for queue moves and Shift+S for Share. The [changelog](CHANGELOG.md#unreleased) separates the development build from Linux Preview 1. The [portable brief](vibes.html) now matches [revision 104](BRIEF.md). Its ten navigation links and the embedded Markdown export were checked. The [install test](tools/check_review.py) now checks the 40×20 minimum and waits for a complete redraw when resizing.
+
+Linux checks passed with locked offline workspace tests in default (520), all-feature (520) and minimal (514) configurations, excluding ignored cases. Formatting, strict Clippy in both feature configurations and offline cargo-deny passed. The dependency check reported duplicate versions. `python3 -B tools/check_review.py` passed the private minimal and desktop installations, tmux navigation, resizing, clean exit and removal.
+
+[Next session](handoff.md#open-checks) starts with owner-authorized live recovery, then preload latency and whole-player memory. Clipboard behavior, account changes, real audio and macOS playback remain unverified in this review. The feature freeze and published release are unchanged.
+
+## Phase 6.1 · Keyboard sharing and song menus · 2026-12-25
+
+[Brief 104](BRIEF.md) assigns Shift+S to [Share](docs/navigation.md#share-a-song) across panes in both presets. Help lists it before playback. The default queue move keys are Alt+W and Alt+S. Vim keeps K and J. Explicit key overrides take priority. Vibes ignores right-button presses, drags and releases. Select a song and use F10 or the header Menu button for its actions.
+
+[Input tests](tests/input.rs) passed for Help at 40×20, Queue focus, typing, custom bindings, filtered rows and playlist actions. Offline suites passed with all features (520) and without defaults (514). Formatting, strict Clippy, diff checks and the Linux release build passed. No running player was restarted. Next, check terminal menu behavior and paste a shared link in a local editor during owner review.
+
+## Phase 6.1 · Share a song · 2026-12-25
+
+The owner requested a single-click copy of the ordinary song URL. [Share](docs/navigation.md#share-a-song) in the playbar copies the playing or paused song. F10 or right-click offers Share for a selected YouTube Music song. The optional `share` shortcut is unbound. The clipboard request uses OSC 52 with only the watch URL and validated song ID.
+
+Mouse and menu tests passed at 40×20, 60×20, 80×24 and 120×35. The clipboard test decoded the request in memory and checked write failure. The Linux release build and offline suites passed with all features (518) and without defaults (512). Next, check a paste in the owner's terminal. A terminal can silently block clipboard writes.
+
+## Phase 6.1 · Mid-song 403 recovery · 2026-12-25
+
+Vibes now accepts a seek during recovery even when the stream duration is unknown. A regression test reproduced the lost rewind and verified that the new position survives a late update and manual retry. [Opt-in timings](docs/troubleshooting.md#reading-signed-in-player-errors) distinguish the first mid-song retry from the final attempt.
+
+Four [loopback checks](src/youtube/direct/transfer/tests.rs) with silent mpv passed. One and two denials restored the same occurrence of a repeated song. A new pause and seek took precedence. A final refusal preserved the queue and position for manual retry. Isolated logs counted each successful recovery once. Live service behavior and audible output still need an owner-led listening check.
+
+## Phase 6.1 · Playlist save errors · 2026-12-25
+
+A failed [background save](docs/navigation.md#add-to-a-playlist) shows “Playlist save failed. Try again” in the playbar for five seconds across navigation. Partial results show the count. Unconfirmed writes ask the listener to check YouTube. Vibes never retries automatically.
+
+The [40×20 player test](src/youtube/session/tests/playlist_edits.rs) covers failed checks, rejected writes, navigation and expiry. Offline suites passed with all features (514) and without defaults (508). The Linux release build, formatting, strict Clippy and diff checks passed. No live account edits. Next, check visibility during the owner's next playlist review.
+
+## Phase 6.1 · Background playlist saves · 2026-12-25
+
+[Brief 103](BRIEF.md) moves ownership checks, duplicate detection and writes behind **Save**. The [picker](docs/navigation.md#add-to-a-playlist) starts the channel check early. The first review may still wait for that name. Confirmed additions run in order while the player stays usable. Vibes reports results in the player and updates cached entries. Quitting drops pending work. Check YouTube before retrying an interrupted save.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline suites passed with all features (513) and without defaults (507). [Playlist tests](src/youtube/session/tests/playlist_edits.rs) cover stalled writes during navigation, consecutive saves, stale destinations, partial failures and late duplicates. No live account edits. Next, the owner can verify a large playlist save while browsing.
+
+## Phase 6.1 · Sign-in wording · 2026-12-25
+
+Section 02 calls the playback and catalog helpers open source tools. Section 03 explains public posting and the extra access Google grants without suggesting that Vibes plays videos. Section 04 opens with “Our promise is forever. We never collect telemetry.” Permissions and data handling are unchanged.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline tests passed with all features (509) and without defaults (503). The [simulated sign-in check](tools/check_login.py) verified the scrolled summary at 80×24 and navigation at 40×20. No live account was used. Next, review the revised copy at the next owner-led sign-in.
+
+## Phase 6.1 · Playing songs from Related · 2026-12-25
+
+Double-click or Enter now plays a recommendation immediately. Vibes reuses an existing queue entry or inserts the song after the current track so the upcoming songs keep their order. **+ Queue** and Ctrl+N still append without interrupting playback. Updated the [shortcuts](docs/keybindings.md) and footer hints.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline tests passed with all features (509) and without defaults (503), including mouse input at 40×20 and 120×35, an empty queue, browser mode and queued recordings. Live playback remains unverified. At the next owner-led listening session, check both controls and the transition to the following song.
+
+## Phase 6.1 · Capitalization · 2026-12-25
+
+The owner clarified the [naming rule](docs/product.md#product-name-and-command). Use **Vibes** in prose, prompts, titles and documentation. Keep the logo and `vibes` command lowercase. Paths, package names and service identifiers are unchanged.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline workspace tests passed with all features (506) and without defaults (500). [Simulated sign-in](tools/check_login.py) checked the lowercase logo, Vibes privacy notice and `vibes logout` together. No live session was used. Next, review the sign-in wording in the owner’s terminal.
+
+## Phase 6.1 · Security and Privacy · 2026-12-25
+
+[Sign-in](src/ui/startup.rs) now includes **04 Security and Privacy** in all modes. The privacy notice and Help open it directly. The [permanent promise](docs/authentication.md#security-and-privacy) covers developer access, telemetry, data sales and sharing for advertising or analytics. The notice explains the selected sign-in and cache settings and links to Google’s policy. Storage and authorization behavior are unchanged.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline workspace tests passed with all features (506) and without defaults (500). [Simulated sign-in](tools/check_login.py) verified section navigation, mouse access and paging at 40×20. No live sign-in or playback test. Next, review the notice in the owner’s terminal.
+
+## Phase 6.1 · Sign-in layout at 40×20 · 2026-12-25
+
+[Sign-in](src/ui/startup.rs) now uses the same bordered panels, padding and numbered sections at every supported size. The full permission summary scrolls above the agreement and buttons. Tab reveals the focused section. The details pages also keep their border and divider at narrow widths.
+
+Reviewed [the initial frame](src/ui/snapshots/vibes__ui__startup__tests__signin_40_20.snap) and [the scrolled frame](src/ui/snapshots/vibes__ui__startup__tests__signin_scroll_40_20.snap). The Linux release build, formatting, strict Clippy and diff checks passed. Serial offline workspace tests passed with all features (505) and without defaults (499). [Simulated sign-in](tools/check_login.py) verified resize, graphics, keyboard and wheel scrolling, fixed controls and opening a scrolled section. No live sign-in or playback test. Next, check spacing and scrolling in the owner's terminal.
+
+## Phase 6.1 · 40×20 minimum and sign-in · 2026-12-25
+
+The supported minimum is 40 columns by 20 rows. [Sign-in](src/ui/startup.rs) keeps the main choices visible and lets users page through details with keys or the mouse wheel. Long prompts wrap and page. The player keeps its existing compact layout below the minimum where space allows. A verified [Music session](docs/authentication.md#personalized-music-home) supplied with `--music-home` now personalizes Browse, Related and automatic radio without a second choice.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Serial offline workspace tests passed with all features (504) and without defaults (498). [Simulated sign-in](tools/check_login.py) and [player input](tools/check_input.py) passed at 40×20, including resizing. The Music and catalog fixtures passed. No live sign-in or playback test. At the next authorized review, check sign-in paging at 40×20 and personalized recommendations with the owner.
+
+## Phase 6.1 · English interface · 2026-12-25
+
+The [Music helper](src/youtube/catalog.py) requests English for public and signed-in reads even when browser headers prefer Swedish. YouTube API requests, Google sign-in and browser playback links also request English. Browse skips older menus with an unknown language while keeping playlist snapshots. The player leaves the region, account preferences and original content alone.
+
+The Linux release build, formatting, strict Clippy and diff checks passed. Offline workspace tests passed with all features (503) and without defaults (497). [Simulated Music requests](tools/check_home_auth.py), [catalog fixtures](tools/check_catalog.py), the private desktop bus and [simulated sign-in](tools/check_login.py) passed. Check provider headings at the next authorized live review. No account or running player was accessed.
+
+## Phase 6.1 · Exact volume and duplicate launches · 2026-12-25
+
+The [volume control](docs/decisions/0002-audio.md#phase-61--exact-volume-percentages--2026-12-25) accepts all 101 integer percentages and keeps the existing keyboard and wheel stops. The [Linux player](docs/decisions/0001-session.md#phase-61--duplicate-launches--2026-12-25) now takes the private runtime directory lock before startup. A second full launch exits with status 5. CLI clients can still reach the in-app player.
+
+The Linux release build, formatting, strict all-feature Clippy and diff checks passed. Offline workspace tests passed with all features (502) and without defaults (496). Two separate silent mpv checks measured decoded gain and seek behavior, including 10%, 5% and 2%. The [isolated startup test](tools/check_welcome.py) verified rejection during source selection and relaunch after forced exit. The [simulated login test](tools/check_login.py) passed with an explicit graphics theme for resize checks. No real account or audible playback test. At the next authorized review, quit older instances first, including any that started without the lock, and check CLI volume against one running player.
+
+## Phase 6.1 · Personalized recommendations · 2026-12-25
+
+At the owner’s request, [Personalize](docs/authentication.md#personalized-music-home) extends verified Music Browse to Related and automatic radio. The login prompt discloses background reads. Enter retains Browse only and Esc keeps public Browse. Personal radio alternates between stations in provider order. No change to lyrics or audio credentials.
+
+Linux offline verification passed 501 workspace tests with all features and 495 without defaults. Formatting, strict Clippy, diff checks and the release build passed. [Simulated Music requests](tools/check_home_auth.py) verified the channel before Related and refill, stopped on mismatches and rejected logged-out responses. [Catalog fixtures](tools/check_catalog.py) checked ranking and duplicates. No live account or playback test. With provider permission and owner approval, compare For You, Related and radio in a future listening session and time the extra channel check.
+
+## Phase 6.1 · Selection safety and redraw cost · 2026-12-25
+
+The [playlist picker](src/app/dialogs.rs) follows the chosen playlist through a refresh. Queue filters follow the same occurrence when titles change. Both ask for another choice when the match disappears. The [main list](src/navigation.rs) explains a move to a surviving neighbor. Marked edits follow the chosen sort and retain **matching only** as a list grows. The song menu rejects changed groups. [Pointer handling](src/app/mouse.rs) discards stale clicks after a resize or refresh.
+
+Pending [lyrics](src/youtube/session/lyrics.rs) and [recommendations](src/youtube/session/related.rs) follow the same recording across playlists. The [scheduler measurement](docs/performance.md#intro-promotion-and-recovery) found 336 ns per update with 16 full intros. The [large selection check](docs/performance.md#redrawing-a-large-selection) improved from 38.17 ms to about 36 µs per median in-memory redraw.
+
+Linux offline verification passed 499 tests with all features and 493 without default features, including 154 [input tests](tests/input.rs). Formatting, strict all-feature Clippy and diff checks passed. No live session or account changes. During the next authorized review, check filtered selections during refresh, audible recovery after a 403 and whole-player memory with the resolver against the 100 MB goal.
+
+## Phase 6.1 · Recovery controls and preload ownership · 2026-12-25
+
+Applied Aniara’s engineering and terminal guidance to the [component boundaries](docs/architecture.md#where-to-make-a-change) and [interaction checks](docs/design-principles.md#review-a-change). The [palette](src/ui/palette.rs) separates focus, progress, success, recovery and failure. Terminal remains the default. Playback errors keep the active retry binding visible and clickable through resizing down to 20×10. At 40 columns retry can sit beside transport so the footer still fits the cause and Quit.
+
+[Preparation](src/youtube/direct/streams.rs) can reschedule a link that expires while waiting for current audio. Unknown lifetimes stay out of speculative retries. [Transfer](src/youtube/direct/transfer.rs) moves a validated intro into playback and keeps the response with its writer. Hidden lyrics enter the cache without a second copy.
+
+Linux verification passed formatting, all-target all-feature Clippy with warnings denied, diff checks, 484 all-feature tests and 478 without default features. Separately, 22 isolated transfer tests passed, including repeated mid-song 403s and stopped recovery. [Release measurements](docs/performance.md#intro-promotion-and-recovery) cover a slow handoff, eight accelerated long tracks and a 65-second session. Live recovery, whole-player memory with the resolver and terminal review await an authorized session. The installed binary and published preview are unchanged.
+
+## Phase 6.1 · Whole-player memory goal · 2026-12-24
+
+The owner suggested 100 MB as a RAM target. The [measurement plan](docs/performance.md) applies it to normal streaming including helpers and retains the separate core budgets. The current offline run measured the resolver separately. Check simultaneous memory during the next authorized live session and report transient peaks separately.
+
+## Phase 6.1 · Playback recovery and preloading · 2026-12-24
+
+A manual skip could reopen the same URL that the background intro had just reported denied, expired or gone. [Stream preparation](src/youtube/direct/streams.rs) now passes that rejection to the existing refresh path only for the selected URL. A newer link survives a stale rejection. Redirect validation and rate limits still apply. [Lyrics](src/youtube/session/lyrics.rs) keeps the pending next-song read when that song starts, without starting a new background read during loading.
+
+Both regressions failed before the fixes. The [loopback test](src/youtube/direct/transfer/tests.rs) waited for silent mpv to make progress, denied the continuation and the replacement with HTTP 403, then served a third format. Playback resumed automatically at the confirmed second and continued on the same queue entry. A saved position without playback still requires manual retry after two denials. [Opt-in timings](docs/troubleshooting.md) now separate lookup and decoder shutdown during a switch and measure the final automatic resume.
+
+The offline workspace passed with 478 tests and 42 ignored. Formatting, strict all-feature Clippy and the Linux release build passed. The [release suite](docs/performance.md#automated-playback-checks) passed 33 transfer and four decoder tests. Immediate skips reached Playing in 2.270 ms median with preloading and 105.604 ms without it on loopback. The [long recording recheck](docs/performance.md#long-recording-recheck--2026-12-24) still exceeded 40 MiB with and without intros. Buffer limits are unchanged.
+
+No live playback, sign-in or restart. On the next authorized listening test, check recovery and queue position, compare time to Playing with audible output and time first and repeat Info opens.
 
 ## Phase 6.1 · Linux build and macOS compatibility · 2026-12-24
 
@@ -758,7 +880,7 @@ The [signed-in header](docs/decisions/0004-layout.md) keeps Playlists and Search
 
 | Decision | Recommendation | Status |
 |---|---|---|
-| [Name](docs/product.md) | **vibes** in lowercase. Use `vibes` for the CLI. No automatic `vibe` alias | Name chosen by owner 2026-12-12. Command conflicts tracked in R13 |
+| [Name](docs/product.md) | **Vibes** in prose and interface text. Keep the logo and `vibes` command lowercase. No automatic `vibe` alias | Name chosen by owner 2026-12-12. Command conflicts tracked in R13 |
 | [Visual direction](docs/wireframes.md) | A · Columns. Alternatives B · Stack and C · Focus | Approved 2026-12-12 after [visual review](docs/previews/index.html) |
 | [Logo](docs/decisions/0004-layout.md) | Single-color name in the header and character artwork in Help | Owner supplied original artwork and requested the simplified header on 2026-12-12 |
 | [Colors](docs/themes.md) | Six owner palettes, Rosé default, optional terminal following. Setup installs matching presets for Rune, Ghostty and Alacritty | Owner supplied the collection 2026-12-12. Installed and verified on Linux |

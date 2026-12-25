@@ -78,13 +78,13 @@ impl App {
         {
             music.menu.expanded = Some((group, titles));
             music.menu.rebuild();
-            self.pointer = mouse::Pointer::default();
             self.browse = music
                 .menu
                 .rows
                 .iter()
                 .position(|row| *row == Entry::Group(group))
                 .unwrap_or_default();
+            self.reset_pointer();
         }
     }
 

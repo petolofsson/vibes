@@ -1,6 +1,6 @@
-# Independent engineering review of vibes
+# Independent engineering review of Vibes
 
-Act as a senior Rust engineer with experience in Ratatui, Crossterm, Tokio, terminal graphics and media playback. Audit the entire supplied vibes source tree. Produce a practical restructuring, refactoring, debugging and testing plan that another engineer can implement in small, independently verifiable changes.
+Act as a senior Rust engineer with experience in Ratatui, Crossterm, Tokio, terminal graphics and media playback. Audit the entire supplied Vibes source tree. Produce a practical restructuring, refactoring, debugging and testing plan that another engineer can implement in small, independently verifiable changes.
 
 Work read-only. You may run offline checks with disposable test data and write build products under `target/`. Do not edit source, configuration, snapshots or documentation. Never use real accounts, inspect private files, contact providers, post comments or start audible playback. If you have only an archive or cannot execute commands, do a static review and label the limits. If source is missing, identify what you need before drawing conclusions.
 

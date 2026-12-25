@@ -19,6 +19,7 @@ impl App {
     }
 
     pub fn paste(&mut self, text: &str) {
+        self.reset_pointer();
         if let Some(Layer::Help(state)) = &mut self.layer
             && let Some(query) = &mut state.query
         {
@@ -46,7 +47,7 @@ impl App {
     }
 
     pub fn input(&mut self, event: KeyEvent, ms: u64) {
-        self.pointer = mouse::Pointer::default();
+        self.reset_pointer();
         let _ = self.on_time(ms);
         self.queue_notice = None;
         self.notice.clear();

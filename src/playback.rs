@@ -17,32 +17,51 @@ impl TrackId {
     }
 }
 
-/// A position on the volume control. Zero is reserved for silence.
+/// Exact percentage. Keyboard and wheel positions are a subset of this range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume(u8);
 
 impl Volume {
     pub const STEPS: u8 = 30;
 
+    fn from_step(step: u8) -> Self {
+        let steps = u16::from(Self::STEPS);
+        Self(((u16::from(step) * 100 + steps / 2) / steps) as u8)
+    }
+
+    /// Nearest meter position. Reserve an empty meter for silence.
     #[must_use]
     pub fn step(self) -> u8 {
+        let nearest = (u16::from(self.0) * u16::from(Self::STEPS) + 50) / 100;
+        (nearest as u8).max(u8::from(self.0 != 0))
+    }
+
+    #[must_use]
+    pub fn percent(self) -> u8 {
         self.0
     }
 
-    /// Rounded slider position for display.
-    #[must_use]
-    pub fn percent(self) -> u8 {
-        let steps = u16::from(Self::STEPS);
-        ((u16::from(self.0) * 100 + steps / 2) / steps) as u8
+    // Interpolate between the displayed percentages of adjacent wheel stops.
+    // Entering a stop's percentage must reproduce its original gain exactly.
+    fn position(self) -> f64 {
+        let step = self.step();
+        let at = Self::from_step(step);
+        if self == at {
+            return f64::from(step);
+        }
+        let lower = if self.0 < at.0 { step - 1 } else { step };
+        let lo = Self::from_step(lower).0;
+        let hi = Self::from_step(lower + 1).0;
+        f64::from(lower) + f64::from(self.0 - lo) / f64::from(hi - lo)
     }
 
-    /// Linear amplitude. The 30 audible positions span 29 equal dB intervals.
+    /// Linear amplitude. Wheel stops 1 through 30 span 29 equal dB intervals.
     #[must_use]
     pub fn gain(self) -> f64 {
         if self.0 == 0 {
             return 0.0;
         }
-        let db = -60.0 * f64::from(Self::STEPS - self.0) / f64::from(Self::STEPS - 1);
+        let db = -60.0 * (f64::from(Self::STEPS) - self.position()) / f64::from(Self::STEPS - 1);
         10.0_f64.powf(db / 20.0)
     }
 }
@@ -187,14 +206,20 @@ impl Player {
         self.volume.step()
     }
     pub fn set_volume(&mut self, percent: u8) {
-        self.set_volume_fraction(f64::from(percent) / 100.0);
+        self.volume = Volume(percent.min(100));
     }
     pub fn set_volume_fraction(&mut self, fraction: f64) {
-        self.volume = Volume((fraction.clamp(0.0, 1.0) * f64::from(Volume::STEPS)).round() as u8);
+        self.set_volume((fraction.clamp(0.0, 1.0) * 100.0).round() as u8);
     }
     pub fn adjust_volume(&mut self, steps: i8) {
-        self.volume = Volume(
-            self.volume_step()
+        let position = self.volume.position();
+        let start = match steps {
+            0 => return,
+            1.. => position.floor(),
+            _ => position.ceil(),
+        };
+        self.volume = Volume::from_step(
+            (start as u8)
                 .saturating_add_signed(steps)
                 .min(Volume::STEPS),
         );
@@ -213,7 +238,7 @@ impl Player {
             paused: false,
             speed: 100,
             normalize: false,
-            volume: Volume(24), // Closest to the previous startup gain of 0.64³.
+            volume: Volume::from_step(24), // Closest to the previous startup gain of 0.64³.
             muted: false,
             revision: 0,
             repeat: Repeat::Off,
@@ -266,7 +291,7 @@ impl Player {
             seconds: self.seconds,
             paused: self.paused,
             volume: self.volume,
-            muted: self.muted || self.volume_step() == 0,
+            muted: self.muted || self.volume() == 0,
             stopped: self.stopped,
             speed: self.speed,
             normalize: self.normalize,
@@ -305,7 +330,7 @@ impl Player {
                 update.status == Status::Playing
                     && !self.paused
                     && !self.muted
-                    && self.volume_step() != 0
+                    && self.volume() != 0
             }));
             self.seconds = update.seconds;
             self.duration = update.duration;
@@ -576,10 +601,13 @@ impl Player {
     }
 
     /// A pipe can have cached audio before the duration is known.
-    /// Relative seeks can still position the stream in that case.
+    /// Keep relative seeks available while replacing a failed stream, too.
     pub fn seek_stream(&mut self, seconds: u32) {
         if self.duration() == 0
-            && matches!(self.status, Status::Playing | Status::Paused)
+            && matches!(
+                self.status,
+                Status::Playing | Status::Paused | Status::Recovering
+            )
             && !self.stopped
         {
             self.seconds = seconds;

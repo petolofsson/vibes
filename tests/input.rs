@@ -159,7 +159,7 @@ fn terminal_palette_follows_the_emulator_and_honors_role_overrides() {
             ("Sleepers", Color::Reset),
             ("[+ Playlist]", focus),
             ("Signal Lights", selection),
-            ("⏸", focus),
+            ("⏸", Color::Red),
             ("2 marked", marked),
         ] {
             assert_eq!(buf[locate(a, label)].fg, color, "{label}");
@@ -169,6 +169,7 @@ fn terminal_palette_follows_the_emulator_and_honors_role_overrides() {
                 && [
                     Color::Reset,
                     Color::DarkGray,
+                    Color::Red,
                     focus,
                     selection,
                     playing,
@@ -177,15 +178,15 @@ fn terminal_palette_follows_the_emulator_and_honors_role_overrides() {
                 .contains(&cell.fg)
         }));
     };
-    check(&a, Color::Red, Color::Magenta, Color::Green, Color::Yellow);
+    check(&a, Color::Cyan, Color::Magenta, Color::Green, Color::Yellow);
     a.reconfigure(Config::parse(
-        "schema_version=1\n[ui]\nfollow_terminal=true\n[roles]\nfocus='cyan'\nselection='blue'\nplaying='yellow'\nmarked='red'",
+        "schema_version=1\n[ui]\nfollow_terminal=true\n[roles]\nfocus='magenta'\nselection='blue'\nplaying='yellow'\nmarked='red'",
     ));
-    check(&a, Color::Cyan, Color::Blue, Color::Yellow, Color::Red);
+    check(&a, Color::Magenta, Color::Blue, Color::Yellow, Color::Red);
     click(&mut a, "⏸");
     assert_eq!(screen(&a)[locate(&a, " ▶ ")].fg, Color::Yellow);
     type_text(&mut a, "?");
-    assert_eq!(screen(&a)[locate(&a, "▂▄▆▃")].fg, Color::Cyan);
+    assert_eq!(screen(&a)[locate(&a, "▂▄▆▃")].fg, Color::Magenta);
 }
 
 #[test]
@@ -326,6 +327,118 @@ fn signed_in_playlist_destination_uses_filtered_index_and_live_bindings() {
 }
 
 #[test]
+fn playlist_picker_tracks_the_destination_across_filter_refresh_and_resize() {
+    use vibes::app::music::MusicRequest;
+    for filtered in [false, true] {
+        let mut a = signed_picker();
+        if filtered {
+            type_text(&mut a, "/evening");
+        } else {
+            press(&mut a, KeyCode::Down);
+        }
+        press(&mut a, KeyCode::Down);
+        ctrl(&mut a, 'c');
+        refresh_playlists(&mut a, &[2, 0, 1]);
+        a.resize(40, 24);
+        press(&mut a, KeyCode::Esc);
+        locate(&a, "Late evening walk");
+        a.resize(120, 35);
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(
+            a.take_music_request(),
+            Some(MusicRequest::Add {
+                collection: 0,
+                index: 0,
+                tracks: vec![11],
+                from_playback: false,
+            })
+        );
+    }
+}
+
+#[test]
+fn removed_destination_requires_a_fresh_choice_without_losing_the_query() {
+    use vibes::app::music::MusicRequest;
+    let mut a = signed_picker();
+    type_text(&mut a, "/evening");
+    refresh_playlists(&mut a, &[0, 2]);
+    press(&mut a, KeyCode::Enter);
+    assert!(a.take_music_request().is_none());
+    a.resize(20, 10);
+    locate(&a, "Pick again");
+    a.resize(19, 9);
+    press(&mut a, KeyCode::Down);
+    a.resize(32, 16);
+    locate(&a, "Choose again");
+    locate(&a, "evening_");
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    assert!(matches!(
+        a.take_music_request(),
+        Some(MusicRequest::Add { index: 1, .. })
+    ));
+}
+
+#[test]
+fn playlist_click_requires_a_new_frame_after_refresh_or_resize() {
+    for resize in [false, true] {
+        let mut a = signed_picker();
+        let (column, row) = locate(&a, "Late evening walk");
+        let hits = ui::render(&mut screen(&a), &a, false);
+        let expected = if resize {
+            a.resize(112, 32);
+            2
+        } else {
+            refresh_playlists(&mut a, &[2, 0, 1]);
+            0
+        };
+        let _ = a.mouse(
+            &hits,
+            MouseEvent {
+                kind: Down(Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+            0,
+        );
+        assert!(a.take_music_request().is_none());
+        click(&mut a, "Late evening walk");
+        assert!(matches!(
+            a.take_music_request(),
+            Some(vibes::app::music::MusicRequest::Add { index, .. }) if index == expected
+        ));
+    }
+}
+
+fn signed_picker() -> App {
+    let mut a = App::music(Config::default(), true);
+    a.enable_public_comments();
+    a.resize(120, 35);
+    a.show_music(signed_page(false));
+    a.show_music(signed_page(true));
+    add_selection(&mut a);
+    a
+}
+
+fn refresh_playlists(a: &mut App, order: &[usize]) {
+    let original = signed_page(false);
+    let mut page = (*original).clone();
+    let mut remap = vec![None; original.rows.len()];
+    page.rows = order
+        .iter()
+        .enumerate()
+        .map(|(i, &old)| {
+            let mut row = original.rows[old].clone();
+            row.item = Item::Playlist(i as u16);
+            remap[old] = Some(i as u16);
+            row
+        })
+        .collect();
+    a.refresh_music(&page.into(), &remap);
+}
+
+#[test]
 fn default_bindings_leave_text_intact_and_use_left_hand_movement() {
     let mut a = left(120, 35);
     for label in ["WASD nav", "↵ select", "/ filter", "V sort", "⌃C quit"] {
@@ -387,7 +500,7 @@ fn left_remaps_validate_against_the_effective_keymap() {
         "help=['w']",
         "sort=['s']",
         "help=['Ctrl+Q']",
-        "quit=['Shift+W']",
+        "quit=['Shift+E']",
         "filter=['Ctrl+C']",
     ] {
         assert!(Config::parse(&format!("{base}{bad}")).is_err());
@@ -2272,6 +2385,94 @@ fn signed_page(entries: bool) -> std::sync::Arc<vibes::app::music::MusicPage> {
 }
 
 #[test]
+fn playback_states_keep_their_words_and_theme_roles() {
+    use vibes::playback::Status;
+    let mut a = App::local(vec!["track.flac".into()], false, false);
+    for (width, height) in [(120, 35), (64, 24), (39, 41)] {
+        a.resize(width, height);
+        for (status, label, color) in [
+            (Status::Loading, "Loading", Color::Blue),
+            (Status::Buffering(32), "Buffering 32%", Color::Blue),
+            (Status::Recovering, "Recovering", Color::Yellow),
+        ] {
+            a.player.status = status;
+            let (x, y) = locate(&a, label);
+            assert_eq!(screen(&a)[(x, y)].fg, color);
+            let mut mono = Buffer::empty(Rect::new(0, 0, width, height));
+            ui::render(&mut mono, &a, true);
+            for (offset, ch) in label.chars().enumerate() {
+                let cell = &mono[(x + offset as u16, y)];
+                assert_eq!(cell.symbol(), ch.to_string());
+                assert_eq!(cell.fg, Color::Reset);
+            }
+        }
+    }
+}
+
+#[test]
+fn retry_stays_visible_and_bound_through_resize_and_theme_changes() {
+    use vibes::playback::Status;
+    let config = Config::parse("schema_version=1\n[keys]\npause='F6'").unwrap();
+    let mut a = App::music(config, true);
+    a.resize(120, 35);
+    a.show_music(signed_page(true));
+    a.play_music(11);
+    a.player.status = Status::Failed("Audio link denied (403)");
+    a.player.seconds = 73;
+    a.player.paused = true;
+    let before = a.player.intent();
+    for (width, height) in [(120, 35), (64, 24), (39, 41), (20, 10), (120, 35)] {
+        a.resize(width, height);
+        let retry = locate(&a, "F6 retry");
+        if width >= 39 {
+            let reason = locate(&a, "Audio link denied (403)");
+            assert_eq!(screen(&a)[reason].fg, Color::Red);
+        }
+        let mut mono = Buffer::empty(Rect::new(0, 0, width, height));
+        ui::render(&mut mono, &a, true);
+        assert_eq!(mono[retry].symbol(), "F");
+        assert!(
+            mono.content
+                .iter()
+                .all(|c| c.fg == Color::Reset && c.bg == Color::Reset)
+        );
+        assert_eq!(a.player.intent(), before);
+    }
+    a.config.ui.theme = Theme::Rose;
+    assert_eq!(
+        screen(&a)[locate(&a, "Audio link denied")].fg,
+        Color::Rgb(222, 117, 104)
+    );
+    press(&mut a, KeyCode::Char(' '));
+    assert_eq!(a.player.intent(), before);
+    press(&mut a, KeyCode::F(6));
+    let after = a.player.intent();
+    assert_eq!(after.entry, before.entry);
+    assert_eq!(after.generation, before.generation + 1);
+    assert_eq!(after.seconds, 73);
+}
+
+#[test]
+fn retry_click_uses_the_rendered_target_in_plain_mode() {
+    use vibes::playback::Status;
+    let mut a = App::local(vec!["missing.flac".into(), "next.ogg".into()], false, false);
+    a.config = Config::parse("schema_version=1\n[keys]\npause='y'").unwrap();
+    a.config.ui.plain = true;
+    for (width, height) in [(40, 24), (20, 10), (120, 35)] {
+        a.resize(width, height);
+        a.player.status = Status::Failed("File not found. Check path");
+        a.player.paused = true;
+        a.player.seconds = 13;
+        let before = a.player.intent();
+        click(&mut a, "Y retry");
+        let after = a.player.intent();
+        assert_eq!(after.entry, before.entry);
+        assert_eq!(after.generation, before.generation + 1);
+        assert_eq!(after.seconds, 13);
+    }
+}
+
+#[test]
 fn opening_a_failed_song_retries_from_its_position_only_for_that_entry() {
     use vibes::playback::{Status, Update};
     for queue in [false, true] {
@@ -2642,6 +2843,29 @@ fn signed_in_help_groups_all_playlist_bindings_on_one_row() {
     locate(&a, "No matches");
     a.reconfigure(Config::parse("schema_version=1\n[keys]\nhome='F2'"));
     assert_eq!(locate(&a, "F2").1, locate(&a, "Open Playlists").1);
+}
+
+#[test]
+fn double_click_does_not_follow_a_reused_row() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    let page = signed_page(true);
+    a.show_music(page.clone());
+    let before = a.player.intent();
+    let (x, y) = locate(&a, "風と波");
+    assert!(pointer(&mut a, Down(Left), x, y, 0));
+    pointer(&mut a, Up(Left), x, y, 30);
+
+    let mut updated = (*page).clone();
+    updated.rows.remove(0);
+    a.refresh_music(&updated.into(), &[]);
+    let (x, new_y) = locate(&a, "Winter sun");
+    assert_eq!(y, new_y);
+    assert!(pointer(&mut a, Down(Left), x, y, 100));
+    pointer(&mut a, Up(Left), x, y, 130);
+    assert_eq!(a.player.intent(), before);
+    assert!(pointer(&mut a, Down(Left), x, y, 200));
+    assert_eq!(a.player.intent().entry.track.get(), 12);
 }
 
 #[test]
@@ -3199,7 +3423,7 @@ fn external_lyrics_offer_consent_and_keep_the_local_file_control_separate() {
 
 #[test]
 fn category_keys_cycle_visible_info_tabs_without_changing_search_results() {
-    for (w, h) in [(40, 10), (80, 24), (120, 35)] {
+    for (w, h) in [(40, 10), (40, 20), (80, 24), (120, 35)] {
         let mut a = mixed_search();
         a.resize(w, h);
         let view = a.view().clone();
@@ -3229,6 +3453,79 @@ fn category_keys_cycle_visible_info_tabs_without_changing_search_results() {
     assert_eq!(a.focus, Pane::Related);
     press(&mut a, KeyCode::Right);
     assert_eq!(a.focus, Pane::Lyrics);
+}
+
+fn related_songs(width: u16, height: u16, direct: bool, playing: bool) -> App {
+    let mut a = App::music(Config::default(), direct);
+    a.resize(width, height);
+    a.show_music(signed_page(true));
+    if playing {
+        press(&mut a, KeyCode::Enter);
+    }
+    press(&mut a, KeyCode::Tab);
+    press(&mut a, KeyCode::Right);
+    press(&mut a, KeyCode::Right);
+    assert_eq!(a.focus, Pane::Related);
+    a.refresh_side();
+    let mut page = signed_page(true);
+    let song = &mut std::sync::Arc::make_mut(&mut page).rows[2];
+    song.item = Item::Track(21);
+    song.title = "New song".into();
+    song.available = true;
+    a.display_related(11, Some(&page), "");
+    a
+}
+
+#[test]
+fn related_double_click_plays_now_and_preserves_upcoming_songs() {
+    for (width, height) in [(40, 20), (120, 35)] {
+        let mut a = related_songs(width, height, true, true);
+        let before = a.player.intent();
+        let (x, y) = locate(&a, "New song");
+        assert!(pointer(&mut a, Down(Left), x, y, 100));
+        pointer(&mut a, Up(Left), x, y, 120);
+        assert_eq!(a.player.intent(), before);
+        assert_eq!(a.player.queue().len(), 2);
+        assert!(pointer(&mut a, Down(Left), x, y, 250));
+        pointer(&mut a, Up(Left), x, y, 270);
+        assert_eq!(a.player.playing().track.get(), 21);
+        assert!(!a.player.paused);
+        let tracks: Vec<_> = a.player.queue().iter().map(|e| e.track.get()).collect();
+        assert_eq!(tracks, [11, 21, 12]);
+    }
+}
+
+#[test]
+fn related_queue_button_appends_and_enter_plays_that_same_entry() {
+    let mut a = related_songs(120, 35, true, true);
+    let before = a.player.intent();
+    click(&mut a, "New song");
+    click(&mut a, "+ Queue");
+    assert_eq!(a.player.intent(), before);
+    let queue = a.player.queue().to_vec();
+    let tracks: Vec<_> = queue.iter().map(|e| e.track.get()).collect();
+    assert_eq!(tracks, [11, 12, 21]);
+    press(&mut a, KeyCode::Enter);
+    assert_eq!(a.player.queue(), queue);
+    assert_eq!(a.player.playing(), queue[2]);
+    assert!(!a.player.paused);
+}
+
+#[test]
+fn related_open_respects_playback_mode_with_an_empty_queue() {
+    use vibes::app::music::MusicRequest;
+    for direct in [true, false] {
+        let mut a = related_songs(120, 35, direct, false);
+        click(&mut a, "New song");
+        press(&mut a, KeyCode::Enter);
+        if direct {
+            assert_eq!(a.player.playing().track.get(), 21);
+            assert!(!a.player.paused);
+        } else {
+            assert_eq!(a.take_music_request(), Some(MusicRequest::External(21)));
+            assert!(a.player.queue().is_empty());
+        }
+    }
 }
 
 #[test]
@@ -3346,7 +3643,7 @@ fn playlist_refresh_targets_the_collection_or_open_playlist_across_resizes() {
         app.show_music(signed_page(true));
         assert!(!app.browse_request_current(&collection));
         let refresh = MusicRequest::RefreshPlaylist { page: 1 };
-        for (w, h) in [(40, 10), (80, 24), (120, 35)] {
+        for (w, h) in [(40, 10), (40, 20), (80, 24), (120, 35)] {
             app.resize(w, h);
             click(&mut app, "↻");
             assert_eq!(app.take_music_request(), Some(refresh.clone()));
@@ -3389,7 +3686,7 @@ fn signed_in_mix_refresh_is_clickable_remappable_and_keeps_parent() {
             locate(&a, "F3 refresh");
             press(&mut a, KeyCode::F(3));
             assert_eq!(a.take_music_request(), Some(refresh.clone()));
-            for (w, h) in [(40, 10), (80, 24), (100, 24), (120, 35)] {
+            for (w, h) in [(40, 10), (40, 20), (80, 24), (100, 24), (120, 35)] {
                 a.resize(w, h);
                 click(&mut a, "↻");
                 assert_eq!(a.take_music_request(), Some(refresh.clone()));
@@ -4374,7 +4671,7 @@ fn filter_bar_keeps_the_draft_and_close_button_across_resizes() {
 
 #[test]
 fn live_filter_double_click_plays_the_visible_match_without_enter() {
-    for (w, h) in [(40, 10), (80, 24), (120, 35)] {
+    for (w, h) in [(40, 10), (40, 20), (80, 24), (120, 35)] {
         let mut a = App::music(Config::default(), true);
         a.resize(w, h);
         a.show_music(long_list(true));
@@ -4432,14 +4729,19 @@ fn live_filter_navigation_preserves_the_draft_on_refresh_and_restores_on_cancel(
 }
 
 #[test]
-fn live_filter_right_click_and_mark_use_the_visible_song() {
+fn live_filter_ignores_right_clicks_and_opens_the_menu_after_apply() {
     let mut a = local_library();
     type_text(&mut a, "/r");
     let (column, row) = locate(&a, "Charlie");
     // The same song in the queue is outside the active filter.
     assert!(!pointer(&mut a, Down(Right), column, row, 0));
     let (column, row) = locate(&a, "02  Charlie");
-    assert!(pointer(&mut a, Down(Right), column, row, 0));
+    for kind in [Down(Right), Drag(Right), Up(Right)] {
+        assert!(!pointer(&mut a, kind, column, row, 0));
+    }
+    click(&mut a, "02  Charlie");
+    press(&mut a, KeyCode::Enter);
+    press(&mut a, KeyCode::F(10));
     locate(&a, "SONG   /   Charlie");
     press(&mut a, KeyCode::Esc);
     type_text(&mut a, "/");
@@ -4522,13 +4824,15 @@ fn changed_selection_cannot_be_added_from_an_old_picker() {
 
 #[test]
 fn quit_buttons_cancel_or_accept_once() {
-    let mut a = left(80, 24);
-    ctrl(&mut a, 'c');
-    click(&mut a, "Keep listening");
-    assert!(!a.quit && a.layer.is_none());
-    ctrl(&mut a, 'c');
-    click(&mut a, "Quit");
-    assert!(a.quit);
+    for (w, h) in [(40, 20), (80, 24)] {
+        let mut a = left(w, h);
+        ctrl(&mut a, 'c');
+        click(&mut a, "Keep listening");
+        assert!(!a.quit && a.layer.is_none());
+        ctrl(&mut a, 'c');
+        click(&mut a, "Quit");
+        assert!(a.quit);
+    }
 }
 
 #[test]
@@ -4596,6 +4900,99 @@ fn current_song_works_off_page_and_returns_to_the_focused_pane() {
         assert_eq!(a.focus, focus);
         assert!(a.player.paused);
     }
+}
+
+#[test]
+fn share_uses_playing_song_in_the_bar_and_selection_in_the_song_menu() {
+    use vibes::{app::music::MusicRequest, playback::Status};
+    for (width, height) in [(40, 20), (60, 20), (80, 24), (120, 35)] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(width, height);
+        a.show_music(signed_page(true));
+        a.play_music(11);
+        a.player.status = Status::Playing;
+        press(&mut a, KeyCode::Down);
+        assert_eq!(a.view().selected(), Some(Item::Track(12)));
+        let before = a.player.intent();
+        click(&mut a, "Share");
+        assert_eq!(a.take_music_request(), Some(MusicRequest::ShareLink(11)));
+        assert!(a.take_music_request().is_none());
+        press(&mut a, KeyCode::F(10));
+        click(&mut a, "Copy song link");
+        assert_eq!(a.take_music_request(), Some(MusicRequest::ShareLink(12)));
+        assert_eq!(a.player.intent(), before);
+    }
+}
+
+#[test]
+fn share_and_queue_shortcuts_work_in_both_presets() {
+    use vibes::{app::music::MusicRequest, playback::Status};
+    for preset in ["left", "vim"] {
+        let config = Config::parse(&format!("schema_version=1\n[ui]\nkeymap='{preset}'")).unwrap();
+        let mut a = App::music(config, true);
+        a.resize(40, 20);
+        a.show_music(signed_page(true));
+        type_text(&mut a, "?/share");
+        locate(&a, "Share playing song");
+        locate(&a, "⇧S");
+        press(&mut a, KeyCode::Enter);
+        a.play_music(11);
+        a.player.status = Status::Playing;
+        let before = a.player.queue().to_vec();
+        let share = KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT);
+        type_text(&mut a, "/");
+        a.input(share, 0);
+        assert!(a.take_music_request().is_none());
+        press(&mut a, KeyCode::Esc);
+        type_text(&mut a, "z");
+        assert_eq!(a.focus, Pane::Queue);
+        a.input(share, 0);
+        assert_eq!(a.take_music_request(), Some(MusicRequest::ShareLink(11)));
+        assert_eq!(a.player.queue(), before);
+        let (down, up, modifier) = if preset == "left" {
+            ('s', 'w', KeyModifiers::ALT)
+        } else {
+            ('J', 'K', KeyModifiers::SHIFT)
+        };
+        a.input(KeyEvent::new(KeyCode::Char(down), modifier), 1);
+        assert_eq!(a.queue_cursor, 1);
+        a.input(KeyEvent::new(KeyCode::Char(up), modifier), 2);
+        assert_eq!(a.queue_cursor, 0);
+        assert_eq!(a.player.queue(), before);
+    }
+}
+
+#[test]
+fn explicit_shortcuts_take_priority_over_new_share_and_queue_defaults() {
+    let config = Config::parse("schema_version=1\n[keys]\nmove_down='S'\nfilter='Alt+W'").unwrap();
+    assert_eq!(config.keys.find("S"), Some(Action::MoveDown));
+    assert_eq!(config.keys.find("Alt+W"), Some(Action::Filter));
+    assert!(config.keys.aliases(Action::Share).is_empty());
+    assert!(config.keys.aliases(Action::MoveUp).is_empty());
+}
+
+#[test]
+fn share_shortcut_requires_a_current_youtube_music_song() {
+    use vibes::{app::music::MusicRequest, playback::Status};
+    let config = Config::parse("schema_version=1\n[keys]\nshare='Alt+Y'").unwrap();
+    let share = KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT);
+    let mut a = App::music(config.clone(), true);
+    a.show_music(signed_page(true));
+    a.input(share, 0);
+    assert!(a.take_music_request().is_none());
+    a.play_music(12);
+    a.player.toggle();
+    a.player.status = Status::Paused;
+    a.input(share, 1);
+    assert_eq!(a.take_music_request(), Some(MusicRequest::ShareLink(12)));
+    assert!(a.player.paused);
+
+    let mut spotify = App::spotify(config);
+    spotify.show_music(signed_page(true));
+    spotify.play_music(12);
+    spotify.player.status = Status::Playing;
+    spotify.input(share, 0);
+    assert!(spotify.take_music_request().is_none());
 }
 
 #[test]
@@ -4816,7 +5213,15 @@ fn help_scrolls_with_keys_and_wheel_and_marks_the_focused_pane() {
 
 #[test]
 fn help_preserves_the_timeline_and_controls_in_compact_players() {
-    for (w, h) in [(20, 10), (39, 15), (39, 16), (39, 41), (65, 23), (80, 20)] {
+    for (w, h) in [
+        (20, 10),
+        (39, 15),
+        (39, 16),
+        (39, 41),
+        (40, 20),
+        (65, 23),
+        (80, 20),
+    ] {
         let mut a = left(w, h);
         let player = screen(&a);
         type_text(&mut a, "?");
@@ -4923,6 +5328,23 @@ fn click_modifiers_mark_songs_without_playing_or_needing_a_binding() {
     }
     ctrl(&mut a, 'n');
     assert_eq!(a.player.queue().len(), 6);
+}
+
+#[test]
+fn queue_double_click_does_not_follow_a_reused_position() {
+    let mut a = left(120, 35);
+    click(&mut a, "Queue");
+    let (x, y) = locate(&a, "02 Snow in May");
+    assert!(pointer(&mut a, Down(Left), x, y, 0));
+    pointer(&mut a, Up(Left), x, y, 30);
+    a.player.remove(1);
+    let before = a.player.intent();
+    let (x, y) = locate(&a, "02 Semaphore");
+    assert!(pointer(&mut a, Down(Left), x, y, 100));
+    pointer(&mut a, Up(Left), x, y, 130);
+    assert_eq!(a.player.intent(), before);
+    assert!(pointer(&mut a, Down(Left), x, y, 200));
+    assert_eq!(a.player.current(), 1);
 }
 
 #[test]
@@ -5112,6 +5534,130 @@ fn local_library() -> App {
 }
 
 #[test]
+fn a_growing_list_keeps_the_chosen_mark_scope() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    let full = long_list(true);
+    let mut first = (*full).clone();
+    first.rows.truncate(20);
+    a.show_music(first.into());
+    a.nav.view.marks.extend([1, 2, 12]);
+    type_text(&mut a, "/item 00");
+    press(&mut a, KeyCode::Enter);
+    click(&mut a, "matching only");
+    a.refresh_music(&full, &[]);
+    ctrl(&mut a, 'n');
+    let tracks: Vec<_> = a
+        .player
+        .queue()
+        .iter()
+        .map(|entry| entry.track.get())
+        .collect();
+    assert_eq!(tracks, [1, 2]);
+    assert_eq!(a.view().marked(), [12]);
+}
+
+#[test]
+fn losing_the_last_matching_mark_requires_explicitly_including_hidden_songs() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    let mut page = long_list(true);
+    a.show_music(page.clone());
+    a.nav.view.marks.extend([2, 12]);
+    type_text(&mut a, "/item 00");
+    press(&mut a, KeyCode::Enter);
+    click(&mut a, "matching only");
+    std::sync::Arc::make_mut(&mut page).rows[1].title = "Renamed".into();
+    a.refresh_music(&page, &[]);
+    locate(&a, "0 matching only");
+    ctrl(&mut a, 'n');
+    assert!(a.player.queue().is_empty());
+    press(&mut a, KeyCode::Down);
+    click(&mut a, "all marked");
+    ctrl(&mut a, 'n');
+    assert_eq!(a.player.queue().len(), 2);
+}
+
+#[test]
+fn removed_playlist_follows_the_nearest_surviving_neighbor_in_the_old_order() {
+    for (selected, order, expected) in [(1, [0, 2], 1), (2, [0, 1], 1), (1, [2, 0], 0)] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(120, 35);
+        a.show_music(signed_page(false));
+        a.nav.view.cursor = selected;
+        refresh_playlists(&mut a, &order);
+        assert_eq!(a.view().selected(), Some(Item::Playlist(expected)));
+        locate(&a, "Selection moved");
+        assert!(a.take_music_request().is_none());
+    }
+}
+
+#[test]
+fn menu_cannot_submit_a_different_group_after_a_background_refresh() {
+    for action in ["Play next", "Append to queue", "Add to playlist"] {
+        let mut a = signed_picker();
+        press(&mut a, KeyCode::Esc);
+        enable_range(&mut a);
+        type_text(&mut a, "VsV");
+        press(&mut a, KeyCode::F(10));
+        locate(&a, "2 marked");
+        let mut page = (*signed_page(true)).clone();
+        page.rows.remove(0);
+        a.refresh_music(&page.into(), &[]);
+        assert_eq!(a.view().selected(), Some(Item::Track(12)));
+        click(&mut a, action);
+        assert!(a.player.queue().is_empty());
+        assert!(a.layer.is_none());
+        assert_eq!(a.notice, "Selection changed. Reopen menu");
+    }
+}
+
+#[test]
+fn queue_filter_tracks_the_same_occurrence_when_a_title_starts_matching() {
+    for first in [true, false] {
+        let mut a = App::music(Config::default(), true);
+        a.resize(120, 35);
+        a.show_music(signed_page(true));
+        a.play_music(11);
+        type_text(&mut a, "z/winter");
+        locate(&a, "Winter sun");
+        ctrl(&mut a, 'c');
+        let mut page = (*signed_page(true)).clone();
+        page.rows[0].title = "Winter moon".into();
+        a.refresh_music(&page.into(), &[]);
+        press(&mut a, KeyCode::Esc);
+        a.resize(92, 29);
+        if first {
+            press(&mut a, KeyCode::Home);
+        }
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.queue_cursor, usize::from(!first));
+    }
+}
+
+#[test]
+fn queue_filter_does_not_replace_a_renamed_match_under_the_cursor() {
+    let mut a = App::music(Config::default(), true);
+    a.resize(120, 35);
+    a.show_music(signed_page(true));
+    a.play_music(11);
+    type_text(&mut a, "z/winter");
+    let mut page = (*signed_page(true)).clone();
+    page.rows[0].title = "Winter moon".into();
+    page.rows[1].title = "Spring sun".into();
+    a.refresh_music(&page.into(), &[]);
+    a.resize(28, 16);
+    press(&mut a, KeyCode::Down);
+    a.resize(120, 35);
+    press(&mut a, KeyCode::Enter);
+    locate(&a, "Choose again");
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Enter);
+    assert!(a.layer.is_none());
+    assert_eq!(a.queue_cursor, 0);
+}
+
+#[test]
 fn song_menu_plays_the_filtered_row_and_clears_the_filter() {
     let mut app = local_library();
     app.nav.view.filter("Bravo".into());
@@ -5129,7 +5675,14 @@ fn song_menu_playlist_lifecycle_and_saved_collections() {
     let mut a = local_library();
     a.pins.info = false;
     let (x, y) = locate(&a, "Bravo");
-    assert!(pointer(&mut a, Down(Right), x, y, 0));
+    let before = a.view().clone();
+    for kind in [Down(Right), Drag(Right), Up(Right)] {
+        assert!(!pointer(&mut a, kind, x, y, 0));
+    }
+    assert_eq!(a.view(), &before);
+    assert!(a.layer.is_none());
+    click(&mut a, "Bravo");
+    click(&mut a, "Menu");
     locate(&a, "SONG   /   Bravo");
     for (w, h) in [(20, 10), (40, 12), (69, 18), (120, 35)] {
         a.resize(w, h);
@@ -5257,6 +5810,8 @@ fn settings_cycle_in_place_and_wrap_without_moving_focus() {
     assert!(a.sleep.is_none());
     click(&mut a, "Quality");
     locate(&a, "Quality   /   Data saver");
+    a.resize(40, 20);
+    locate(&a, "Quality   /   Data saver");
     a.resize(40, 10);
     press(&mut a, KeyCode::Enter);
     locate(&a, "Quality   /   Best");
@@ -5319,6 +5874,58 @@ fn settings_show_confirmed_device_options_and_use_them_for_the_next_click() {
     a.streaming_library(false, None);
     press(&mut a, KeyCode::Enter);
     assert!(a.take_music_request().is_none());
+}
+
+#[test]
+fn hidden_marks_count_distinct_tracks_across_word_boundaries() {
+    let mut a = App::default();
+    let view = &mut a.nav.view;
+    view.rows = vec![
+        Item::Track(63),
+        Item::Track(63),
+        Item::Track(u16::MAX),
+        Item::More,
+    ];
+    view.marks.extend([63, 64, u16::MAX]);
+    assert_eq!(view.hidden(), 1);
+    view.rows.push(Item::Track(64));
+    assert_eq!(view.hidden(), 0);
+    view.rows.clear();
+    assert_eq!(view.hidden(), 3);
+}
+
+#[test]
+fn marked_queue_edits_follow_the_displayed_sort_with_and_without_hidden_songs() {
+    use vibes::navigation::{SortBy, Tags};
+    for matches_only in [false, true] {
+        let mut a = local_library();
+        a.nav.view.set_tags(
+            [70, 23, 45]
+                .map(|duration| Tags {
+                    duration: Some(duration),
+                    ..Default::default()
+                })
+                .into(),
+        );
+        a.nav.view.set_sort(Some(SortBy::Duration));
+        a.nav.view.marks.extend([1001, 1002, 1003]);
+        type_text(&mut a, "/l");
+        press(&mut a, KeyCode::Enter);
+        assert_eq!(a.view().rows, [Item::Track(1003), Item::Track(1001)]);
+        if matches_only {
+            click(&mut a, "matching only");
+        }
+        ctrl(&mut a, 'n');
+        let appended: Vec<_> = a.player.queue()[3..]
+            .iter()
+            .map(|e| e.track.get())
+            .collect();
+        if matches_only {
+            assert_eq!(appended, [1003, 1001]);
+        } else {
+            assert_eq!(appended, [1002, 1003, 1001]);
+        }
+    }
 }
 
 #[test]
@@ -5453,7 +6060,7 @@ fn cli_picker_requires_a_writable_idle_ui_and_freezes_the_playing_song() {
 }
 
 #[test]
-fn playlist_removal_targets_the_right_clicked_song_in_an_editable_playlist_only() {
+fn playlist_removal_targets_the_selected_song_in_an_editable_playlist_only() {
     use vibes::app::music::MusicRequest;
     for mode in ["edit", "readonly", "mix"] {
         let mut a = App::music(Config::default(), true);
@@ -5466,8 +6073,8 @@ fn playlist_removal_targets_the_right_clicked_song_in_an_editable_playlist_only(
             std::sync::Arc::make_mut(&mut page).mix = Some(Action::Radio);
         }
         a.show_music(page);
-        let (x, y) = locate(&a, "Winter sun");
-        assert!(pointer(&mut a, Down(Right), x, y, 0));
+        click(&mut a, "Winter sun");
+        press(&mut a, KeyCode::F(10));
         locate(&a, "SONG   /   Winter sun");
         if mode == "edit" {
             click(&mut a, "Remove from playlist");

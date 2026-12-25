@@ -6,10 +6,16 @@ use vibes::playback::Player;
 #[tokio::test]
 #[ignore = "requires system mpv and its PCM test output"]
 async fn decoded_volume_transitions() -> io::Result<()> {
-    timeout(Duration::from_secs(12), measure()).await?
+    timeout(Duration::from_secs(12), measure([80, 83, 77])).await?
 }
 
-async fn measure() -> io::Result<()> {
+#[tokio::test]
+#[ignore = "requires system mpv and its PCM test output"]
+async fn decoded_exact_low_percentages() -> io::Result<()> {
+    timeout(Duration::from_secs(12), measure([10, 5, 2])).await?
+}
+
+async fn measure([first, second, third]: [u8; 3]) -> io::Result<()> {
     let dir = tempfile::tempdir_in(".")?;
     let input = dir.path().join("input.wav");
     let output = dir.path().canonicalize()?.join("out.pcm");
@@ -39,15 +45,16 @@ async fn measure() -> io::Result<()> {
         backend.rpc(cmd).await?;
     }
     let mut player = Player::local(&[1], true);
+    player.set_volume(first);
     let initial = player.intent();
     backend.load(Media::open(&input)?, 0, initial).await?;
     backend.control(initial, None).await?;
     tokio::time::sleep(Duration::from_millis(450)).await;
-    player.adjust_volume(1);
+    player.set_volume(second);
     let next = player.intent();
     backend.control(next, Some(initial)).await?;
     tokio::time::sleep(Duration::from_millis(450)).await;
-    player.adjust_volume(-2);
+    player.set_volume(third);
     let lower = player.intent();
     backend.control(lower, Some(next)).await?;
     tokio::time::sleep(Duration::from_millis(450)).await;
@@ -70,8 +77,8 @@ async fn measure() -> io::Result<()> {
         let target = intent.volume.gain();
         let end = start
             + levels[start..]
-                .iter()
-                .position(|v| (v - target).abs() < 1e-5)
+                .windows(2400)
+                .position(|samples| samples.iter().all(|v| (v - target).abs() < 1e-5))
                 .expect("settled gain");
         if start > 0 {
             let largest = levels[start..=end]

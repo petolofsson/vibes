@@ -253,6 +253,21 @@ fn fifteen_second_estimate_caps_short_large_and_ambiguous_hints() {
 }
 
 #[tokio::test]
+async fn promoting_a_complete_intro_reuses_its_allocation_and_closes_the_writer() {
+    let url = Url::parse("https://example.invalid/audio").unwrap();
+    let stream = Stream::cached_intro(url, MAX_PREFIX as usize);
+    let allocation = stream.prefix.as_ptr();
+    let (mut track, download) = stream.buffer().unwrap();
+    assert_eq!(track.bytes.borrow().as_ptr(), allocation);
+    assert_eq!(track.bytes.borrow().len(), MAX_PREFIX as usize);
+    download
+        .fill(&mut Retries::default(), |percent| assert_eq!(percent, 100))
+        .await
+        .unwrap();
+    assert!(track.bytes.changed().await.is_err());
+}
+
+#[tokio::test]
 #[ignore = "requires loopback HTTP"]
 async fn preload_is_one_range_and_playback_continues_from_its_end() {
     let (listener, mut source) = fixture().await;
@@ -294,11 +309,11 @@ async fn preload_is_one_range_and_playback_continues_from_its_end() {
         streams.advance().await;
         let stream = streams.take(&next).stream.unwrap();
         assert!(streams.take(&next).stream.is_none());
-        let (track, writer) = stream.buffer().unwrap();
+        let (track, download) = stream.buffer().unwrap();
         assert_eq!(&*track.bytes.borrow(), b"abcde");
         let mut progress = Vec::new();
-        stream
-            .fill(writer, &mut Retries::default(), |p| progress.push(p))
+        download
+            .fill(&mut Retries::default(), |p| progress.push(p))
             .await
             .unwrap();
         assert_eq!(progress, [33, 100]);
@@ -369,10 +384,8 @@ async fn interrupted(second: &str) -> Result<Vec<u8>, Error> {
         let stream = source.open().await.unwrap();
         let mut resumed = Retries::default();
         let mut progress = Vec::new();
-        let (track, writer) = stream.buffer().unwrap();
-        let result = stream
-            .fill(writer, &mut resumed, |p| progress.push(p))
-            .await;
+        let (track, download) = stream.buffer().unwrap();
+        let result = download.fill(&mut resumed, |p| progress.push(p)).await;
         assert!(resumed.attempts > 0);
         assert!(progress.starts_with(&[0, 40]));
         assert_eq!(progress.last() == Some(&100), result.is_ok());
@@ -473,8 +486,8 @@ async fn one_verified_move_restarts_at_zero_and_cannot_chain_or_reset_on_refresh
                 assert_eq!(first.err().unwrap().details().0, "link_moved");
             } else {
                 let stream = first.unwrap();
-                let (track, writer) = stream.buffer().unwrap();
-                stream.fill(writer, &mut retries, |_| {}).await.unwrap();
+                let (track, download) = stream.buffer().unwrap();
+                download.fill(&mut retries, |_| {}).await.unwrap();
                 assert_eq!(*track.bytes.borrow(), b"good");
             }
             assert!(retries.redirected);
@@ -596,9 +609,9 @@ async fn next_window_reuses_connection_and_finishes_at_total_length() {
     let client = async {
         let stream = source.open().await.unwrap();
         let mut resumed = Retries::default();
-        let (track, writer) = stream.buffer().unwrap();
+        let (track, download) = stream.buffer().unwrap();
         // Leave the decoder idle while both ranges arrive.
-        stream.fill(writer, &mut resumed, |_| {}).await.unwrap();
+        download.fill(&mut resumed, |_| {}).await.unwrap();
         assert_eq!(track.format, "mov");
         assert_eq!(resumed.attempts, 0);
         let bytes = track.bytes.borrow();
@@ -1016,6 +1029,176 @@ async fn playback_case(container: &str, codec: &str, scenario: Scenario) {
 mod measurements;
 
 #[cfg(target_os = "linux")]
+#[derive(PartialEq)]
+enum RecoveryCase {
+    FirstRetry,
+    FinalRetry,
+    PauseAndSeek,
+    Exhausted,
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn mid_song_single_denial_resumes_on_the_first_retry() {
+    mid_song_denials(RecoveryCase::FirstRetry).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn mid_song_double_denial_automatically_resumes_the_same_entry() {
+    mid_song_denials(RecoveryCase::FinalRetry).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn mid_song_double_denial_honors_pause_and_seek_during_recovery() {
+    mid_song_denials(RecoveryCase::PauseAndSeek).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
+async fn mid_song_final_denial_stops_on_the_same_entry_until_manual_retry() {
+    mid_song_denials(RecoveryCase::Exhausted).await;
+}
+
+#[cfg(target_os = "linux")]
+async fn mid_song_denials(case: RecoveryCase) {
+    use super::super::{Active, Handoff, Player, Status, Streams, TrackId, tests::tone};
+    use crate::diagnostics::log;
+    const DENIED: &[u8] = b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+    if std::env::var_os("VIBES_TEST_TIMING_CHILD").is_some() {
+        enable_test_timings();
+    }
+    let (listener, mut source) = fixture().await;
+    let mut streams = Streams::default();
+    let id = TrackId::parse("aZ03x-_9876".into()).unwrap();
+    // Retrying by track ID would select the wrong occurrence.
+    let mut player = Player::local(&[1, 2, 1, 3], true);
+    player.play(2);
+    let intent = player.intent();
+    let queue = player.queue().to_vec();
+    let audio = tone("webm", "libopus", "8");
+    let split = audio.len() / 2;
+    let mut next = source.url.clone();
+    next.set_query(Some("itag=140"));
+    streams.use_fixture(&next);
+    source.url.set_query(Some("itag=251&dur=8"));
+    let first = source.url.clone();
+    let mut prepared = streams.take(&id);
+    prepared.lookup = Some(Box::pin(async move { Ok(Some(first)) }));
+    prepared.stream = Some(Stream {
+        source,
+        first: None,
+        prefix: audio[..split].to_vec(),
+        audio: Audio {
+            format: "matroska",
+            total: audio.len() as u64,
+            etag: None,
+        },
+    });
+    let mut active = Active::start_prepared(id, intent, Handoff::default(), prepared);
+    let mut updates = active.observer();
+    let result = timeout(Duration::from_secs(18), async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = read_request(&mut socket).await;
+        assert!(request.contains(&format!("range: bytes={split}-")));
+        assert!(request.contains("itag=251"));
+        // A saved position alone must never enable the final retry.
+        updates
+            .wait_for(|u| u.status == Status::Playing && u.seconds > 0)
+            .await
+            .unwrap();
+        socket.write_all(DENIED).await.unwrap();
+        let recovery = *updates
+            .wait_for(|u| u.status == Status::Recovering)
+            .await
+            .unwrap();
+        // A stream can lose its link before a duration is available to the UI.
+        let mut visible = recovery;
+        if case == RecoveryCase::PauseAndSeek {
+            visible.duration = 0;
+        }
+        player.apply(visible);
+        assert!(player.seconds > 0);
+
+        let (mut retry, _) = listener.accept().await.unwrap();
+        let request = read_request(&mut retry).await;
+        assert!(request.contains("itag=140") && request.contains("range: bytes=0-"));
+        if case != RecoveryCase::FirstRetry {
+            next.set_query(Some("itag=250"));
+            streams.use_fixture(&next);
+            let denied_at = tokio::time::Instant::now();
+            retry.write_all(DENIED).await.unwrap();
+            (retry, _) = listener.accept().await.unwrap();
+            assert!(denied_at.elapsed() >= Duration::from_secs(2));
+            let request = read_request(&mut retry).await;
+            assert!(request.contains("itag=250") && request.contains("range: bytes=0-"));
+        }
+        if case == RecoveryCase::Exhausted {
+            retry.write_all(DENIED).await.unwrap();
+            let failed = *updates
+                .wait_for(|u| u.status != Status::Recovering)
+                .await
+                .unwrap();
+            assert_eq!(failed.status, Status::Failed("Audio link denied (403)"));
+            assert!(!active.unavailable());
+            player.apply(failed);
+            assert_eq!(player.seconds, recovery.seconds);
+            player.toggle();
+            assert_ne!(player.intent().generation, intent.generation);
+            assert_eq!(player.intent().seconds, recovery.seconds);
+            assert_eq!(player.current(), 2);
+            assert_eq!(player.queue(), queue);
+            return;
+        }
+        if case == RecoveryCase::PauseAndSeek {
+            player.toggle();
+            player.seek_stream(1);
+            active.send(player.intent());
+            assert_ne!(player.intent().seek, recovery.seek);
+        }
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\n\r\n",
+            audio.len()
+        );
+        retry.write_all(header.as_bytes()).await.unwrap();
+        retry.write_all(&audio).await.unwrap();
+        let resumed = *updates
+            .wait_for(|u| u.status != Status::Recovering)
+            .await
+            .unwrap();
+        if case == RecoveryCase::PauseAndSeek {
+            assert_eq!(resumed.status, Status::Paused);
+            assert_eq!(resumed.seconds, 1);
+        } else {
+            assert_eq!(resumed.status, Status::Playing);
+            assert_eq!(resumed.seconds, recovery.seconds);
+        }
+        assert_eq!(resumed.seek, player.intent().seek);
+        assert_eq!(resumed.generation, intent.generation);
+        player.apply(resumed);
+        assert_eq!(player.current(), 2);
+        assert_eq!(player.queue(), queue);
+        if case == RecoveryCase::PauseAndSeek {
+            player.toggle();
+            active.send(player.intent());
+        }
+        updates
+            .wait_for(|u| u.status == Status::Playing && u.seconds > resumed.seconds)
+            .await
+            .unwrap();
+    })
+    .await;
+    active.close().await.unwrap();
+    log::flush();
+    result.unwrap();
+}
+
+#[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "requires loopback HTTP, ffmpeg and silent mpv"]
 async fn two_denials_stop_until_retry_and_preserve_the_queue_and_position() {
@@ -1125,7 +1308,7 @@ async fn timing_log_distinguishes_a_failed_switch_from_a_successful_seek() {
             })
             .collect();
         assert_eq!(
-            codes,
+            &codes[..7],
             [
                 "start",
                 "intro_ready",
@@ -1133,22 +1316,21 @@ async fn timing_log_distinguishes_a_failed_switch_from_a_successful_seek() {
                 "playing",
                 "seek",
                 "playing",
-                "switch",
-                "link_ready",
-                "rate_limited"
+                "switch"
             ]
         );
+        assert!(matches!(
+            &codes[7..9],
+            ["lookup_ready", "previous_stopped"] | ["previous_stopped", "lookup_ready"]
+        ));
+        assert_eq!(&codes[9..], ["link_ready", "rate_limited"]);
         assert!(text.contains("ERROR component=stream code=rate_limited "));
         return;
     }
 
     log::configure(Config::default().logging);
     log::timing("disabled");
-    log::configure(
-        Config::parse(include_str!("../../../../examples/playback-timing.toml"))
-            .unwrap()
-            .logging,
-    );
+    enable_test_timings();
     let mut streams = Streams::default();
     let id = TrackId::parse("CANARY12345".into()).unwrap();
     let intent = Player::local(&[1, 2], true).intent();
@@ -1185,6 +1367,15 @@ async fn timing_log_distinguishes_a_failed_switch_from_a_successful_seek() {
     .unwrap();
     next.close().await.unwrap();
     log::flush();
+}
+
+#[cfg(target_os = "linux")]
+fn enable_test_timings() {
+    crate::diagnostics::log::configure(
+        vibes::config::Config::parse(include_str!("../../../../examples/playback-timing.toml"))
+            .unwrap()
+            .logging,
+    );
 }
 
 #[cfg(target_os = "linux")]

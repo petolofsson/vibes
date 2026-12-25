@@ -7,7 +7,7 @@ pub(super) fn visible(app: &App) -> bool {
         && player.status == Status::Playing
         && !player.paused
         && !player.muted
-        && player.volume_step() != 0
+        && player.volume() != 0
         && app.layer.is_none()
 }
 

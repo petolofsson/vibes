@@ -28,6 +28,7 @@ const groups = {
     previous_category: "Previous search category or Info tab, depending on focus.",
     next_category: "Next search category or Info tab, depending on focus.",
     add_to_playlist: "Open the playlist picker for the playing song, or the selection when idle. Tab switches sources when they differ.",
+    share: "Copy the playing song’s YouTube Music link to the clipboard.",
   },
   "Playback": {
     pause: "Pause or resume the current song. Enter may start a different highlighted track.",
@@ -38,6 +39,8 @@ const groups = {
     quieter: "Lower the volume one step. The wheel also works over the meter.",
     louder: "Raise the volume one step. The wheel also works over the meter.",
     mute: "Silence audio and restore the previous volume in one step.",
+    meter: "Cycle the audio meter during in-app playback.",
+    vibes_mode: "Toggle Vibes Mode. Unbound by default.",
   },
   "Queue": {
     queue: "Open Queue or return to the previous pane. Reopening can preserve the highlighted entry.",
@@ -56,7 +59,7 @@ const groups = {
     discovery: "Open Discovery from the Browse menu.",
   },
   "Application": {
-    menu: "Open song actions, sorting and settings. Also available in the header or by right-clicking a song.",
+    menu: "Open song actions, sorting and settings. Also available in the header.",
     help: "Open the searchable list of active bindings.",
     revoke: "Optional Google access management. Revoking access and quitting are separate actions.",
     quit: "Request a confirmed exit from any pane or editor.",

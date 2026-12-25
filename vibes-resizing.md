@@ -1,4 +1,4 @@
-# Resizing vibes
+# Resizing Vibes
 
 [Open the narrow preview at 39×41](docs/previews/resizing/index.html#narrow). Try the 30×10 and 20×10 presets. Press D at 30 columns to focus Info. Shrink to 29 columns to move through track titles with W and S. Widen to 30 columns to restore Info.
 

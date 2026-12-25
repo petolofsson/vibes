@@ -1,14 +1,14 @@
-# vibes · Phase 6.1 plan
+# Vibes · Phase 6.1 plan
 
 The [brief](BRIEF.md) defines the requirements. The [roadmap](ROADMAP.md) records approvals and test results. This plan covers the next work within Phase 6.1.
 
 ## Current milestone · UI and release readiness
 
-**Feature freeze · 2026-12-23.** The owner chose the audio meter and Vibes Mode as the final additions. Limit remaining work to verification, bug fixes and release readiness. Keep the approved layout and controls. Defer Spotify performance work, provider extraction, crossfade and new integrations.
+**Feature freeze · 2026-12-25.** The owner approved [Share and the revised controls](docs/keybindings.md). Keep Vibes Mode unbound. Limit remaining work to verification, bug fixes and release readiness. Defer Spotify performance work, provider extraction, crossfade and new integrations.
 
 **Linux preview · 2026-12-24.** [Preview 1](docs/phase-6.md#linux-preview-1) shipped for Linux x86-64 through GitHub Releases and Homebrew. Keep [macOS](docs/platforms.md#macos-today--2026-12-24) listed as offline only. A stable release and Phase 7 still need owner approval.
 
-1. **Finish the first-run experience.** Check [Terminal theme](docs/themes.md) on light and dark terminals and return to it after previewing a built-in theme. Verify both optional font editions and keep Vibes Mode unbound. Review sign-in choices, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
+1. **Finish the first-run experience.** Check [Terminal theme](docs/themes.md) on light and dark terminals and return to it after previewing a built-in theme. Verify both optional font editions and keep Vibes Mode unbound. Review sign-in at 40×20, empty playlists, no search results and a failed song. Each screen should show a useful next action and a way back. Test with keyboard and mouse, plain text, no color and narrow windows. Keep account actions simulated.
 2. **Check a complete listening session.** Follow [T01–T08](docs/acceptance.md) through search, album return, playback, queue edits, recovery and exit. Check help and controls against the active bindings. Record remaining accessibility and real desktop gaps.
 3. **Review what can ship.** Track provider authorization, recovery and diagnostic checks in [T09–T12](docs/acceptance.md) and native package and playback evidence in [T13](docs/platforms.md#compatibility-ledger). Keep the private preview separate from public release claims. Review outstanding blockers with the owner before Phase 7.
 
@@ -19,7 +19,7 @@ Leave running players alone until the owner requests a restart or listening test
 1. **Measure slow switches.** The [live sample](docs/performance.md#live-playback-timings) includes two switches that took over a second. Time link lookup and decoder shutdown separately while they overlap. Keep the total from selection to Playing and report first audible sound separately when measured. Use the [automated suite](docs/performance.md#automated-playback-checks) to check for regressions.
 2. **Review long recordings.** The [30-minute fixture](docs/performance.md#session-memory-and-recovery) exceeded the 40 MiB core target with and without intro preparation. Assess the cost to offline playback and rewind before changing retention.
 3. **Verify live recovery.** Check the queue and playback position after a real disconnect or mid-song HTTP 403. If a link is denied twice, check the final automatic resume attempt. Verify remembered renewal, expiry, revocation and channel changes only with separate authorization. A failed refresh must leave usable rows and the queue intact.
-4. **Measure Info preloading.** Compare first and repeat opens of Lyrics, Comments and Related. Check next-track lyrics, confirm Queue stays local and measure CPU and memory separately for vibes, mpv and the resolver.
+4. **Measure Info preloading.** Compare first and repeat opens of Lyrics, Comments and Related. Check next-track lyrics and confirm Queue stays local. Compare simultaneous memory use against the proposed [100 MB streaming target](docs/performance.md). Report CPU and memory separately for Vibes, mpv and the resolver.
 
 ## Completed
 
@@ -40,21 +40,21 @@ The current milestone takes priority over new features in this backlog.
 1. **Everyday controls · implemented** · [Filters, mouse selection, playbar controls and queue drag and drop](docs/keybindings.md#mouse) passed offline checks. Verify streaming repeat with a live account when authorized.
 2. **Session recovery · implemented by source** · [Library mode](docs/local-library.md) and optional [YouTube queue saving](docs/authentication.md#streaming-library) restore playback paused. Remembered YouTube sessions attempt renewal during use. Live renewal, extended live playback and historical exit causes need verification.
 3. **Library · implemented by source** · Likes, favourites, ratings and playlist creation, renaming, editing and deletion persist in library mode. Optional history feeds recent plays and statistics. YouTube Music supports read-only playlist refresh, Liked Songs with signed-in Browse and optional device history. Confirmed additions and removals persist on YouTube Music. History sync stays off.
-4. **Finding and managing songs · implemented** · Right-click or F10 opens the song menu and Settings. Sort by title, artist, album and duration where supplied. Import local files explicitly with `play --library`.
+4. **Finding and managing songs · implemented** · F10 or the header Menu button opens the song menu and Settings. Shift+S copies the playing song’s [YouTube Music link](docs/navigation.md#share-a-song). Sort by title, artist, album and duration where supplied. Import local files explicitly with `play --library`.
 5. **Playback options · implemented by source** · [Sleep timer, speed, normalization and quality](docs/local-library.md#playback-settings) adapt to the player. See separate measurements for [local files](docs/local-library.md#track-transitions) and [private streaming](docs/performance.md#private-audio-transitions). Gapless playback is unverified. Crossfade requires overlapping audio and remains deferred.
 6. **Desktop and integrations · after playback review** · Notifications, optional alternative lyrics, Last.fm and Discord. Activity sharing stays off by default.
 7. **Later work** · Artwork and selectable Spotify after 1.0. Offline downloads depend on media rights and service authorization. AI and Playlist Studio come last.
 
 ## CLI controls for a running player
 
-These commands control the first running in-app YouTube Music player on Linux.
+These commands control the running in-app YouTube Music player on Linux. A second full launch in the same private runtime directory exits before sign-in.
 
 | Command | Behavior |
 | --- | --- |
 | `vibes now` | Show the song, artist, playback state and progress. |
 | `vibes play` and `vibes pause` | Resume or pause. Repeating either command leaves playback in the requested state. |
 | `vibes next` and `vibes prev` | Move to the next or previous song. |
-| `vibes volume 70` | Set the player volume to 70%. |
+| `vibes volume 70` | Set the player volume to 70%. Accept every integer from 0 to 100. |
 | `vibes queue` | List upcoming songs in playback order. |
 | `vibes play "Teardrop"` | Search the active source and play the best song match. Preserve local file playback and keep file paths out of catalog searches. |
 | `vibes add` | Open the playlist picker in the running Linux YouTube Music player for the playing or paused song. |

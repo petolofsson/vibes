@@ -1,5 +1,8 @@
 //! Share a single cancellable lookup between the pane and both preload targets.
-use super::info::{Info, Recent};
+use super::{
+    TrackId,
+    info::{Info, Recent},
+};
 use crate::youtube::{catalog, library::Library};
 use futures_util::future::LocalBoxFuture;
 use std::time::Duration;
@@ -8,11 +11,15 @@ use vibes::{app::App, lyrics::Sheet};
 
 type Lookup = Result<Option<Sheet>, &'static str>;
 
+struct Pending {
+    recording: TrackId,
+    read: LocalBoxFuture<'static, Lookup>,
+}
+
 #[derive(Default)]
 pub(super) struct Lyrics {
     visible: Option<u16>,
-    track: Option<u16>,
-    read: Option<LocalBoxFuture<'static, Lookup>>,
+    pending: Option<Pending>,
     cache: Recent<Option<Sheet>>,
     failed: Recent<Instant>,
 }
@@ -22,72 +29,79 @@ impl Lyrics {
         let visible = app
             .lyrics_target()
             .filter(|_| permitted && app.sheet().is_none());
-        let key = |id| library.track(id)?.track.as_ref();
+        let key = |id| library.recording(id);
+        // A queue, playlist and search can all name the same recording
+        // with different row numbers. Only the pane follows the row.
+        let active = self.pending.as_ref().map(|p| &p.recording);
+        let visible_key = visible.and_then(key);
         let mut target = None;
         if self.visible != visible {
             self.visible = visible;
             app.set_lyric_status(None);
-            if let Some(id) = visible
-                && let Some(key) = key(id)
-            {
+            if let Some(key) = visible_key {
                 if let Some(sheet) = self.cache.get(key) {
                     Self::display(app, sheet.clone());
                 } else {
                     app.set_lyric_status(Some("Loading lyrics..."));
-                    target = Some(id);
+                    target = Some(key);
                 }
             }
-        } else if self.read.is_some() && self.track == visible {
-            target = visible;
-        }
-        if permitted && target.is_none() {
-            let current = info.lyrics.filter(|_| app.sheet().is_none());
-            target = current.into_iter().chain(info.next).find(|&id| {
-                Some(id) != visible
-                    && key(id).is_some_and(|k| {
-                        self.cache.get(k).is_none()
-                            && self
-                                .failed
-                                .get(k)
-                                .is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
-                    })
-            });
-        }
-        if self.track == target && self.read.is_some() {
+        } else if active.is_some() && active == visible_key {
             return;
         }
-        self.track = target;
-        self.read = None;
-        if let Some(key) = target.and_then(key).cloned() {
-            self.read = Some(Box::pin(async move {
+        if permitted && target.is_none() {
+            if active.is_some() && active == info.keep_lyrics.and_then(key) && app.sheet().is_none()
+            {
+                return;
+            }
+            let current = info.lyrics.filter(|_| app.sheet().is_none());
+            target = current
+                .into_iter()
+                .chain(info.next)
+                .filter_map(key)
+                .find(|&k| {
+                    Some(k) != visible_key
+                        && self.cache.get(k).is_none()
+                        && self
+                            .failed
+                            .get(k)
+                            .is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
+                });
+        }
+        if active == target {
+            return;
+        }
+        self.pending = target.cloned().map(|key| Pending {
+            recording: key.clone(),
+            read: Box::pin(async move {
                 tokio::time::sleep(Duration::from_millis(350)).await;
                 catalog::lyrics(&key).await
-            }));
-        }
+            }),
+        });
     }
 
     pub async fn next(&mut self) -> Lookup {
-        match &mut self.read {
-            Some(read) => read.await,
+        match &mut self.pending {
+            Some(pending) => pending.read.as_mut().await,
             None => std::future::pending().await,
         }
     }
 
     pub fn complete(&mut self, app: &mut App, library: &Library, result: Lookup) {
-        self.read = None;
-        let Some(key) = self.track.and_then(|id| library.track(id)?.track.clone()) else {
+        let Some(Pending { recording: key, .. }) = self.pending.take() else {
             return;
         };
-        let show = self.track == app.lyrics_target() && app.sheet().is_none();
-        if self.track == self.visible && !show {
+        let recording = |id| library.recording(id);
+        let show = app.lyrics_target().and_then(recording) == Some(&key) && app.sheet().is_none();
+        if !show && self.visible.and_then(recording) == Some(&key) {
             return;
         }
         match result {
             Ok(sheet) => {
-                self.cache.insert(key, sheet.clone());
                 if show {
-                    Self::display(app, sheet);
+                    Self::display(app, sheet.clone());
                 }
+                self.cache.insert(key, sheet);
             }
             Err(status) => {
                 crate::diagnostics::log::warn("lyrics", "lookup_failed");

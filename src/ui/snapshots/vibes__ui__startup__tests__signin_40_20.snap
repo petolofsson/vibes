@@ -1,0 +1,24 @@
+---
+source: src/ui/startup.rs
+expression: first
+---
+vibes ›  [ ] Remember me  OS keyring 7d
+╭──────────────────────────────────────╮
+│ Sign in to YouTube Music             │
+│ ──────────────────────────────────── │
+│ 01  Your library / Confirm to add  › ┃
+│     or remove songs                  │
+│     Highlighting owned playlists     │
+│     preloads up to 50 songs.         │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ I accept the YouTube Terms           │
+│ and Vibes privacy notice.            │
+│ I have provider permission for these │
+│ tools and this music.                │
+│ ╭─────────────────╮  ╭─────────────╮ │
+│ │ Agree & sign in │  │   Decline   │ │
+│ ╰─────────────────╯  ╰─────────────╯ │
+╰──────────────────────────────────────╯
+W/S scroll  ↵ select  ? info    Esc exit

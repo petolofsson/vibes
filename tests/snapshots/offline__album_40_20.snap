@@ -1,0 +1,24 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, false)"
+---
+ vibes    Playlists  Browse  Info  DEMO
+╭ › TRACKS ─ 06 / 24 ───── × 2 marked ─╮
+│ Night Lines  /  North … [+ Playlist] │
+│ ──────────────────────────────────── │
+> ▶   04  Window Seat            04:18 │
+│     05  Railway Glass          02:28 │
+│   × 06  Signal Lights          03:46 │
+│   × 07  Twin Rivers            04:01 │
+├─Lyrics | Comments | Related | Queue──>
+│                                      │
+│  01:11  Hands on the rail           ││
+│  01:17  Count every window          ┃│
+│  01:23  Watch the light turn pale   ││
+│  01:38  Wheels on the wire          ││
+│                                      │
+╭──────────────────────────────────────╮
+│ 01:18  ──────•─────────────── −03:00 │
+│  <   ⏸   >    Window Seat  ▮▮▮▯  80% │
+╰──────────────────────────────────────╯
+ WASD nav   ␣ play/pause        ⌃C quit

@@ -29,6 +29,18 @@ pub struct MusicPage {
 }
 
 impl MusicPage {
+    pub(super) fn matching_playlists(&self, query: &str) -> impl Iterator<Item = u16> {
+        let query = query.trim().to_lowercase();
+        self.rows.iter().filter_map(move |row| match row.item {
+            Item::Playlist(index)
+                if query.is_empty() || row.title.to_lowercase().contains(&query) =>
+            {
+                Some(index)
+            }
+            _ => None,
+        })
+    }
+
     pub(crate) fn search_tab(&self, item: Item) -> SearchTab {
         match item {
             Item::Folder(i) => self
@@ -73,6 +85,7 @@ pub enum CatalogQuery {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicRequest {
+    ShareLink(u16),
     LikedSongs,
     ListeningHistory,
     SaveQueue(bool),
@@ -337,6 +350,7 @@ impl App {
                 status,
             };
             self.side_cursor = 0;
+            self.invalidate_targets();
         }
     }
 
@@ -414,6 +428,7 @@ impl App {
     }
 
     fn display_music(&mut self, page: Arc<MusicPage>, replace: bool) {
+        self.invalidate_targets();
         if let Some(music) = &mut self.music {
             if page.playlist_index() {
                 music.destinations = Some(page.clone());
@@ -444,9 +459,14 @@ impl App {
     }
 
     pub fn refresh_music(&mut self, page: &Arc<MusicPage>, playlists: &[Option<u16>]) {
+        self.invalidate_targets();
         if let Some(music) = &mut self.music {
-            if !page.songs() {
-                music.destinations = Some(page.clone());
+            if !page.songs()
+                && let Some(old) = music.destinations.replace(page.clone())
+                && !Arc::ptr_eq(&old, page)
+                && let (Some(picker), Some(layer)) = (&mut self.playlist_selection, &mut self.layer)
+            {
+                picker.refresh(layer, &old, page, playlists);
             }
             for row in &page.rows {
                 if let Item::Track(id) = row.item {
@@ -454,15 +474,27 @@ impl App {
                 }
             }
         }
-        for view in std::iter::once(&mut self.nav.view).chain(&mut self.nav.parents) {
+        if page.songs() {
+            self.refresh_queue_titles();
+        }
+        let mut lost = self.nav.view.refresh_music(page, playlists);
+        for view in &mut self.nav.parents {
             view.refresh_music(page, playlists);
         }
         // Preserve the highlighted match as more tracks arrive, even while
         // a quit confirmation temporarily covers the filter.
         let height = self.page();
         if let Some(view) = &mut self.filter_draft {
-            view.refresh_music(page, playlists);
+            lost = view.refresh_music(page, playlists);
             view.ensure_visible(height);
+        }
+        if lost && self.focus == Pane::List && self.notice.is_empty() {
+            self.notice = if self.list_view().rows.is_empty() {
+                "Selection cleared. No rows left"
+            } else {
+                "Selection moved. Previous row no longer listed"
+            }
+            .into();
         }
     }
 

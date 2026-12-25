@@ -362,8 +362,14 @@ impl Recovery {
         let preferred = self.refresh(error)?;
         events.send_modify(|o| o.status = Status::Recovering);
         let delay = if matches!(self.attempt, Attempt::Resume) {
+            log::timing("resume");
             2_000
         } else {
+            // Opening retries still belong to start/switch/advance. Once the
+            // decoder has progressed, time the first 403 recovery separately.
+            if self.played && matches!(error, StreamError::Denied(..)) {
+                log::timing("recover");
+            }
             500
         };
         tokio::select! {
@@ -546,8 +552,8 @@ async fn play_stream(
             .query_pairs()
             .any(|(key, value)| key == "mime" && value.starts_with("video/"))
     });
-    let (track, writer) = stream.buffer()?;
-    let transfer = stream.fill(writer, retries, |percent| {
+    let (track, download) = stream.buffer()?;
+    let transfer = download.fill(retries, |percent| {
         // Once decoding starts, progress must never overwrite playback state.
         events.send_if_modified(|o| {
             if matches!(o.status, Status::Loading | Status::Buffering(_)) {
@@ -696,7 +702,15 @@ async fn play(
             .map(Input::Online)
     };
     let input = if let Some(worker) = closing {
-        let (stopped, input) = tokio::join!(stop_previous(worker), initial);
+        // Both costs start at selection and overlap. Log each completion
+        // before the join so a slow lookup and a slow stop are distinguishable.
+        let stop = async {
+            stop_previous(worker)
+                .await
+                .inspect(|_| log::timing("previous_stopped"))
+        };
+        let lookup = async { initial.await.inspect(|_| log::timing("lookup_ready")) };
+        let (stopped, input) = tokio::join!(stop, lookup);
         *slot = stopped?;
         input
     } else {

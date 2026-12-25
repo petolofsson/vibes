@@ -4,11 +4,17 @@ Phase numbers indicate earliest meaningful execution. The first working release 
 
 ## Phase 6.1 verification
 
+**2026-12-25 · Development build.** [Input tests](../tests/input.rs) cover both keymaps at 40×20. [Silent recovery tests](../src/youtube/direct/transfer/tests.rs) covered repeated HTTP 403 responses, pause, seek and manual retry. [Playlist fixtures](../src/youtube/session/tests/playlist_edits.rs) covered navigation during a pending save and errors after leaving the picker. Terminal clipboard support, audible recovery and live account writes remain open.
+
+- **Share and Queue** — With a different song highlighted, use Shift+S from Queue, then F10 → Share from the list. Paste each link into a local editor. Expect the playing song first and the selected song second. Verify queue order is unchanged. Check Alt+W and Alt+S in the default layout and K and J in Vim. A right-click must leave selection and playback unchanged.
+
+**2026-12-25 · Startup.** The isolated [source picker test](../tools/check_welcome.py) passed on the Linux host with trusted helpers. It rejected duplicate launches before sign-in and allowed relaunch after a forced test exit. It used synthetic registration and stopped at consent. Live sign-in and listening remain open.
+
 **2026-12-24 · Public Linux preview.** [Archive and Homebrew checks](phase-6.md#linux-preview-1) passed. Interactive setup and the silent demo restored the terminal on exit in an isolated Linux Homebrew installation. Consent, live playback and [native desktop checks](platforms.md#compatibility-ledger) remain open.
 
 **2026-12-22 first-run gate:** `python3 -B tools/check_welcome.py` reached the synthetic in-app consent case after passing the isolated chooser, cancellation, local and demo relaunch steps. The test environment's `/usr/bin/mpv` is owned by `nobody`, so the release's root-owned protected-executable check blocks consent. An approved user yt-dlp at `2026.12.06` exists, but the test's temporary HOME hides it; the system copy is `2026.12.12`. A temporary copy still cannot pass the mpv gate. This is a host test-environment blocker, not evidence that consent or live sign-in passed. No live player was restarted. Continue the UI matrix in an environment with trusted mpv and keep real account and grant actions with the owner.
 
-- **Search and recovery** — Open Search from Browse, the header and Ctrl+Space. Check that the same popup keeps a draft across resizing and Esc returns to the previous view. At 80×24 and 40×10, check sign-in, an empty playlist, no matches and a failed song with keyboard and mouse. Repeat with plain text and no color. Confirm a visible next action and way back.
+- **Search and recovery** — Open Search from Browse, the header and Ctrl+Space. Check that the same popup keeps a draft across resizing and Esc returns to the previous view. At 80×24 and the 40×20 minimum, check sign-in, an empty playlist, no matches and a failed song with keyboard and mouse. Scroll the sign-in summary by keyboard and wheel. Check both borders, spacing, horizontal rules, the fixed agreement and both buttons. Open a scrolled section and return to it. Repeat with plain text and no color. Confirm a visible next action and way back.
 - **Private audio** — Use [generated playback checks](performance.md#automated-playback-checks) to test a refused link and recovery after interruption. Check that at most four consecutive unavailable starts advance, the fifth stops and skipped entries remain in Queue. A rate limit during handoff must stop the attempt. If radio results arrive after playback stops, only a natural end may resume playback. Check that [saved audio](authentication.md#optional-audio-cache) requires opt-in and that `--no-cache` bypasses reuse. Record live outcomes separately.
 
 - **Playback modes** — At 80×24 and 120×35, check the three-cell gap after volume, click Repeat through all states and toggle Shuffle. Hover over each icon and verify its current state and configured shortcut. Move away and check that the label disappears. Shrink to 40×10, change modes with Ctrl+U and Ctrl+X, then widen again. Confirm the buttons show the current states and the gap ignores clicks and scrolling. Check [input fixtures](../tests/input.rs) and [terminal reports](../tools/check_input.py).
@@ -117,6 +123,6 @@ For a real decoder use `python3 -B tools/check_playback.py`. The provider pagina
 - **5** — Malformed local IPC, wrong peer, stale path, version mismatch, oversized requests, memory after detach, reattach and exit. Verify media keys and disabled activity sharing.
 - **6–7** — Repeat all release-relevant cases after dependency changes, verify checksums, provenance, documentation and rollback with final artifacts. Obtain explicit owner permission before publication.
 
-Run [assistant privacy tests](assistant.md) when AI work begins after the rest of vibes is complete.
+Run [assistant privacy tests](assistant.md) when AI work begins after the rest of Vibes is complete.
 
 CI uses only local deterministic doubles and original data. Capture commit, fixture seed, redacted command output, snapshots, native observations and unresolved failures. Run the exact build, lint, test and audit matrix in [BRIEF `10](../BRIEF.md#verification) for each milestone.

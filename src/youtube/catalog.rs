@@ -1,4 +1,4 @@
-//! One bounded Music query per child. Only opt-in manual Browse receives
+//! One bounded Music query per child. Only opt-in Browse and recommendations receive
 //! an account-bound ytmusicapi input. Desktop tokens stay in Rust.
 pub(super) mod browse;
 use super::{api::Row, direct, external::TrackId, library::Library};
@@ -13,7 +13,7 @@ use tokio::{
 use vibes::{actions::Action, app::music::CatalogQuery, clean, lyrics::Sheet};
 
 const LIMIT: u64 = 256 * 1024;
-const MISSING: &str = "Install ytmusicapi 1.12.4 in the vibes catalog environment";
+const MISSING: &str = "Install ytmusicapi 1.12.4 in the Vibes catalog environment";
 const FAILED: &str = "YouTube Music unavailable. Check connection or try again";
 const SESSION_FORMAT: &str = "Signed-in Browse needs a ytmusicapi browser session JSON";
 

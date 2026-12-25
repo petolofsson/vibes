@@ -15,12 +15,13 @@ def journey(binary, env, socket, width, height):
         ).stdout
 
     def see(label, *keys, size=None):
+        labels = (label,) if isinstance(label, str) else label
         if keys:
             tmux("send-keys", *keys)
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             screen = tmux("capture-pane", "-p")
-            if label in screen and (size is None or len(screen.splitlines()) == size):
+            if all(text in screen for text in labels) and (size is None or len(screen.splitlines()) == size):
                 return screen
             time.sleep(.025)
         raise AssertionError((label, keys, screen))
@@ -45,16 +46,16 @@ def journey(binary, env, socket, width, height):
         see("07 / 24", "Escape")
         see("Count every window", "Tab", "Right")
         tabs = "Lyrics | Comments | Related | Queue"
-        for w, h in [(160, 23), (64, 24), (41, 30), (40, 10), (width, height)]:
+        for w, h in [(160, 23), (64, 24), (41, 30), (40, 20), (40, 10), (width, height)]:
             tmux("resize-window", "-x", str(w), "-y", str(h))
-            lyrics = see(tabs, size=h)
-            assert "07 / 24" in lyrics and "80%" in lyrics, lyrics
+            # tmux can resize the previous frame before the player redraws.
+            lyrics = see((tabs, "07 / 24", "80%", "Twin Rivers", "01:17"), size=h)
             if (w, h) != (width, height):
                 assert lyrics.index("Twin Rivers") < lyrics.index(tabs) < lyrics.index("01:17"), lyrics
         for w, h in [(39, 41), (30, 10), (20, 10), (19, 41), (30, 11), (width, height)]:
             tmux("resize-window", "-x", str(w), "-y", str(h))
             if w < 20:
-                see("Minimum 20 x 10", size=h)
+                see("Minimum 40 x 20", size=h)
             elif w < 30:
                 titles = see("Twin Rivers", size=h)
                 assert "80%" in titles and "Lyrics" not in titles, titles

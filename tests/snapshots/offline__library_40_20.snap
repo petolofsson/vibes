@@ -1,0 +1,24 @@
+---
+source: tests/offline.rs
+expression: "screen(&a, true)"
+---
+ vibes    Playlists  Browse  Info  DEMO
++ > LIBRARY - 01 / 37 -----------------+
+| Saved music and artists              |
+| ------------------------------------ |
+>>    01  Night Lines            Album |
+|     02  海辺の駅 🚉            03:31 |
+|     03  Café sur la mer        03:32 |
+|     04  موج البحر              03:33 |
++-Lyrics | Comments | Related | Queue-->
+|                                      |
+|  01:11  Hands on the rail           ||
+| >01:17  Count every window          #|
+|  01:23  Watch the light turn pale   ||
+|  01:38  Wheels on the wire          ||
+|                                      |
++--------------------------------------+
+| 01:18  ======|--------------- -03:00 |
+|  <  II   >    Window Seat  ###-  80% |
++--------------------------------------+
+ WASD nav   Space play/pause    ^C quit

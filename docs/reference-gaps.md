@@ -4,7 +4,7 @@ Reviewed public [overview](https://github.com/peternaame-boop/ytm-player#feature
 
 **Offline** identifies the subset exercised by the Phase 1 [workflow tests](../tests/offline.rs) and [command tests](../tests/cli.rs). The default demo simulates transport. [Local playback](../README.md#play-local-files-on-linux) is opt-in. **Deferred** has a proposed phase, **blocked** needs external evidence, **unsupported** has no planned route under the current constraints. A dash in the comparison means no claim established from the reviewed pages.
 
-| Workflow | Reference observation | vibes status | Planned behavior or reason |
+| Workflow | Reference observation | Vibes status | Planned behavior or reason |
 |---|---|---|---|
 | Setup | Cookie discovery or manual headers | Offline · partial | [Readiness and configured keys](troubleshooting.md#service-availability) only. No browser scanning or raw credential entry |
 | Secure login and account change | Account selection | Preview · C2 open | [Desktop login](authentication.md) confirmed on one account in read-only mode. Verify the default comments grant live. Synthetic renewal passed. Check [remembered sign-in](authentication.md#remember-a-sign-in) across two real launches |

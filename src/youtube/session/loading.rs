@@ -64,6 +64,43 @@ impl Loading {
         self.tails.contains_key(&key)
     }
 
+    fn discard_tail(&mut self, key: usize) {
+        self.tails.remove(&key);
+        if self.active.as_ref().is_some_and(|(k, _)| *k == key) {
+            self.active = None;
+        }
+        if self.ended.is_some_and(|(k, _)| k == key) {
+            self.ended = None;
+        }
+    }
+
+    // A confirmed save has a complete, newer list. Retire only reads for
+    // that destination, including a first open started while saving.
+    pub fn saved(&mut self, app: &mut App, library: &Library, source: &super::Source) {
+        self.preload.invalidate();
+        let Some(display) = library.cached(source) else {
+            return;
+        };
+        if let Some(key) = display.key {
+            self.discard_tail(key);
+        }
+        if let Some(MusicRequest::Entries { collection, index }) =
+            self.open.as_ref().map(|open| &open.request)
+            && library
+                .entries(*collection, *index)
+                .is_some_and(|q| &q.source == source)
+        {
+            if app.music_page().is_some_and(|p| !p.songs())
+                && let Some(parent) = library.display(*collection)
+            {
+                app.show_music_parent(parent, *index);
+            }
+            self.open = None;
+            app.set_music_loading(None);
+            app.show_music(display);
+        }
+    }
+
     pub fn reopen(&mut self, key: usize) {
         if let Some(tail) = self.tails.get_mut(&key) {
             tail.paused = false;
@@ -374,13 +411,7 @@ impl Loading {
                         self.collection_updated = true;
                         self.preload.invalidate();
                     }
-                    self.tails.remove(&key);
-                    if self.active.as_ref().is_some_and(|(k, _)| *k == key) {
-                        self.active = None;
-                    }
-                    if self.ended.is_some_and(|(k, _)| k == key) {
-                        self.ended = None;
-                    }
+                    self.discard_tail(key);
                     app.notice = if root {
                         "Playlists synchronized"
                     } else {

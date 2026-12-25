@@ -37,7 +37,7 @@ def run(binary, env, name, *options, minimum=1):
 
 
 def timings(binary, env):
-    log = check_diagnostics(binary, env)
+    log, recoveries = check_diagnostics(binary, env)
     rows = {}
 
     def record(name, values, count=5):
@@ -93,12 +93,13 @@ def timings(binary, env):
         transition("slow." + opening, output, f"opening={opening}")
 
     decoders, _ = run(binary, env, DIRECT, "--ignored", "--skip", "resolver_preflight", minimum=4)
-    transfers, output = run(binary, env, TRANSFER, "--include-ignored", "--skip", "measurements", minimum=25)
+    transfers, output = run(binary, env, TRANSFER, "--include-ignored", "--skip", "measurements",
+                            "--skip", TRANSFER + "mid_song_", minimum=24)
     add("saved.cold_decoder", output, "saved_us=")
     for container in ("webm", "mp4"):
         add("buffered_1_to_3." + container, output, f"{container} buffered_1_to_3_us=", 1)
     add("refill_to_5", output, "refill_to_5_us=", 1)
-    return dict(decoder_tests=decoders, transfer_tests=transfers, samples_us=rows,
+    return dict(decoder_tests=decoders, transfer_tests=transfers + recoveries, samples_us=rows,
                 resolver_rss_kib=resolver_rss,
                 summary_us={name: stats(v) for name, v in rows.items()}, simulated_log=log)
 
@@ -113,11 +114,36 @@ def check_refresh_summary():
              marker(8, "decoder_ready"), marker(12, "playing")]
     check(log_summary(saved)["milliseconds"]["switch.cache.playing"] == stats([12]),
           "Missing cached switch")
+    for lookup, stop in ((2, 3), (3, 2)):
+        overlap = [marker(lookup, "lookup_ready"), marker(stop, "previous_stopped")]
+        metrics = log_summary(saved[:1] + sorted(overlap) + saved[1:])["milliseconds"]
+        check(metrics["switch.cache.lookup_ready"] == stats([lookup])
+              and metrics["switch.cache.previous_stopped"] == stats([stop])
+              and metrics["switch.cache.lookup_and_stop"] == stats([4])
+              and metrics["switch.cache.playing"] == stats([12]), "Incorrect switch overlap")
+        for invalid in (overlap[:1], sorted(overlap, reverse=True), overlap[:1] * 2):
+            check(not log_summary(saved[:1] + invalid + saved[1:])["milliseconds"],
+                  "Incomplete or out-of-order switch counted")
     rejected = [marker(0, "start"), marker(20, "link_ready"),
                 marker(30, "link_denied", "WARN", "stream_refresh")]
     success = [marker(40, "availability_wait"), marker(60, "link_ready"),
                marker(80, "decoder_ready"), marker(85, "playing")]
     summary = log_summary(rejected + success)
+    recover = rejected[-1:] + [marker(31, "recover")]
+    for state in ("playing", "paused"):
+        metrics = log_summary(recover + success[:-1] + [marker(85, state)])["milliseconds"]
+        check(metrics[f"recover.link.{state}"] == stats([54])
+              and metrics["recover.link.wait_and_lookup"] == stats([29]), "Missing first recovery")
+    for interruption in (marker(34, "link_denied", "ERROR"), marker(34, "seek")):
+        check(not log_summary(recover + [interruption] + success)["milliseconds"],
+              "Interrupted recovery counted")
+    resume = [marker(32, "denied_both_formats", "WARN", "stream_refresh"), marker(35, "resume")]
+    metrics = log_summary(recover + resume + success)["milliseconds"]
+    check(metrics["resume.link.playing"] == stats([50])
+          and metrics["resume.link.wait_and_lookup"] == stats([25])
+          and not any(k.startswith("recover.") for k in metrics), "Incorrect final resume")
+    check(not log_summary(resume + [marker(36, "denied_after_resume", "ERROR")]
+                          + success)["milliseconds"], "Failed resume counted")
     check(summary["milliseconds"] == {
         "start.refresh.link." + key: stats([value])
         for key, value in dict(playing=85, before_refresh=30, refresh_to_link=30,
@@ -136,15 +162,19 @@ def check_diagnostics(binary, env):
     with tempfile.TemporaryDirectory(dir="target") as folder:
         root = Path(folder).resolve()
         name = TRANSFER + "timing_log_distinguishes_a_failed_switch_from_a_successful_seek"
-        run(binary, dict(env, XDG_STATE_HOME=str(root), HOME=str(root), VIBES_TEST_TIMING_CHILD="1"),
-            name, "--ignored", "--exact")
+        child = dict(env, XDG_STATE_HOME=str(root), HOME=str(root), VIBES_TEST_TIMING_CHILD="1")
+        run(binary, child, name, "--ignored", "--exact")
+        recoveries, _ = run(binary, child, TRANSFER + "mid_song_", "--ignored", minimum=4)
         log = live_log(root)
     metrics = log["milliseconds"]
-    check(log["diagnostics"] == {"stream.rate_limited": 1}
-          and metrics.get("start.intro.playing", {}).get("n") == 1
+    check(log["diagnostics"] == {"stream.rate_limited": 1, "stream_refresh.link_denied": 4,
+                                 "stream_refresh.denied_both_formats": 3, "stream.denied_after_resume": 1}
+          and metrics.get("start.intro.playing", {}).get("n") == 5
           and metrics.get("seek.playing", {}).get("n") == 1
+          and metrics.get("recover.link.playing", {}).get("n") == 1
+          and metrics.get("resume.link.playing", {}).get("n") == 1
           and not any(k.startswith("switch") for k in metrics), f"Incorrect synthetic diagnostics {log}")
-    return log
+    return log, recoveries
 
 
 def memory(directory, seconds, track):
@@ -207,21 +237,30 @@ def log_summary(lines):
         except ValueError:
             case = None
             continue
-        if level == "TIMING" and code in ("start", "switch", "advance", "seek"):
+        if level == "TIMING" and code in ("start", "switch", "advance", "seek", "recover", "resume"):
             case, start, stages, refresh = code, now, [], None
+            overlap, last = {}, 0
         elif case:
             elapsed = round((now - start).total_seconds() * 1000)
-            if elapsed < (stages[-1] if stages else (refresh or 0)) or elapsed > 120000:
+            if elapsed < last or elapsed > 120000:
                 case = None
-            elif level == "WARN":
+                continue
+            last = elapsed
+            if level == "WARN":
                 # One foreground refresh can replace an already opened link.
                 # Preserve the original start, but reset the failed attempt's stages.
-                if case == "seek" or refresh is not None:
+                if case.split(".")[0] in ("seek", "recover", "resume") or refresh is not None:
                     case = None
                 else:
                     case = case.split(".")[0] + ".refresh"
                     refresh, stages = elapsed, []
+            elif case == "switch" and code in ("lookup_ready", "previous_stopped") and code not in overlap:
+                overlap[code] = elapsed
             elif code in ("intro_ready", "link_ready", "cache_ready") and not stages and case != "seek":
+                # Older logs contain neither completion. Never infer one from the other.
+                if len(overlap) == 1:
+                    case = None
+                    continue
                 case += "." + code.removesuffix("_ready")
                 stages.append(elapsed)
             elif code == "decoder_ready" and len(stages) == 1:
@@ -229,7 +268,11 @@ def log_summary(lines):
             elif code in ("playing", "paused") and (case == "seek" or len(stages) == 2):
                 values[f"{case}.{code}"].append(elapsed)
                 if stages:
-                    if refresh is None:
+                    for name, value in overlap.items():
+                        values[f"{case}.{name}"].append(value)
+                    if case.startswith(("recover.", "resume.")):
+                        values[f"{case}.wait_and_lookup"].append(stages[0])
+                    elif refresh is None:
                         values[f"{case}.lookup_and_stop"].append(stages[0])
                     else:
                         values[f"{case}.before_refresh"].append(refresh)

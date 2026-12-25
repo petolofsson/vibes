@@ -82,6 +82,7 @@ impl Attempt {
         let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
             .map_err(|_| Error::Callback)?;
         url.query_pairs_mut().extend_pairs([
+            ("hl", "en"),
             ("response_type", "code"),
             ("client_id", &client.client_id),
             ("redirect_uri", redirect),
@@ -145,7 +146,7 @@ impl Attempt {
                 }
             } else if launched && let Some(result) = callback(&path, &self.state) {
                 // Remove the authorization query from the active history entry where supported.
-                reply(&mut stream, "200 OK", "<!doctype html><meta charset=utf-8><title>vibes</title><script>history.replaceState(null,'','/')</script>Return to vibes in your terminal to check sign-in. You can close this tab.").await;
+                reply(&mut stream, "200 OK", "<!doctype html><meta charset=utf-8><title>Vibes</title><script>history.replaceState(null,'','/')</script>Return to Vibes in your terminal to check sign-in. You can close this tab.").await;
                 return Ok(Grant {
                     code: result?,
                     verifier: self.verifier,
@@ -155,7 +156,7 @@ impl Attempt {
                 reply(
                     &mut stream,
                     "400 Bad Request",
-                    "Invalid request. Check the link in vibes.",
+                    "Invalid request. Check the link in Vibes.",
                 )
                 .await;
             }
@@ -333,6 +334,7 @@ mod tests {
             .query_pairs()
             .collect::<std::collections::HashMap<_, _>>();
         assert_eq!(query["access_type"], "offline");
+        assert_eq!(query["hl"], "en");
         assert_eq!(query["prompt"], "consent select_account");
         assert_eq!(query["scope"], SCOPE);
         assert_eq!(query["code_challenge_method"], "S256");

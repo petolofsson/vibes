@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import subprocess
 import sys
 import tempfile
 import termios
@@ -48,10 +49,40 @@ def run(env, args, steps, width=80, height=24):
         os.close(tty)
 
 
+def check_single_player(env):
+    """Reserve the player before source selection. A hard exit releases it."""
+    master, tty = pty.openpty()
+    termios.tcsetwinsize(tty, (24, 80))
+    owner = spawn_pty([BINARY, "--plain"], tty, env)
+    try:
+        screen = bytearray()
+        for _ in range(25):
+            screen.extend(drain(master, .08))
+            if b"Choose your music source" in screen:
+                break
+        assert b"Choose your music source" in screen
+        for args in ([], ["--youtube"], ["login", "--browser-player"], ["play", "./missing.wav"]):
+            result = subprocess.run([BINARY, *args], env=env, stdin=tty, stdout=tty,
+                                    stderr=subprocess.PIPE, timeout=3, start_new_session=True)
+            assert result.returncode == 5 and b"already running" in result.stderr, args
+        # A picker has no active command listener. The client must still try.
+        for args in (["now"], ["volume", "5"]):
+            result = subprocess.run([BINARY, "--json", *args], env=env, capture_output=True, timeout=4)
+            assert json.loads(result.stdout)["error"]["code"] == "no_session"
+        assert owner.poll() is None
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+        owner.wait()
+        os.close(master)
+        os.close(tty)
+    run(env, [], [(b"", b"Choose your music source"), (b"\x1b", None)])
+
+
 def check(root):
     # Sharing directories also checks the initial config watch on macOS.
     env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(root),
-               XDG_CACHE_HOME=str(root), NO_COLOR="1")
+               XDG_CACHE_HOME=str(root), XDG_RUNTIME_DIR=str(root), NO_COLOR="1")
     for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
         env.pop(key, None)
     directory = (root / "Library/Application Support" if sys.platform == "darwin" else root) / "vibes"
@@ -60,6 +91,8 @@ def check(root):
     demo = (b"", b"OFFLINE DEMO")
     cancel = (b"\x1b", None)
     quit_player = (b"\x03\r", None)
+    if sys.platform == "linux":
+        check_single_player(env)
     run(env, [], [welcome, (b"\r", b"vibes login --check"), cancel], 40, 10)
     assert not saved.exists()
     run(env, [], [welcome, (b"s", b"> Local music"), (b"s\r", b"OFFLINE DEMO"),

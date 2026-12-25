@@ -669,6 +669,7 @@ mod tests {
         let mut config = Config::default();
         config.ui.theme = vibes::config::Theme::Rose;
         let access = Access {
+            personal: false,
             private_audio: true,
             comments: true,
             cache: true,
@@ -682,6 +683,8 @@ mod tests {
             (94, 35),
             (123, 36),
             (112, 24),
+            (40, 20),
+            (60, 16),
             (80, 24),
             (127, 35),
         ] {

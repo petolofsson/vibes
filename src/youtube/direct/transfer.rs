@@ -579,26 +579,39 @@ impl Stream {
         &self.source.url
     }
 
-    pub(super) fn buffer(&self) -> Result<(Buffered, watch::Sender<Vec<u8>>), Error> {
-        // The header checks cap the complete encoded track at MAX_AUDIO.
-        let mut data = Vec::new();
-        data.try_reserve_exact(self.audio.total as usize)
+    pub(super) fn buffer(self) -> Result<(Buffered, Download), Error> {
+        // Promote the validated prefix into the one playback buffer. The
+        // allocator can grow it in place, and a complete intro needs no copy.
+        let mut data = self.prefix;
+        data.try_reserve_exact(self.audio.total as usize - data.len())
             .map_err(|_| Stop("buffer_alloc", "Not enough memory to buffer song"))?;
-        data.extend_from_slice(&self.prefix);
-        let (writer, bytes) = watch::channel(data);
-        Ok((
-            Buffered {
-                format: self.audio.format,
-                duration: super::duration_hint(&self.source.url),
-                bytes,
-            },
-            writer,
-        ))
+        let (data, bytes) = watch::channel(data);
+        let track = Buffered {
+            format: self.audio.format,
+            duration: super::duration_hint(&self.source.url),
+            bytes,
+        };
+        let download = Download {
+            source: self.source,
+            audio: self.audio,
+            first: self.first,
+            data,
+        };
+        Ok((track, download))
     }
+}
 
+// The response and its writer move together. Dropping this side signals EOF.
+pub(super) struct Download {
+    source: Source,
+    audio: Audio,
+    first: Option<Part>,
+    data: watch::Sender<Vec<u8>>,
+}
+
+impl Download {
     pub(super) async fn fill(
         self,
-        data: watch::Sender<Vec<u8>>,
         retries: &mut Retries,
         mut progress: impl FnMut(u8),
     ) -> Result<(), Error> {
@@ -606,10 +619,9 @@ impl Stream {
             mut source,
             audio,
             first: mut initial,
-            prefix,
+            data,
         } = self;
-        let mut offset = prefix.len() as u64;
-        drop(prefix);
+        let mut offset = data.borrow().len() as u64;
         let mut percent = (offset * 100 / audio.total) as u8;
         progress(percent);
         while offset < audio.total {

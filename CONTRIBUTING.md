@@ -1,4 +1,4 @@
-# Working on vibes
+# Working on Vibes
 
 ## Issue or pull request?
 

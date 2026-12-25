@@ -32,6 +32,8 @@ const TEMP: &str = "playlists-v1.tmp";
 const MAX_BYTES: u64 = 24 * 1024 * 1024;
 const TTL: u64 = 7 * 86400;
 const MENU_TTL: u64 = 86400;
+// Older snapshots can contain headings selected by the browser's locale.
+const MENU_PREFIX: &str = "en:";
 const COOLDOWN: u64 = 300;
 // A matching count and etag can still hide a reorder. Audit IDs on open
 // at most once a day, not on every trip through a large playlist.
@@ -285,8 +287,10 @@ impl Cache {
             }
         };
         let stored = data.menus.len();
-        data.menus
-            .retain(|name, menu| browse::GROUPS.contains(&name.as_str()) && menu.fresh(created));
+        data.menus.retain(|key, menu| {
+            let name = key.strip_prefix(MENU_PREFIX).unwrap_or(key);
+            browse::GROUPS.contains(&name) && menu.fresh(created)
+        });
         Ok(Self {
             dir: Arc::new(dir),
             dirty: stored != data.menus.len(),
@@ -296,7 +300,8 @@ impl Cache {
     }
 
     pub fn menu(&self, group: usize) -> Option<&str> {
-        let saved = self.data.menus.get(*browse::GROUPS.get(group)?)?;
+        let name = browse::GROUPS.get(group)?;
+        let saved = self.data.menus.get(&format!("{MENU_PREFIX}{name}"))?;
         saved.fresh(now()).then_some(&saved.body)
     }
 
@@ -306,7 +311,7 @@ impl Cache {
             && body.len() <= 256 * 1024
         {
             self.data.menus.insert(
-                (*name).into(),
+                format!("{MENU_PREFIX}{name}"),
                 SavedMenu {
                     checked: now(),
                     body,
@@ -449,6 +454,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn untagged_browse_headings_are_skipped_without_losing_playlists() {
+        let (_home, path, mut cache) = fixture();
+        cache.data.menus.insert(
+            "Home".into(),
+            SavedMenu {
+                checked: now(),
+                body: "Lyssna igen".into(),
+            },
+        );
+        cache.checkpoint(true).await.unwrap();
+        drop(cache);
+        let mut cache = Cache::open(&path, owner("client", "one")).unwrap();
+        assert!(cache.get(&Source::Playlists).is_some());
+        assert!(cache.menu(0).is_none());
+        cache.record_menu(0, "Listen again".into());
+        assert_eq!(cache.menu(0), Some("Listen again"));
+    }
+
+    #[tokio::test]
     async fn browse_survives_restart_and_expires_independently_of_playlists() {
         let (_home, path, mut cache) = fixture();
         cache.record_menu(0, "home".into());
@@ -459,13 +483,13 @@ mod tests {
         assert_eq!(cache.menu(0), Some("home"));
         assert_eq!(cache.menu(1), Some("explore"));
         assert_eq!(cache.menu(2), None);
-        cache.data.menus.get_mut("Home").unwrap().checked = now() - MENU_TTL;
+        cache.data.menus.get_mut("en:Home").unwrap().checked = now() - MENU_TTL;
         assert!(cache.menu(0).is_none());
         cache.record_menu(2, "charts".into());
         cache.checkpoint(true).await.unwrap();
         drop(cache);
         let cache = Cache::open(&path, owner("client", "one")).unwrap();
-        assert!(!cache.data.menus.contains_key("Home"));
+        assert!(!cache.data.menus.contains_key("en:Home"));
         assert_eq!(cache.menu(2), Some("charts"));
         assert!(cache.get(&Source::Playlists).is_some());
         drop(cache);

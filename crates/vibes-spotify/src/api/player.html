@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vibes · Playback test</title>
+<title>Vibes · Playback test</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}body{margin:0;background:#211717;color:#f0dfd5;font:16px/1.5 system-ui,sans-serif}
@@ -100,7 +100,7 @@ function failure() {
   clearInterval(timer);
   el('player').hidden = true;
   sdk.pause().catch(()=>{});
-  status('Playback failed. Select a track again in vibes.');
+  status('Playback failed. Select a track again in Vibes.');
   report(seq,'failed');
 }
 async function observe() {
@@ -182,14 +182,14 @@ function enable() {
   sdk.activateElement().then(() => {
     if (!valid()) return;
     enabled = true; el('intro').hidden = el('enable').hidden = true;
-    status('Return to the vibes terminal. Keep this tab open for audio.'); report(0,'ready');
+    status('Return to the Vibes terminal. Keep this tab open for audio.'); report(0,'ready');
   }).catch(() => stop('Audio blocked. Allow protected playback and restart.'));
 }
 el('enable').onclick = enable;
 window.onSpotifyWebPlaybackSDKReady = async () => {
   if (!valid()) return;
   try {
-    sdk = new Spotify.Player({name:'vibes browser test',volume:0.25,getOAuthToken:cb=>{if(valid())cb(token);}});
+    sdk = new Spotify.Player({name:'Vibes browser test',volume:0.25,getOAuthToken:cb=>{if(valid())cb(token);}});
     sdk.addListener('ready',({device_id:id})=>{
       if (!valid() || !/^[a-zA-Z0-9_-]{1,128}$/.test(id || '')) return stop('Invalid browser device.');
       device=id; el('enable').disabled=false; status('Ready. Enable audio, then return to the terminal.');

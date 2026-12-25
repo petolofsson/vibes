@@ -122,6 +122,17 @@ def fixtures():
     mix = query(station, dict(kind="refill", seeds=[a["id"], b["id"], a["id"]]))
     assert station.seeds == [a["id"], b["id"]]
     assert len(mix) == 2 and {item["id"] for item in mix} == {a["id"], b["id"]}
+    class RankedStation:
+        def get_watch_playlist(self, *, videoId, radio, limit):
+            assert radio and limit == 1
+            if videoId == a["id"]:
+                return {"tracks": [song, dict(song, videoId="00000000000"), other]}
+            return {"tracks": [other, dict(song, videoId="11111111111"), dict(song, videoId="22222222222")]}
+
+    with patch.dict(execute.__globals__, client=lambda **kwargs: RankedStation(),
+                    browser_session=lambda _: {}, verify_channel=lambda yt, channel: None):
+        ranked = execute(dict(kind="refill", seeds=[a["id"], b["id"]]), "UC" + "A" * 22, b"fixture")
+        assert [item["id"] for item in ranked] == [a["id"], b["id"], "00000000000", "11111111111", "22222222222"]
     music.home = [video, {"playlistId": "PL0123456789"}]
     assert query(music, dict(kind="picks")) == [b]
     music.home = [{"browseId": "MPRE1234"}]

@@ -98,7 +98,7 @@ fn template(map: Keymap) -> String {
         Keymap::Vim => "vim",
     };
     let mut text = format!(
-        "# vibes — keyboard shortcuts\nschema_version = 1\n\n[ui]\nkeymap = \"{name}\"\npadding = true\n\
+        "# Vibes — keyboard shortcuts\nschema_version = 1\n\n[ui]\nkeymap = \"{name}\"\npadding = true\n\
         # Choose terminal, rose, absinthe, azur, dore, ambre or cassis.\n\
         theme = \"terminal\"\n\
         # Enable playback icons if your terminal uses a Nerd Font.\n\

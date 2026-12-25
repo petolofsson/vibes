@@ -12,6 +12,7 @@ mod inline;
 mod left_sidebar;
 mod list;
 mod meter;
+mod palette;
 mod playbar;
 mod search;
 mod surface;
@@ -19,7 +20,7 @@ mod top_menu;
 use crate::{
     actions::Action::{self, *},
     app::{
-        App, Editor, Layer,
+        App, Editor, Layer, MIN_HEIGHT, MIN_WIDTH,
         mouse::{HitMap, Target},
     },
     clock,
@@ -38,151 +39,14 @@ pub use surface::{Surface, Surfaces};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-#[derive(Clone, Copy)]
-struct Palette {
-    base: Style,
-    panel: Style,
-    bar: Style,
-    text: Style,
-    soft: Style,
-    rule: Style,
-    focus: Style,
-    label: Style,
-    select: Style,
-    playing: Style,
-    marked: Style,
-    brand: Style,
-    play: Style,
-    pause: Style,
-    chrome: Style,
-    cursor: Style,
-}
-
-impl Palette {
-    fn feedback(self, buf: &mut Buffer, rect: Rect, pressed: bool) {
-        let selected = Some(buf[rect.as_position()].bg) == self.bar.bg;
-        buf.set_style(rect, self.feedback_style(selected, pressed));
-    }
-
-    fn feedback_style(self, selected: bool, pressed: bool) -> Style {
-        if pressed {
-            match (self.base.bg, self.brand.fg) {
-                (Some(bg @ Color::Rgb(..)), Some(accent)) => Style::new().fg(bg).bg(accent).bold(),
-                _ => Style::new().reversed().bold().underlined(),
-            }
-        } else if let Some(hover) = surface::tint(self.panel.bg, self.bar.bg, 4) {
-            // Keep the selection visible when hovering over the current row.
-            if selected {
-                Style::new().bg(surface::tint(self.bar.bg, self.brand.fg, 1).unwrap_or(hover))
-            } else {
-                Style::new().bg(hover)
-            }
-        } else {
-            Style::new().underlined()
-        }
-    }
-
-    fn new(theme: Theme, config: &crate::config::Config, no_color: bool) -> Self {
-        Self::transition(theme, theme, 8, config, no_color)
-    }
-
-    fn transition(
-        original: Theme,
-        theme: Theme,
-        strength: u16,
-        config: &crate::config::Config,
-        no_color: bool,
-    ) -> Self {
-        use Color::*;
-        let make = |fg| Style::new().fg(fg);
-        if no_color {
-            return Self {
-                base: Style::reset(),
-                panel: Style::reset(),
-                bar: Style::reset(),
-                text: Style::new(),
-                soft: Style::new(),
-                rule: Style::new(),
-                focus: Style::new().bold(),
-                label: Style::new().bold().reversed(),
-                select: Style::new().reversed(),
-                playing: Style::new().bold(),
-                marked: Style::new().bold(),
-                brand: Style::new(),
-                play: Style::new().bold(),
-                pause: Style::new(),
-                chrome: Style::new(),
-                cursor: Style::new().reversed(),
-            };
-        }
-        if theme == Theme::Terminal {
-            let roles = &config.roles;
-            let focus = make(roles.focus.map_or(Red, |c| c.0));
-            let select = make(roles.selection.map_or(Magenta, |c| c.0)).bold();
-            let playing = make(roles.playing.map_or(Green, |c| c.0));
-            return Self {
-                base: Style::reset(),
-                panel: Style::reset(),
-                bar: Style::reset(),
-                text: make(Reset),
-                soft: make(Reset),
-                rule: make(DarkGray),
-                focus: focus.bold(),
-                label: focus.bold(),
-                select,
-                playing,
-                marked: make(roles.marked.map_or(Yellow, |c| c.0)).bold(),
-                brand: focus,
-                play: playing,
-                pause: focus,
-                chrome: make(Reset),
-                cursor: select,
-            };
-        }
-        let base = original.colors();
-        let c = theme.colors();
-        let color = |value: u32| {
-            let [_, r, g, b] = value.to_be_bytes();
-            Rgb(r, g, b)
-        };
-        let rgb = |from, to| {
-            let target = color(to);
-            if strength == 8 {
-                target
-            } else {
-                surface::tint(Some(color(from)), Some(target), strength).unwrap_or(target)
-            }
-        };
-        let text = make(rgb(base.foreground, c.foreground));
-        let accent = make(rgb(base.primary, c.primary));
-        Self {
-            base: text.bg(rgb(base.base, c.base)),
-            panel: text.bg(rgb(base.panel, c.panel)),
-            bar: text.bg(rgb(base.selection, c.selection)),
-            text,
-            soft: make(rgb(base.subtext, c.subtext)),
-            rule: make(rgb(base.border, c.border)),
-            focus: accent.bold(),
-            label: accent.bold(),
-            select: make(rgb(base.ansi[15], c.ansi[15]))
-                .bg(rgb(base.selection, c.selection))
-                .bold(),
-            playing: make(rgb(base.tertiary, c.tertiary)),
-            marked: make(rgb(base.secondary, c.secondary)).bold(),
-            brand: accent,
-            play: make(rgb(base.ansi[10], c.ansi[10])),
-            pause: make(rgb(base.ansi[9], c.ansi[9])),
-            chrome: make(rgb(base.muted, c.muted)),
-            cursor: accent.bold(),
-        }
-    }
-}
+use palette::Palette;
 
 struct Screen<'a> {
     buf: &'a mut Buffer,
     app: &'a App,
     p: Palette,
     area: Rect,
+    hidden_marks: usize,
     plain: bool,
     hits: &'a mut HitMap,
     surfaces: Surfaces,
@@ -209,7 +73,7 @@ pub fn render_frame(
     hits: &mut HitMap,
     graphics: bool,
 ) -> Surfaces {
-    hits.clear();
+    hits.begin_frame(app);
     let (theme, strength) = effects::theme(app);
     let p = Palette::transition(app.theme(), theme, strength, &app.config, no_color);
     let area = buf.area.inner(app.padding());
@@ -223,6 +87,7 @@ pub fn render_frame(
         app,
         p,
         area,
+        hidden_marks: app.list_view().hidden(),
         plain: app.config.ui.plain,
         hits,
         surfaces: Surfaces::default(),
@@ -603,7 +468,7 @@ impl Screen<'_> {
                 Status::Demo => "PLAY",
                 status => status.label(),
             },
-            self.p.playing,
+            self.p.playback_status(self.app.player.status),
         );
         self.put(
             0,
@@ -613,7 +478,13 @@ impl Screen<'_> {
                 .title_of(Item::Track(self.app.player.playing().track.get())),
             self.p.text,
         );
-        self.put(0, 3, self.area.width, "Minimum 20 x 10", self.p.soft);
+        self.put(
+            0,
+            3,
+            self.area.width,
+            format!("Minimum {MIN_WIDTH} x {MIN_HEIGHT}"),
+            self.p.soft,
+        );
     }
 }
 
@@ -655,7 +526,143 @@ pub fn login(
     selected: Option<usize>,
 ) -> bool {
     let rect = login_rect(buf.area, title, lines, hints);
+    if needs_reflow(buf.area, rect) {
+        return PromptPage::default()
+            .reflow(buf, config, no_color, title, lines, (hints, selected))
+            .is_some();
+    }
     draw_prompt(buf, config, no_color, title, lines, hints, (rect, selected))
+}
+
+/// Position within a reflowed prompt. Only the last page exposes actions.
+#[derive(Default)]
+pub struct PromptPage {
+    part: usize,
+    pages: usize,
+}
+
+impl PromptPage {
+    pub fn turn(&mut self, forward: bool) -> bool {
+        if self.pages <= 1 {
+            return false;
+        }
+        self.part = if forward {
+            (self.part + 1).min(self.pages - 1)
+        } else {
+            self.part.saturating_sub(1)
+        };
+        true
+    }
+
+    pub fn draw(
+        &mut self,
+        buf: &mut Buffer,
+        config: &crate::config::Config,
+        no_color: bool,
+        title: &str,
+        lines: &[&str],
+        hints: &[String],
+    ) -> bool {
+        let rect = login_rect(buf.area, title, lines, hints);
+        if needs_reflow(buf.area, rect) {
+            return self
+                .reflow(buf, config, no_color, title, lines, (hints, None))
+                .is_some();
+        }
+        *self = Self::default();
+        draw_prompt(buf, config, no_color, title, lines, hints, (rect, None))
+    }
+
+    fn reflow(
+        &mut self,
+        buf: &mut Buffer,
+        config: &crate::config::Config,
+        no_color: bool,
+        title: &str,
+        lines: &[&str],
+        (hints, selected): (&[String], Option<usize>),
+    ) -> Option<Vec<Rect>> {
+        use crate::app::info::wrap;
+        let area = buf.area;
+        let p = Palette::new(config.ui.theme, config, no_color);
+        buf.set_style(area, p.base);
+        let mut rows = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let style = if selected == Some(i) {
+                p.select
+            } else {
+                p.text
+            };
+            rows.extend(wrap(line, area.width).into_iter().map(|text| (text, style)));
+        }
+        let heading = wrap(title, area.width);
+        let mut buttons = Vec::new();
+        let (mut x, mut y) = (area.x, 0);
+        for hint in hints {
+            let width = u16::try_from(hint.width()).ok()?.min(area.width);
+            if x + width > area.right() {
+                x = area.x;
+                y += 1;
+            }
+            buttons.push(Rect::new(x, y, width, 1));
+            x += width + 3;
+        }
+        let footer = y + 1;
+        let available = usize::from(area.height.checked_sub(footer)?).checked_sub(heading.len())?;
+        if available < 2 {
+            return None;
+        }
+        let paged = rows.len() > available;
+        let per_page = available - usize::from(paged);
+        self.pages = rows.len().div_ceil(per_page).max(1);
+        self.part = self.part.min(self.pages - 1);
+        let last = self.part + 1 == self.pages;
+        let spare = available.saturating_sub(rows.len());
+        let mut row = area.y + spare.saturating_sub(2) as u16 / 2;
+        for text in heading {
+            buf.set_string(area.x, row, text, p.focus);
+            row += 1;
+        }
+        row += u16::from(spare > 0);
+        for (text, style) in rows.iter().skip(self.part * per_page).take(per_page) {
+            buf.set_string(area.x, row, *text, *style);
+            row += 1;
+        }
+        row += u16::from(spare > 1);
+        if paged {
+            let key = |action| config.format_key(config.keys.key(action));
+            let nav = format!(
+                "{}/{}  {}/{} pages  {} back",
+                self.part + 1,
+                self.pages,
+                key(Up),
+                key(Down),
+                key(Cancel)
+            );
+            buf.set_stringn(
+                area.x,
+                area.bottom() - footer - 1,
+                nav,
+                area.width.into(),
+                p.soft,
+            );
+            if !last {
+                return None;
+            }
+            row = area.bottom() - footer;
+        }
+        for (button, hint) in buttons.iter_mut().zip(hints) {
+            button.y += row;
+            buf.set_stringn(button.x, button.y, hint, button.width.into(), p.label);
+        }
+        Some(buttons)
+    }
+}
+
+fn needs_reflow(area: Rect, rect: Rect) -> bool {
+    area.width >= MIN_WIDTH
+        && area.height >= MIN_HEIGHT
+        && (area.width < rect.width || area.height < rect.height)
 }
 
 /// Return click targets only when the complete review fits on screen.
@@ -669,6 +676,9 @@ pub fn playlist_confirmation(
 ) -> Option<Vec<Rect>> {
     let compact = buf.area.width < 72 || buf.area.height < 12;
     let rect = prompt_rect(buf.area, title, lines, hints, compact);
+    if needs_reflow(buf.area, rect) {
+        return PromptPage::default().reflow(buf, config, no_color, title, lines, (hints, None));
+    }
     if !draw_prompt(buf, config, no_color, title, lines, hints, (rect, None)) {
         return None;
     }
@@ -709,7 +719,7 @@ fn draw_prompt(
             area.x,
             area.y,
             format!(
-                "Resize to {w}x{h} to continue or press {}",
+                "Resize to {MIN_WIDTH}x{MIN_HEIGHT} or {} quit",
                 config.format_key(config.keys.key(Quit))
             ),
             area.width.into(),
@@ -761,6 +771,36 @@ fn prompt_border(plain: bool) -> ratatui::symbols::border::Set<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "release timing of a filtered selection at the queue limit"]
+    fn redraw_large_selection() {
+        use crate::{navigation::LOCAL_START, playback::MAX_QUEUE};
+        let names = (0..MAX_QUEUE)
+            .map(|i| format!("Group {} song {i}", i % 2))
+            .collect();
+        let mut app = App::local(names, true, false);
+        app.resize(120, 35);
+        let view = &mut app.nav.view;
+        view.loaded = MAX_QUEUE;
+        view.filter("Group 0".into());
+        view.marks
+            .extend(LOCAL_START..LOCAL_START + MAX_QUEUE as u16);
+        assert_eq!(view.hidden(), MAX_QUEUE / 2);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 35));
+        let mut hits = HitMap::default();
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            buf.reset();
+            let start = std::time::Instant::now();
+            render_into(&mut buf, &app, false, &mut hits);
+            times.push(start.elapsed());
+            std::hint::black_box(&buf);
+        }
+        times.sort_unstable();
+        eprintln!("median redraw: {:?}", times[times.len() / 2]);
+    }
+
     #[test]
     fn dialog_right_cut_restores_background_of_exposed_continuation() {
         let mut buf = Buffer::empty(Rect::new(4, 3, 8, 1));

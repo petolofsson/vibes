@@ -13,7 +13,7 @@ enabled = true
 level = "warn"
 
 [roles]
-focus = "red"
+focus = "cyan"
 selection = "magenta"
 playing = "green"
 marked = "yellow"

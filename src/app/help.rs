@@ -68,7 +68,7 @@ impl App {
             }
             Browse | Context | Home | Library | AddSelection | RevokeAccess | LocalLyrics
             | MarkScope | Playlists | Refresh | Reload | Menu | Theme | Transliteration
-            | Related | Follow | Lyrics | Artist | Range | Meter | VibesMode
+            | Related | Follow | Lyrics | Artist | Range | Meter | VibesMode | Share
                 if self.config.keys.aliases(*action).is_empty() =>
             {
                 None
@@ -131,7 +131,15 @@ const GROUPS: &[Group] = &[
     Group {
         title: "Tracks & playlists",
         panes: &[Pane::List],
-        actions: &[AddToPlaylist, AddSelection, Range, MarkScope, Artist, Sort],
+        actions: &[
+            AddToPlaylist,
+            AddSelection,
+            Share,
+            Range,
+            MarkScope,
+            Artist,
+            Sort,
+        ],
     },
     Group {
         title: "Lyrics & info",

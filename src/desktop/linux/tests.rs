@@ -121,7 +121,7 @@ async fn private_desktop_controller() {
             Duration::from_secs(2),
         );
         let identity: String = proxy.get(ROOT, "Identity").unwrap();
-        assert_eq!(identity, "vibes");
+        assert_eq!(identity, "Vibes");
         let (): () = proxy.method_call(PLAYER, "Pause", ()).unwrap();
         let status: String = proxy.get(PLAYER, "PlaybackStatus").unwrap();
         assert_eq!(status, "Paused");

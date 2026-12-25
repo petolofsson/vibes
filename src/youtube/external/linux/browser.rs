@@ -88,7 +88,7 @@ impl Page {
             .ok()?;
         let page = Self(path);
         // SignInLink is strictly a numeric loopback origin and a base64url path.
-        write!(file, r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url={}"><title>vibes</title>Opening Google sign-in…"#, link.as_str()).ok()?;
+        write!(file, r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url={}"><title>Vibes</title>Opening Google sign-in…"#, link.as_str()).ok()?;
         Some(page)
     }
 }
@@ -96,7 +96,7 @@ impl Page {
 async fn launch(mut command: Command, page: Page) -> Option<Page> {
     let url = url::Url::from_file_path(&page.0).ok()?;
     let mut child = command.args(["--new-window", url.as_str()]).spawn().ok()?;
-    // A cold browser can outlive vibes. Only retry on a definite early failure.
+    // A cold browser can outlive Vibes. Only retry on a definite early failure.
     if let Ok(Ok(status)) = timeout(Duration::from_millis(300), child.wait()).await
         && !status.success()
     {

@@ -12,6 +12,7 @@ pub struct MenuPanel {
     pub(crate) rows: Vec<(String, Choice)>,
     generation: u64,
     selection: Option<Item>,
+    tracks: Vec<u16>,
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Choice {
@@ -28,6 +29,7 @@ pub(crate) enum Choice {
     ConfirmDelete(u16),
     Delete(u16),
     RemoveEntry(usize, u16),
+    ShareSong(u16),
     ConfirmRemove(u16, u16),
     RemoveSong(u16, u16),
     Like(u16),
@@ -58,12 +60,22 @@ fn on(value: bool) -> &'static str {
 }
 impl App {
     fn panel(&mut self, title: impl Into<String>, rows: Vec<(String, Choice)>) {
+        self.show_panel(title, rows, vec![]);
+    }
+
+    fn show_panel(
+        &mut self,
+        title: impl Into<String>,
+        rows: Vec<(String, Choice)>,
+        tracks: Vec<u16>,
+    ) {
         self.layer = Some(Layer::Panel(
             MenuPanel {
                 title: title.into(),
                 rows,
                 generation: self.nav.generation,
                 selection: self.view().selected(),
+                tracks,
             },
             0,
         ));
@@ -80,11 +92,13 @@ impl App {
     pub(super) fn open_menu(&mut self) {
         use Choice::*;
         let mut rows = vec![];
+        let mut tracks = vec![];
         let mut title = "MENU".to_string();
         if self.focus == Pane::List {
             if let Some(Item::Track(id)) = self.view().selected() {
                 title = format!("SONG   /   {}", self.title_of(Item::Track(id)));
-                let marked = self.view().marked_count();
+                tracks = self.view().edit_tracks();
+                let marked = tracks.len();
                 for (a, text) in [
                     (
                         Open,
@@ -106,6 +120,14 @@ impl App {
                         };
                         rows.push((label, Run(a)));
                     }
+                }
+                if !self.is_spotify()
+                    && self
+                        .music_page()
+                        .and_then(|p| p.row(Item::Track(id)))
+                        .is_some_and(|r| r.available)
+                {
+                    rows.push(("Share   /   Copy song link".into(), ShareSong(id)));
                 }
                 if self.public_comments()
                     && !self.is_spotify()
@@ -178,7 +200,7 @@ impl App {
         }
         rows.push(("Settings".into(), Settings));
         rows.push(("Keyboard help".into(), Run(Help)));
-        self.panel(title, rows);
+        self.show_panel(title, rows, tracks);
     }
     fn settings(&mut self) {
         use Choice::*;
@@ -351,9 +373,12 @@ impl App {
             self.layer = Some(Layer::Panel(panel, n));
             return;
         }
-        if matches!(choice, Run(_) | RemoveEntry(..))
-            && (panel.generation != self.nav.generation
-                || panel.selection != self.view().selected())
+        let group_changed = matches!(choice, Run(PlayNext | Append | AddSelection))
+            && panel.tracks != self.view().edit_tracks();
+        if group_changed
+            || matches!(choice, Run(_) | RemoveEntry(..) | ShareSong(_))
+                && (panel.generation != self.nav.generation
+                    || panel.selection != self.view().selected())
         {
             self.notice = "Selection changed. Reopen menu".into();
             return;
@@ -365,6 +390,7 @@ impl App {
             return;
         }
         match choice {
+            ShareSong(id) => self.music_request(MusicRequest::ShareLink(id)),
             RemoveEntry(page, track) => {
                 self.music_request(MusicRequest::RemoveEntry { page, track })
             }

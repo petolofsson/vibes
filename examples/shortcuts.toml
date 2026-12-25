@@ -1,4 +1,4 @@
-# Copy the desired bindings into [keys] in your vibes config.
+# Copy the desired bindings into [keys] in your Vibes config.
 schema_version = 1
 [keys]
 help = ["?"]
@@ -6,8 +6,11 @@ focus = ["d", "Tab"]
 prev_focus = ["a", "Shift+Tab"]
 add_to_playlist = ["Ctrl+A"]
 add_selection = []
+share = ["Shift+S"]
 append = ["Ctrl+N"]
 play_next = ["Ctrl+Q"]
+move_up = ["Alt+W"]
+move_down = ["Alt+S"]
 filter = ["/"]
 mark_scope = []
 local_lyrics = []

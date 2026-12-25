@@ -1,8 +1,10 @@
 # Keyboard and mouse controls
 
+These are the development defaults. The published Preview 1 uses Shift+W and Shift+S to move queue entries in the default layout. See [unreleased changes](../CHANGELOG.md#unreleased) for Share and the new Queue shortcuts.
+
 Press `?` for **Help**. Shortcuts are grouped by task. A small arrow marks the group for the focused pane. Help shows the active preset, including your overrides, and adapts to the current player mode. Resize the terminal to see one, two or three columns.
 
-Press `/` or click **Find** to search by task, action or key. Try `queue`, `Ctrl+Q`, `Shift+W` or `unbound`. A single letter looks up keys. If you remapped Filter, use that shortcut to start typing. Esc clears the search and returns to the full list. Press Esc again to close Help. Enter closes Help directly. While browsing, `?` also closes it. Use the movement keys, Page Up, Page Down, Home, End or the mouse wheel to scroll.
+Press `/` or click **Find** to search by task, action or key. Try `queue`, `Ctrl+Q`, `Shift+S` or `unbound`. A single letter looks up keys. If you remapped Filter, use that shortcut to start typing. Esc clears the search and returns to the full list. Press Esc again to close Help. Enter closes Help directly. While browsing, `?` also closes it. Use the movement keys, Page Up, Page Down, Home, End or the mouse wheel to scroll.
 
 The [three interactive prototypes](previews/keybindings/index.html#A) let you compare the **By task** design with **By pane** and **By key**. They use the bundled Left and Vim presets and ignore personal settings.
 
@@ -10,9 +12,9 @@ The [controls review](previews/keybindings/review.html) groups every configurabl
 
 In the player, **Search** queries the signed-in music service. **Filter** narrows the current list, side pane or playlist picker. Find, Search and Filter share a rounded field. In short panes the field shrinks to one row and keeps your draft visible. The bar shows a match count when the list is fully loaded and there is room.
 
-While typing a main list filter, click a match or use ↑, ↓ or the wheel to highlight it. Keep typing to refine the list. Double-click to play or right-click for the song menu without pressing Enter first. Enter applies the filter at the highlighted row. Esc cancels the draft and restores your previous selection.
+While typing a main list filter, click a match or use ↑, ↓ or the wheel to highlight it. Keep typing to refine the list. Double-click to play. Press Enter to apply the filter at the highlighted row, then F10 to open its song menu. Esc cancels the draft and restores your previous selection.
 
-Playing a song, queueing it or adding the selection to a playlist clears the filter and keeps the matched row selected. An external player request clears it when vibes hands off the song. Cancelling, opening an album, acting on the playing song from the playbar or trying to add a duplicate keeps the filter. To return to the original row, clear the query yourself.
+Playing a song, queueing it or adding the selection to a playlist clears the filter and keeps the matched row selected. An external player request clears it when Vibes hands off the song. Cancelling, opening an album, acting on the playing song from the playbar or trying to add a duplicate keeps the filter. To return to the original row, clear the query yourself.
 
 The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `⇧` for Shift. Space appears as `␣`, a Nerd Font spacebar icon or the word Space in plain mode. Commas separate aliases. A space between keys means press them in sequence. In the left-hand layout, `WASD` means lowercase `w`, `a`, `s` and `d`. A Shift symbol means hold Shift. Use `--plain` for ASCII labels.
 
@@ -25,6 +27,8 @@ The default layout is **left**. Labels use `⌃` for Ctrl, `Alt+` for Alt and `�
 | Space | Pause or resume playback |
 | Enter | Open a list, select an option or play a highlighted track |
 | `Ctrl+A` | Choose a playlist for the playing or paused song. When idle, use the main list selection |
+| ⇧S | [Copy the playing or paused song’s YouTube Music link](navigation.md#share-a-song) from any pane |
+| F10 → Share | Copy the highlighted song’s link |
 | F10 → Remove from playlist | [Review one selected entry](navigation.md#remove-from-a-playlist) in your own YouTube Music playlist. Click Remove or press Ctrl+D to confirm. Esc cancels |
 | Tab in the playlist picker | Switch between the playing song and highlighted or marked songs when they differ. Enter adds to the highlighted playlist. Esc cancels |
 | `Ctrl+Space` | Open Search in YouTube Music while signed in |
@@ -67,6 +71,8 @@ range = "Shift+V"
 
 The [bundled TOML](../src/shortcuts.toml) defines the presets. Run `vibes config init` to get a commented list of actions. Override individual entries under `[keys]` in [your config](configuration.md). The first alias drives hints. Saving updates input and Help together, including during signed-in playback. Invalid edits leave the previous bindings active.
 
+Both presets use Shift+S for [Share](navigation.md#share-a-song). Set `share = "Alt+Y"` under `[keys]` to change it or `share = []` to unbind it.
+
 ```toml
 [keys]
 help = ["F2", "?"]
@@ -108,7 +114,7 @@ Sign-in opens Playlists. Press Enter to open the highlighted playlist. The Playl
 - Info reopens on its last tab. Click Lyrics, Comments, Related or Queue. Queue is available for in-app playback and keeps your position when collapsed. From the list, press Tab and use Left or Right to cycle through the visible Info tabs. On wide layouts, click **Follow off** to resume following timed lyrics.
 - **Lyrics** follows timed lyrics in the private player. Move to a timed line and press Enter to seek. To enable local import in the signed-in player, set `local_lyrics = "F3"` under `[keys]`. It is unbound by default. Local playback still accepts `--lyrics`.
 - **Comments** shows [public threads](authentication.md#public-comments) by default. In a `--read-only` session, **+ Comment** saves a private note that disappears on exit. For public threads, Enter opens the selected comment and its replies. Scroll with the wheel or movement keys. Click **+ Comment** or **Reply** to write. Click **Submit ›** or press Down then Enter to publish immediately. Esc cancels.
-- **Related** groups song recommendations by artist match. In the in-app player, Enter adds a recommendation to Queue. Select a different track in **Queue** for **Play next** or **Remove**.
+- **Related** groups song recommendations by artist match. In the in-app player, double-click a song or press Enter to play it now. Vibes jumps to an existing queue entry or inserts the song just after the current track. Choose **+ Queue** to add it to the end without interrupting playback. Select a different track in **Queue** for **Play next** or **Remove**.
 
 Manage [Google access](authentication.md) in your browser. The optional `revoke` shortcut appears in Help only if you assign it. `remove` (⌃D) only edits Queue.
 
@@ -130,19 +136,19 @@ Ctrl-click a song to mark or unmark it. Shift-click to mark the range from the p
 | ⌃N | `append` | Add the selection to the end immediately. Press `u` or click Undo while safe |
 | ⌃Q | `play_next` | Insert the selection after the current song immediately. In Queue, move the highlighted entry there immediately |
 | c | `jump` | Find the playing entry in the queue, even when the song appears twice |
-| ⇧W / ⇧S | `move_up` / `move_down` | Move the selected queue entry one place, preserving playback |
+| Alt+W / Alt+S | `move_up` / `move_down` | Move the selected queue entry one place, preserving playback |
 | ⌃D / u | `remove` / `undo` | Remove one queue entry / undo the last safe queue edit |
 | ⌃X | `shuffle` | Shuffle upcoming entries. Toggle again to restore the original order with additions and removals |
 | ⌃U | `repeat` | Cycle off, all and one. Explicit skips override repeat-one |
 | Enter / Esc | `open` / `cancel` | Play the selected entry / return to the previous pane |
 
-In Related, `⌃N` adds the highlighted song immediately or jumps to its existing queue entry.
+In Related, `⌃N` adds the highlighted song to the end of the queue. If it’s already queued, `⌃N` or **Queued ✓** shows its position in Queue without changing playback.
 
 Removal never deletes a file. Removing the playing entry selects its successor paused, or the previous entry at the end. Moving rows while shuffled changes only the shuffled order. Undo protects an entry that has since started playing.
 
 ## Mouse
 
-Mouse input is enabled by default. Run `vibes --no-mouse` or set `mouse = false` in `[ui]` for native terminal text selection and scrolling. Tiny screens keep keyboard exits only.
+Mouse input is enabled by default. Vibes ignores right-clicks. Your terminal may still reserve mouse events while tracking is active. Run `vibes --no-mouse` or set `mouse = false` in `[ui]` for native terminal text selection and scrolling. Tiny screens keep keyboard exits only.
 
 Terminals that report movement highlight the control under the pointer. Moving within one target, including a wrapped row, causes no additional redraw. Hover leaves keyboard focus, the current selection and playback alone. Clicking the volume meter does nothing. Use the wheel instead.
 
@@ -152,11 +158,11 @@ Terminals that report movement highlight the control under the pointer. Moving w
 | Navigation | Click Playlists, Search, an edge arrow, an Info tab, the back chevron or a sidebar item |
 | Sidebar arrows | Pin Browse with `>` on the left or Info with `<` on the right. Click the reversed arrow to hide that side |
 | Sidebar dividers | Drag the line or arrow to resize. Double-click the line away from its arrow to reset that width |
-| Main list | Right-click a song to select it and open its menu. Click **Menu** in the header when visible |
-| List or queue | Click a row to select. Double-click the same row within 400 ms to open or play. Scroll over rows to move one step at a time |
+| Main list | Click a song, then click **Menu** in the header when visible or press **F10** |
+| List, Queue or Related | Click a row to select. Double-click the same row within 400 ms to open or play. Scroll over rows to move one step at a time |
 | Queue | Drag a song onto another visible queue row to move it to that position. Release outside a row to cancel. Press `u` to undo |
 | Playback modes | Hover over **Repeat** or **Shuffle** to the right of volume to see its state and shortcut. Click to change it, or use ⌃U for repeat and ⌃X for shuffle. Both shortcuts still work when the buttons are hidden. Plain text shows `RP`, `RA` or `R1` for repeat off, all or one and `SH` or `S*` for shuffle off or on |
-| Player | Click previous, play/pause or next. When space permits, **[+]** beside the title opens the picker for that song |
+| Player | Click previous, play/pause or next. **Share** copies the current YouTube Music link. When space permits, **[+]** beside the title opens the picker for that song |
 | Progress bar | Click the line or drag the dot to preview a time. Release to seek once. Paused tracks stay paused. Requires a known duration and in-app playback |
 | Volume | Scroll over the meter, percentage or mute label to move one step. The meter treats repeated wheel reports in the same direction within 20 ms as one step. On the full playbar each block spans three steps. A dot and a small square mark the intermediate steps. The percentage shows the control position. Steps 1–30 run from −60 to 0 dB in increments of about 2.07 dB. At 0% the player is silent. Scrolling preserves manual mute. Minimal shows four blocks and accepts the wheel, `+` or `-` |
 | Tracks | In the demo or local player, click **[+ Playlist]** for the selection. When signed in, use Ctrl+A and switch to the [selection](navigation.md#add-to-a-playlist) with Tab if needed. Only `play --library` saves local edits across launches |

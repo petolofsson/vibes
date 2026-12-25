@@ -61,7 +61,7 @@ pub struct Connect {
 impl Connect {
     pub async fn sign_in(attempt: Attempt, id: &str) -> Result<Self> {
         let (grant, mut socket) = attempt.callback_connection(id, CONNECT_SCOPE).await?;
-        let page = "<!doctype html><meta charset=utf-8><title>vibes</title><script>history.replaceState(null,'','/')</script>Return to vibes to choose a Spotify device. You can close this tab.";
+        let page = "<!doctype html><meta charset=utf-8><title>Vibes</title><script>history.replaceState(null,'','/')</script>Return to Vibes to choose a Spotify device. You can close this tab.";
         oauth::reply(&mut socket, "200 OK", page).await;
         let start = Instant::now();
         let Reply::Data(raw) = Request::Exchange(id, &grant).send(&mut None).await? else {

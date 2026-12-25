@@ -110,6 +110,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
     ) -> Result<Action, Error> {
         let keys = &self.config.keys;
         let mut access = Access {
+            personal: self.music_home.is_some(),
             private_audio: self.authorized_audio,
             comments: self.comments,
             cache: self.cache_client.is_some(),
@@ -118,6 +119,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
         let mut detail = None;
         let mut part = 0;
         let mut pages = 0;
+        let mut prompt = vibes::ui::PromptPage::default();
         let graphics = self.guard.as_deref().is_some_and(Guard::graphics_enabled);
         let mut controls = None;
         let mut interaction = Interaction::default();
@@ -180,17 +182,24 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             }
                             return;
                         }
+                        if !confirming {
+                            visible = prompt.draw(
+                                frame.buffer_mut(),
+                                &self.config,
+                                self.mono,
+                                title,
+                                lines,
+                                &hints,
+                            );
+                            return;
+                        }
                         visible = vibes::ui::login(
                             frame.buffer_mut(),
                             &self.config,
                             self.mono,
-                            if confirming { "Quit vibes?" } else { title },
-                            if confirming {
-                                &["Close this session?"]
-                            } else {
-                                lines
-                            },
-                            if confirming { &confirm } else { &hints },
+                            "Quit Vibes?",
+                            &["Close this session?"],
+                            &confirm,
                             None,
                         );
                     })
@@ -222,6 +231,8 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
             match event {
                 None => return Ok(Quit),
                 Some(Event::Resize(..)) => {
+                    // A page index at the previous width could skip unread lines.
+                    prompt = vibes::ui::PromptPage::default();
                     if let Some(guard) = &mut self.guard {
                         guard.invalidate_edges();
                     }
@@ -229,6 +240,28 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                     dirty = true;
                     pointer = Feedback::Idle;
                     prefix = None;
+                }
+                Some(Event::Mouse(mouse))
+                    if !confirming
+                        && self.config.ui.mouse
+                        && matches!(
+                            mouse.kind,
+                            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                        ) =>
+                {
+                    let forward = mouse.kind == MouseEventKind::ScrollDown;
+                    if detail.is_some() {
+                        part = if forward {
+                            (part + 1).min(pages.saturating_sub(1))
+                        } else {
+                            part.saturating_sub(1)
+                        };
+                        dirty = true;
+                    } else if let Some(c) = &controls {
+                        dirty = c.scroll(&mut interaction, forward, false);
+                    } else if stage.is_none() {
+                        dirty = prompt.turn(forward);
+                    }
                 }
                 Some(Event::Mouse(mouse)) if !buttons.is_empty() => {
                     let hit = buttons
@@ -262,7 +295,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                                 dirty = true;
                                 continue;
                             }
-                            Target::Terms => 0,
+                            Target::Terms => startup::PRIVACY,
                             Target::Details(i) => i,
                             Target::Accept => {
                                 self.remember = access.remember;
@@ -270,7 +303,9 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             }
                             Target::Exit => return Ok(Cancel),
                         });
-                        interaction = Interaction::default();
+                        interaction.pointer = Feedback::Idle;
+                        interaction.focus = None;
+                        dirty = true;
                         prefix = None;
                     }
                 }
@@ -293,12 +328,31 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                         } else if let Some(page) = detail {
                             (detail, part) = match action {
                                 Cancel | Help => (None, 0),
-                                Down if part + 1 < pages => (detail, part + 1),
-                                Up if part > 0 => (detail, part - 1),
-                                Down | Focus => (Some((page + 1) % 3), 0),
-                                Up | PrevFocus => (Some((page + 2) % 3), 0),
+                                Down | PageDown if part + 1 < pages => (detail, part + 1),
+                                Up | PageUp if part > 0 => (detail, part - 1),
+                                Down | Focus => (Some((page + 1) % startup::SECTION_COUNT), 0),
+                                Up | PrevFocus => (
+                                    Some(
+                                        (page + startup::SECTION_COUNT - 1)
+                                            % startup::SECTION_COUNT,
+                                    ),
+                                    0,
+                                ),
                                 _ => continue,
                             };
+                            dirty = true;
+                        } else if let Some(c) = &controls
+                            && matches!(action, Up | Down | PageUp | PageDown)
+                        {
+                            dirty |= c.scroll(
+                                &mut interaction,
+                                matches!(action, Down | PageDown),
+                                matches!(action, PageUp | PageDown),
+                            );
+                        } else if stage.is_none()
+                            && matches!(action, Up | Down | PageUp | PageDown)
+                            && prompt.turn(matches!(action, Down | PageDown))
+                        {
                             dirty = true;
                         } else if controls.is_some()
                             && action == Pause
@@ -310,7 +364,7 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                             && action == Help
                             && matches!(stage, Some(Stage::Consent { .. }))
                         {
-                            detail = Some(0);
+                            detail = Some(startup::PRIVACY);
                             dirty = true;
                         } else if let Some(c) = &controls
                             && matches!(stage, Some(Stage::Consent { .. } | Stage::Retry(_)))
@@ -325,11 +379,10 @@ impl<B: Backend, E: Stream<Item = io::Result<Event>> + Unpin> Prompt<'_, B, E> {
                                     Target::Exit => return Ok(Cancel),
                                     Target::Remember => access.remember = !access.remember,
                                     Target::Details(i) => detail = Some(i),
-                                    Target::Terms => detail = Some(0),
+                                    Target::Terms => detail = Some(startup::PRIVACY),
                                 }
                             } else {
-                                interaction.focus =
-                                    Some(c.step(interaction.focus, action == PrevFocus));
+                                c.step(&mut interaction, action == PrevFocus);
                             }
                             dirty = true;
                         } else if action == Cancel

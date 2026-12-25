@@ -80,7 +80,7 @@ impl Attempt {
 
     pub async fn receive(self, client: &str) -> Result<Grant, Error> {
         let (grant, mut socket) = self.callback_connection(client, SCOPE).await?;
-        reply(&mut socket, "200 OK", "<!doctype html><meta charset=utf-8><title>vibes</title><script>history.replaceState(null,'','/')</script>Return to the Spotify check in your terminal to check sign-in. You can close this tab.").await;
+        reply(&mut socket, "200 OK", "<!doctype html><meta charset=utf-8><title>Vibes</title><script>history.replaceState(null,'','/')</script>Return to the Spotify check in your terminal to check sign-in. You can close this tab.").await;
         Ok(grant)
     }
 

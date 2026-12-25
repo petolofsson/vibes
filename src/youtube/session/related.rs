@@ -33,19 +33,21 @@ impl Related {
         permitted: bool,
         preload: Option<u16>,
     ) {
-        let visible = app.related_target().is_some();
-        let target = app.related_target().or(preload).filter(|_| permitted);
+        let pane = app.related_target();
+        let visible = pane.is_some();
+        let target = pane.or(preload).filter(|_| permitted);
         if self.target == target && self.visible == visible {
             return;
         }
-        let reuse = self.target == target && self.read.is_some();
+        let recording = |id| library.recording(id);
+        let key = target.and_then(recording);
+        let reuse = self.read.is_some() && key.is_some() && self.target.and_then(recording) == key;
         self.visible = visible;
         self.target = target;
         if !reuse {
             self.read = None;
         }
-        let Some(id) = target else { return };
-        let Some(key) = library.track(id).and_then(|row| row.track.as_ref()) else {
+        let (Some(id), Some(key)) = (target, key) else {
             return;
         };
         if let Some(page) = self.cache.get(key) {
@@ -75,9 +77,10 @@ impl Related {
         let Some(query) = catalog::Query::new(&CatalogQuery::Picks(Some(id)), library) else {
             return;
         };
+        let account = library.browse_session.clone();
         self.read = Some(Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(350)).await;
-            query.fetch(None).await
+            query.fetch(account.as_ref()).await
         }));
     }
 
@@ -88,14 +91,14 @@ impl Related {
         let mut queued = HashMap::new();
         for entry in app.player.queue() {
             let at = entry.track.get();
-            if let Some(key) = library.track(at).and_then(|row| row.track.as_ref()) {
+            if let Some(key) = library.recording(at) {
                 queued.entry(key).or_insert(at);
             }
         }
         let mut view = page.clone();
         for (index, row) in page.rows.iter().enumerate() {
             if let Item::Track(at) = row.item
-                && let Some(key) = library.track(at).and_then(|row| row.track.as_ref())
+                && let Some(key) = library.recording(at)
                 && let Some(&known) = queued.get(key)
                 && known != at
             {
@@ -132,7 +135,7 @@ impl Related {
         let Some(id) = self.target else {
             return;
         };
-        let Some(seed) = library.track(id).and_then(|r| r.track.clone()) else {
+        let Some(seed) = library.recording(id).cloned() else {
             return;
         };
         if !self.visible {
@@ -159,5 +162,32 @@ impl Related {
             }
             Err(status) => app.display_related(id, None, status),
         }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn pending_recommendations_follow_only_the_same_recording() {
+    use futures_util::FutureExt;
+    let mut library = Library::default();
+    let row = Row {
+        title: "Same title".into(),
+        track: TrackId::parse("aZ03x-_9876".into()),
+        ..Row::default()
+    };
+    let other = Row {
+        track: TrackId::parse("bZ03x-_9876".into()),
+        ..row.clone()
+    };
+    library.radio(vec![row.clone(), row, other]).unwrap();
+    for (id, reuse) in [(2, true), (3, false)] {
+        let mut app = App::music(Default::default(), true);
+        let mut related = Related {
+            target: Some(1),
+            read: Some(Box::pin(async { Ok(vec![]) })),
+            ..Related::default()
+        };
+        related.sync(&mut app, &mut library, true, Some(id));
+        assert_eq!(related.next().now_or_never().is_some(), reuse);
     }
 }

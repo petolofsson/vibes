@@ -12,7 +12,7 @@ Use direct paths to up to 400 regular WAV, FLAC, MP3 or Ogg files. The music sta
 
 ## Find and organize songs
 
-Right-click a song in the main list or highlight it and press **F10**. The header also shows **Menu** when space permits. Use the movement keys and Enter or click a choice. Esc cancels.
+Highlight a song in the main list and press **F10**. The header also shows **Menu** when space permits. Use the movement keys and Enter or click a choice. Esc cancels.
 
 - Use **Sort by** for title, artist, album, duration or original order. `v` toggles title order. Sorting changes the view and leaves the queue alone. Missing values sort last.
 - Use `/` to match filenames, artists and albums. The player reads up to 64 KiB per file in the background. Artist and album can come from ID3, FLAC or Vorbis comments, or a filename like `Artist - Album - Title.ogg`. Duration comes from WAV, FLAC or an ID3 length tag when available. Titles use filenames.
@@ -28,7 +28,7 @@ Only `play --library` uses this file. Ordinary playback, the demo and signed-in 
 
 The private, unencrypted file is `$XDG_STATE_HOME/vibes/library/local.json` (normally `~/.local/state/vibes/library/local.json`). It contains absolute paths, playlists, likes, favourites, ratings, the history preference, any recorded starts and the queue position. The player saves imports, checks for changes every ten seconds and saves on exit. A crash can lose changes since the last save.
 
-Only one library session can write at a time. If the file fails validation, close the player and keep a private backup before restoring a known good copy. The directory and file must be accessible only to your account. To start over, close vibes and remove just `local.json`. This leaves the music in place.
+Only one library session can write at a time. If the file fails validation, close the player and keep a private backup before restoring a known good copy. The directory and file must be accessible only to your account. To start over, close Vibes and remove just `local.json`. This leaves the music in place.
 
 ## Playback settings
 
@@ -37,7 +37,7 @@ Open **Menu → Settings**. Playback choices apply to this session. The timer pa
 | Source | Sleep timer | Speed and volume normalization | Quality |
 |---|---|---|---|
 | Local files | Yes | Yes | Fixed by file |
-| Authorized YouTube audio in vibes | Yes | Yes | Best or Data saver on the next song |
+| Authorized YouTube audio in Vibes | Yes | Yes | Best or Data saver on the next song |
 | Spotify browser SDK preview | Yes | Browser controlled | Browser controlled |
 | External YouTube Music player | External | External | External |
 

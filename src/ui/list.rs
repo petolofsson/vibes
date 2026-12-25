@@ -145,8 +145,7 @@ impl Screen<'_> {
         let status = if v.range.is_some() {
             "Range".into()
         } else if !v.marks.is_empty() {
-            let hidden = v.hidden();
-            if hidden > 0 {
+            if self.hidden_marks > 0 {
                 self.selection_summary()
             } else {
                 format!("{} {} marked", self.glyph("x", "×"), v.marks.len())

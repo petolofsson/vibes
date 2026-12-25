@@ -60,11 +60,28 @@ impl Screen<'_> {
             self.put(b.x, b.y + height, b.width, "No matches", self.p.soft);
             return;
         }
+        let needs_choice = a.layer.as_ref().is_some_and(|layer| a.needs_choice(layer));
+        let height = if needs_choice {
+            self.clipped(
+                b.x,
+                b.y + height,
+                b.width,
+                if b.width >= 28 {
+                    "Titles changed. Choose again"
+                } else {
+                    "Choose again"
+                },
+                self.p.warning,
+            );
+            height + 1
+        } else {
+            height
+        };
         let rows = usize::from(b.height.saturating_sub(height));
         let offset = (selected + 1).saturating_sub(rows);
         for i in offset..(offset + rows).min(matches.len()) {
             let y = b.y + height + (i - offset) as u16;
-            let style = if i == selected {
+            let style = if i == selected && !needs_choice {
                 self.fill(b.x, y, b.width, 1, self.p.select);
                 self.put(b.x, y, 1, self.cursor(), self.p.select);
                 self.p.select

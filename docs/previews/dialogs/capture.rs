@@ -340,12 +340,14 @@ impl Gallery {
     fn account(&mut self) {
         let cfg = Config::default();
         let access = Access {
+            personal: false,
             private_audio: true,
             comments: true,
             cache: true,
             remember: true,
         };
         let basic = Access {
+            personal: false,
             private_audio: false,
             comments: false,
             cache: true,
@@ -383,41 +385,42 @@ impl Gallery {
             self.save(id, b, None)
         }
         for (id, n, a) in [
-            ("privacy", 0, access),
+            ("library-info", 0, access),
+            ("privacy", startup::PRIVACY, access),
             ("audio", 1, access),
             ("posting", 2, access),
             ("external-info", 1, basic),
             ("private-info", 2, basic),
         ] {
             let mut b = self.blank();
-            startup::details(&mut b, &cfg, false, a, n);
+            startup::details(&mut b, &cfg, false, a, n, &mut 0);
             self.save(id, b, None);
         }
         let close = (Quit, "Close");
         let back = (Cancel, "Back");
         let dismiss = [back, close];
-        let yt = "vibes   /   YouTube";
+        let yt = "Vibes   /   YouTube";
         self.prompt(
             "leave",
-            "Quit vibes?",
+            "Quit Vibes?",
             &["Close this session?"],
             &[(Open, "Quit"), back],
         );
         self.prompt(
             "remember",
-            "vibes",
+            "Vibes",
             &["Checking saved sign-in..."],
             &[close],
         );
         self.prompt(
             "opening-saved",
-            "vibes",
+            "Vibes",
             &["Opening playlists..."],
             &[close],
         );
         self.prompt(
             "personal",
-            "vibes   /   Sign in   /   Signed-in Music Browse",
+            "Vibes   /   Sign in   /   Signed-in Music Browse",
             &[
                 "Browse uses your Music session with unofficial ytmusicapi.",
                 "YouTube could restrict access or suspend your account.",
@@ -433,7 +436,7 @@ impl Gallery {
         );
         self.prompt(
             "missing",
-            "vibes   /   Signed-in Browse unavailable",
+            "Vibes   /   Signed-in Browse unavailable",
             &[
                 "Music session file missing. Check the --music-home path",
                 "No Music request was sent. Your file is unchanged.",
@@ -447,7 +450,7 @@ impl Gallery {
             }
             self.prompt(
                 if local { "lyrics" } else { "catalog" },
-                "vibes   /   YouTube Music catalog",
+                "Vibes   /   YouTube Music catalog",
                 &[
                     "This private preview uses unofficial ytmusicapi.",
                     "Continue only with provider permission for this method.",
@@ -480,9 +483,9 @@ impl Gallery {
         ] {
             self.prompt(
                 id,
-                "vibes   /   Revoke Google access?",
+                "Vibes   /   Revoke Google access?",
                 &[
-                    "Clear the playlist cache, revoke access and close vibes?",
+                    "Clear the playlist cache, revoke access and close Vibes?",
                     "This may revoke access for every app in this Google project.",
                     "Closing without revoking leaves the Google grant in place.",
                 ],
@@ -549,7 +552,7 @@ impl Gallery {
             }
             self.prompt(
                 id,
-                "vibes   /   YouTube   /   Entry details",
+                "Vibes   /   YouTube   /   Entry details",
                 if label.is_empty() {
                     &["Title", "  Unavailable", "", "Channel", "  Unavailable"]
                 } else {
@@ -567,7 +570,7 @@ impl Gallery {
                 &choices,
             )
         }
-        let title = "vibes   /   YouTube Music   /   External player";
+        let title = "Vibes   /   YouTube Music   /   External player";
         for (id, pending) in [
             ("open", "Opening the selected track in YouTube Music..."),
             ("checking", "Checking for a matching desktop player..."),
@@ -623,7 +626,7 @@ impl Gallery {
                     },
                     "",
                     "YouTube Music uses its own account and queue.",
-                    "Going back or closing vibes leaves the player open.",
+                    "Going back or closing Vibes leaves the player open.",
                 ],
                 &actions,
             )

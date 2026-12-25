@@ -8,6 +8,12 @@ use crate::{
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
+fn right_button(kind: MouseEventKind) -> bool {
+    use MouseButton::Right;
+    use MouseEventKind::*;
+    matches!(kind, Down(Right) | Drag(Right) | Up(Right))
+}
+
 /// Pointer feedback is visual only, independent of keyboard focus and selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Feedback<T> {
@@ -21,6 +27,9 @@ impl<T: Copy + Eq> Feedback<T> {
     pub fn update(&mut self, kind: MouseEventKind, hit: Option<T>) -> bool {
         use MouseButton::Left;
         use MouseEventKind::*;
+        if right_button(kind) {
+            return false;
+        }
         let next = match (kind, hit) {
             (Moved, Some(t)) => Self::Hover(t),
             (Down(Left), Some(t)) => Self::Pressed(t),
@@ -79,11 +88,17 @@ pub(crate) enum Target {
 #[derive(Default)]
 pub struct HitMap {
     targets: Vec<(Rect, Target)>,
+    // Both provider rows and queue order can change before the next paint.
+    revision: (u64, u64),
 }
 
 impl HitMap {
     pub(crate) fn clear(&mut self) {
         self.targets.clear();
+    }
+    pub(crate) fn begin_frame(&mut self, app: &App) {
+        self.clear();
+        self.revision = app.target_versions();
     }
     pub(crate) fn retain_list(&mut self) {
         self.targets.retain(|(_, target)| {
@@ -122,12 +137,20 @@ impl HitMap {
 #[derive(Default, Debug)]
 pub(super) struct Pointer {
     feedback: Feedback<(Rect, Target)>,
-    click: Option<(Pane, usize, u64)>,
+    click: Option<RowClick>,
     scrub: Option<Scrub>,
     queue_drag: Option<QueueDrag>,
     divider: Option<DividerDrag>,
     divider_click: Option<(bool, u16, u64)>,
     volume_wheel: Option<(u64, bool)>,
+}
+
+#[derive(Debug)]
+struct RowClick {
+    pane: Pane,
+    row: usize,
+    at: u64,
+    queue_revision: u64,
 }
 
 #[derive(Debug)]
@@ -216,8 +239,28 @@ impl App {
         map.targets.contains(&hit).then_some(action)
     }
 
+    fn target_versions(&self) -> (u64, u64) {
+        (self.target_revision, self.player.revision())
+    }
+
+    // Row numbers can be reused after a refresh, even between two presses
+    // on freshly painted frames. Leave independent drag captures intact.
+    pub(super) fn invalidate_targets(&mut self) {
+        self.target_revision = self.target_revision.wrapping_add(1);
+        self.pointer.click = None;
+        self.pointer.feedback = Feedback::Idle;
+    }
+
+    pub(super) fn reset_pointer(&mut self) {
+        self.invalidate_targets();
+        self.pointer = Pointer::default();
+    }
+
     pub fn mouse(&mut self, map: &HitMap, event: MouseEvent, ms: u64) -> MouseEffect {
-        if !self.config.ui.mouse || self.small() {
+        if right_button(event.kind) {
+            return MouseEffect::None;
+        }
+        if !self.config.ui.mouse || self.small() || map.revision != self.target_versions() {
             self.pointer = Pointer::default();
             return MouseEffect::None;
         }
@@ -366,9 +409,8 @@ impl App {
             if i >= self.list_view().rows.len() {
                 return false;
             }
-            if event.kind == MouseEventKind::Down(MouseButton::Right)
-                || (event.kind == MouseEventKind::Down(MouseButton::Left)
-                    && matches!(event.modifiers, KeyModifiers::CONTROL | KeyModifiers::SHIFT))
+            if event.kind == MouseEventKind::Down(MouseButton::Left)
+                && matches!(event.modifiers, KeyModifiers::CONTROL | KeyModifiers::SHIFT)
             {
                 self.modal(Some(Open), None);
             }
@@ -420,18 +462,6 @@ impl App {
                 }
                 self.pointer.click = None;
                 return true;
-            }
-            MouseEventKind::Down(MouseButton::Right) if self.layer.is_none() && !self.small() => {
-                if let Target::Row(Pane::List, i) = target
-                    && i < self.view().rows.len()
-                {
-                    self.point_at(Pane::List);
-                    self.nav.view.cursor = i;
-                    self.prefix = Prefix::default();
-                    self.open_menu();
-                    return true;
-                }
-                return false;
             }
             MouseEventKind::Down(MouseButton::Left)
                 if !matches!(target, Target::Scroll | Target::Thread | Target::Volume) => {}
@@ -541,6 +571,7 @@ impl App {
                 ) = self.layer.as_mut()
                 {
                     *cursor = i;
+                    self.choose_row();
                 } else if let Some(Layer::Help(state)) = &mut self.layer {
                     state.offset = i;
                 }
@@ -602,8 +633,12 @@ impl App {
                     Pane::Related | Pane::Comments => self.side_cursor = i,
                 }
                 if pane == Pane::Browse
-                    || last.is_some_and(|(p, row, at)| {
-                        p == pane && row == i && ms.saturating_sub(at) <= 400
+                    || last.is_some_and(|click| {
+                        click.pane == pane
+                            && click.row == i
+                            && ms.saturating_sub(click.at) <= 400
+                            && (pane != Pane::Queue
+                                || click.queue_revision == self.player.revision())
                     })
                 {
                     if pane == Pane::List && self.filtering_list() {
@@ -618,18 +653,25 @@ impl App {
                             dragged: false,
                         });
                     }
-                    self.pointer.click = Some((pane, i, ms));
+                    self.pointer.click = Some(RowClick {
+                        pane,
+                        row: i,
+                        at: ms,
+                        queue_revision: self.player.revision(),
+                    });
                 }
             }
             Target::Choice(i) => {
                 match self.layer.as_mut() {
                     Some(Layer::ConfirmQuit(_)) => {}
                     Some(
-                        Layer::Panel(_, n)
-                        | Layer::Edit(_, _, n)
-                        | Layer::Themes(n)
-                        | Layer::Playlists(n),
-                    ) => *n = i,
+                        Layer::Playlists(n)
+                        | Layer::Edit(super::Editor::Destination | super::Editor::PaneFilter, _, n),
+                    ) => {
+                        *n = i;
+                        self.choose_row();
+                    }
+                    Some(Layer::Panel(_, n) | Layer::Edit(_, _, n) | Layer::Themes(n)) => *n = i,
                     _ => return false,
                 }
                 self.modal(Some(Open), None);

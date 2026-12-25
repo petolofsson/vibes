@@ -1,4 +1,4 @@
-# vibes · Spotify first test
+# Vibes · Spotify first test
 
 This is a read-only check for **Linux x86_64**. You’ll test playlists, search and playback status. Spotify plays the music. The checker cannot control playback or change your library.
 

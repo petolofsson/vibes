@@ -111,6 +111,7 @@ impl Screen<'_> {
         let mut lines = vec![];
         let mut header = vec![];
         let mut selected = 0;
+        let mut needs_choice = false;
         let mut picker = None;
         let mut source_switch = None;
         let title;
@@ -130,6 +131,7 @@ impl Screen<'_> {
                 }
             }
             Layer::Playlists(n) | Layer::Edit(Editor::Destination, _, n) => {
+                needs_choice = a.needs_choice(layer);
                 let (source, detail, switch) = self.playlist_source();
                 header.extend([Header::Text(source), Header::Text(detail)]);
                 source_switch = switch;
@@ -168,7 +170,13 @@ impl Screen<'_> {
                 }
                 selected = *n;
                 let scope = a.destination_scope();
-                title = if a.width >= 44 {
+                title = if needs_choice {
+                    match a.width {
+                        39.. => "List changed. Choose again".into(),
+                        23.. => "Choose again".into(),
+                        _ => "Pick again".into(),
+                    }
+                } else if a.width >= 44 {
                     format!("ADD TO PLAYLIST   /   {scope}")
                 } else if a.width >= 29 {
                     format!("ADD   /   {scope}")
@@ -261,7 +269,13 @@ impl Screen<'_> {
             self.hits.add(self.rect(x, y, w, h), Target::Scroll);
         }
 
-        self.put(x + 2, y, w - 9, heading, p.label);
+        self.put(
+            x + 2,
+            y,
+            w - 9,
+            heading,
+            if needs_choice { p.warning } else { p.label },
+        );
         self.put(close, y, 5, self.glyph(" [x] ", " [×] "), p.soft);
         self.hit(close + 1, y, 3, Target::Close);
         // An empty destination list can give its first row to the no-match message.
@@ -320,7 +334,7 @@ impl Screen<'_> {
                 lines[i].as_str()
             };
             let row = first + (i - offset) as u16;
-            let style = if i == selected {
+            let style = if i == selected && !needs_choice {
                 self.fill(x + 1, row, w - 2, 1, p.select);
                 self.put(x + 1, row, 1, self.cursor(), p.select);
                 p.select

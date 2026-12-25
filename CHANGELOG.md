@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Player controls
+
+- Set any whole percentage from 0 to 100 with `vibes volume`. On Linux, a second player in the same private runtime directory exits before sign-in. CLI commands still reach the running player.
+- Press Shift+S or click **Share** to copy the current YouTube Music song link. Use **F10 → Share** for the selected song.
+- Queue moves use Alt+W and Alt+S in the default layout. Vim keeps K and J.
+- Vibes ignores right-clicks. Select a song and press F10 or click **Menu** in the header.
+- Double-click a song in Related to play it immediately. Use **+ Queue** to add it for later.
+
+### YouTube Music
+
+- The supported minimum is 40 columns by 20 rows. Scroll through the sign-in and privacy sections with the keyboard or mouse wheel. The agreement and buttons stay visible.
+- Vibes requests English interface labels and keeps the existing region. A verified [Music session](docs/authentication.md#personalized-music-home) supplied with `--music-home` personalizes Browse, Related and automatic radio for that launch.
+- Confirm **Save** to return to browsing while [playlist additions](docs/navigation.md#add-to-a-playlist) finish in the background. The player reports failures.
+- Playback recovery preserves the current queue entry and seek position after a mid-song HTTP 403. The player reuses prepared audio and pending lyrics when switching songs.
+
 ## [0.1.0-preview.1](https://github.com/petolofsson/vibes/releases/tag/v0.1.0-preview.1) · 2026-12-24
 
 The first public Linux x86-64 preview is available through [Homebrew or direct download](README.md#try-it). Try `vibes --demo` without an account. Playback requires system mpv 0.42+ at `/usr/bin/mpv`. The [YouTube Music preview](docs/authentication.md) requires your own Google Desktop client and yt-dlp. The Spotify experiment remains separate.
@@ -51,7 +68,7 @@ The first public Linux x86-64 preview is available through [Homebrew or direct d
 
 ### 2026-12-23 · Playback recovery
 
-- If two audio links are denied mid-song, vibes waits about two seconds and tries once more to resume where you left off. Pause, Stop and Skip still work during recovery.
+- If two audio links are denied mid-song, Vibes waits about two seconds and tries once more to resume where you left off. Pause, Stop and Skip still work during recovery.
 
 ### 2026-12-23 · Info tabs
 
@@ -78,7 +95,7 @@ The first public Linux x86-64 preview is available through [Homebrew or direct d
 ### 2026-12-21 · Playback defaults
 
 - YouTube Music automatically continues into radio after the last playlist song, even when the song ends before the full playlist loads. A failed radio lookup no longer disables radio for later playlists.
-- Play YouTube Music inside vibes after confirming permission. The separate Spotify playback test now asks you to choose a Spotify app or speaker. Add `--browser-player` to either launch command to use browser audio.
+- Play YouTube Music inside Vibes after confirming permission. The separate Spotify playback test now asks you to choose a Spotify app or speaker. Add `--browser-player` to either launch command to use browser audio.
 
 ### 2026-12-21 · First launch
 
@@ -133,7 +150,7 @@ The first public Linux x86-64 preview is available through [Homebrew or direct d
 
 ### 2026-12-16 · Private Spotify terminal player
 
-- The [Spotify streaming test](INSTALL_SPOTIFY_STREAM.md) now opens the shared vibes player after sign-in. Search by category, open albums and playlists, and control playback and the queue from the terminal. The test follows the terminal palette by default.
+- The [Spotify streaming test](INSTALL_SPOTIFY_STREAM.md) now opens the shared Vibes player after sign-in. Search by category, open albums and playlists, and control playback and the queue from the terminal. The test follows the terminal palette by default.
 - A browser tab runs the Spotify Web Playback SDK. The ten-minute test keeps playlist edits in memory. The read-only checker remains available separately.
 
 ### 2026-12-16 · Provider development
@@ -206,7 +223,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 - Add [For You](docs/authentication.md#personalized-music-home) for private testing with an existing ytmusicapi session and provider permission. Review the risk of account suspension each time. Public Browse remains the default.
 
-### 2026-12-13 · Returning to vibes
+### 2026-12-13 · Returning to Vibes
 
 - Add `--remember` to each login to reuse a saved sign-in and agreement for up to seven days. Successful validation opens Playlists directly. Use `vibes logout` to remove the saved sign-in locally.
 - Keep Playlists and Search in the signed-in header. Use the edge arrows for Browse and Info.
@@ -274,7 +291,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 ### 2026-12-12 · Signed-in player
 
-- Sign-in now returns to the main vibes player. Owned playlists open in the main view with a filterable picker, a continuous scrollbar and local history. The player fetches additional batches automatically and supports keyboard and wheel scrolling.
+- Sign-in now returns to the main Vibes player. Owned playlists open in the main view with a filterable picker, a continuous scrollbar and local history. The player fetches additional batches automatically and supports keyboard and wheel scrolling.
 - Restored the sidebar, Lyrics, Comments and Related in signed-in sessions. Load a local lyric file, write a private session note or explore mixes from opened playlists.
 - Transport uses `< ▶ >` or `< ⏸ >`. Pick `--theme rose` for the warm shaded player. The Ghostty and Alacritty presets share its red charcoal base.
 - Enter plays a song through the chosen playback mode. Press `i` for details. The private Linux preview shares the normal queue, transport and volume controls.
@@ -332,14 +349,14 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 - Click `>` on the lyrics or queue divider to expand the track list. Click `<` on the right frame to bring back the same pane. Shift+C works in both keymaps.
 - Added a one-cell margin around the player at 80×24 and larger. Turn it off with `padding = false` under `[ui]`. See [spacing examples](docs/themes.md#window-padding).
-- Deferred AI implementation until the rest of vibes is complete. Updated the project brief and its portable copy to revision 4.
+- Deferred AI implementation until the rest of Vibes is complete. Updated the project brief and its portable copy to revision 4.
 
 ### 2026-12-12 · Terminal logo and Phase 3 library preview
 
 - Simplified the [player](docs/previews/logo-120.png) header to a single light `vibes` label and removed the `BROWSE` heading above the sidebar. Press `?` to see the [logo](assets/vibes.png) in [Help](docs/previews/logo-help-120.png). Plain mode and long bindings hide the art.
 - Scroll over `VOL` or `MUTED` to adjust the level by five percentage points. The player shows the level while muted.
 - In `vibes login` press `g l` after sign-in for Liked videos or `g p` for owned playlists. Search, details and Back preserve the selected row.
-- Retry connection failures or unreadable pages with Enter. On expiry, vibes clears the session and offers a new sign-in. Previous searches stay closed.
+- Retry connection failures or unreadable pages with Enter. On expiry, Vibes clears the session and offers a new sign-in. Previous searches stay closed.
 
 ### 2026-12-12 · Phase 3 video details
 
@@ -388,7 +405,7 @@ Extracted read-only Spotify checks into a workspace crate. Added owner review gu
 
 ### 2026-12-12 · Phase 0 review
 
-- Adopted **vibes** as the app name and `vibes` in planned CLI examples. Preserved the original snapshot and added the [updated portable brief](vibes.html).
+- Adopted **Vibes** as the app name and `vibes` in planned CLI examples. Preserved the original snapshot and added the [updated portable brief](vibes.html).
 - Recorded A · Columns as the current choice. Added a [visual comparison](docs/previews/index.html) with six album mockups and one shared lyrics view.
 - Documented the [reference playback path](docs/feasibility.md#reference-playback) and remaining authorization and credential constraints. No live integration or application code.
 

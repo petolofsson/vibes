@@ -1,0 +1,24 @@
+---
+source: src/ui/startup.rs
+expression: second
+---
+vibes ›  [ ] Remember me  OS keyring 7d
+╭──────────────────────────────────────╮
+│ Sign in to YouTube Music             │
+│ ──────────────────────────────────── │
+│     Playlists 7 days, public Browse  │
+│     24h. Filters stay local.         ┃
+│ ──────────────────────────────────── │
+│ 02  In-app audio & lyrics / ~15s   › │
+╰──────────────────────────────────────╯
+
+╭──────────────────────────────────────╮
+│ I accept the YouTube Terms           │
+│ and Vibes privacy notice.            │
+│ I have provider permission for these │
+│ tools and this music.                │
+│ ╭─────────────────╮  ╭─────────────╮ │
+│ │ Agree & sign in │  │   Decline   │ │
+│ ╰─────────────────╯  ╰─────────────╯ │
+╰──────────────────────────────────────╯
+W/S scroll  ↵ select  ? info    Esc exit

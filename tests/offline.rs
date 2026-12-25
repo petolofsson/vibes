@@ -140,7 +140,15 @@ fn journey() {
 
 #[test]
 fn pictures() {
-    for (w, h) in [(160, 50), (120, 35), (100, 30), (80, 24), (60, 15), (1, 1)] {
+    for (w, h) in [
+        (160, 50),
+        (120, 35),
+        (100, 30),
+        (80, 24),
+        (60, 15),
+        (40, 20),
+        (1, 1),
+    ] {
         let mut a = App::default();
         a.config.ui.theme = Theme::Rose;
         a.resize(w, h);
@@ -509,11 +517,13 @@ fn browse_uses_main_list_and_notes_follow_playing_track() {
     assert_eq!(a.notes().next(), Some("A thought"));
     assert!(screen(&a, true).contains("A thought"));
     let before = a.player.playing().track.get();
-    keys(&mut a, "ge\n");
+    keys(&mut a, "ge");
+    let append = KeyEvent::new(Char('n'), KeyModifiers::CONTROL);
+    a.input(append, 0);
     assert_eq!(before, a.player.playing().track.get());
     assert_eq!(a.notes().next(), Some("A thought"));
     if a.focus != Pane::Queue {
-        keys(&mut a, "\n");
+        a.input(append, 0);
     }
     assert_eq!(a.focus, Pane::Queue);
     keys(&mut a, "\n");
@@ -612,6 +622,7 @@ fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
         (20, 10),
         (30, 10),
         (40, 10),
+        (40, 20),
         (80, 24),
         (120, 35),
     ] {
@@ -627,7 +638,7 @@ fn resize_preserves_unicode_edit_and_clips_login_even_with_offset() {
         }
         assert_eq!(
             ui::login(&mut buf, &app.config, false, "vibes", &["界"], &[], None),
-            w >= 72 && h >= 12
+            (w >= 72 && h >= 12) || (w >= 40 && h >= 20)
         );
     }
     assert!(matches!(app.layer, Some(Layer::Edit(_, ref text, _)) if text == &input));
@@ -704,7 +715,7 @@ fn narrow_player_keeps_tracks_and_restores_the_focused_pane() {
         let frame = screen(&a, false);
         assert_eq!(a.view().cursor, 3);
         assert_eq!(a.pins, pins);
-        assert_eq!(frame.contains("Minimum 20 x 10"), w < 20 || h < 10);
+        assert_eq!(frame.contains("Minimum 40 x 20"), w < 20 || h < 10);
         if a.small() {
             continue;
         }

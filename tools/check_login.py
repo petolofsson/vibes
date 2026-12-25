@@ -32,7 +32,8 @@ def check_broken_display(root, binary):
     """Keep input open while breaking only the output PTY during a redraw."""
     for mode, key, component in [("--demo", b"s", "terminal"), ("login", b"\t", "youtube")]:
         state = root / component
-        env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(state))
+        env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_STATE_HOME=str(state),
+                   XDG_RUNTIME_DIR=str(root))
         for name in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
             env.pop(name, None)
         keys, stdin = pty.openpty()
@@ -70,16 +71,17 @@ def check_broken_display(root, binary):
 
 def check_graphics_resize(root, binary):
     """A resize can erase even the corners whose coordinates did not change."""
-    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root),
+    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_RUNTIME_DIR=str(root),
                XDG_STATE_HOME=str(root / "state"), TERM="xterm-kitty")
     for key in ("TMUX", "STY", "SSH_CONNECTION"):
         env.pop(key, None)
     master, tty = pty.openpty()
     termios.tcsetwinsize(tty, (35, 127))
-    process = spawn_pty([binary, "login", "--browser-player"], tty, env)
+    # Terminal theme intentionally uses text. Exercise the graphics path explicitly.
+    process = spawn_pty([binary, "--theme", "rose", "login", "--browser-player"], tty, env)
     try:
-        sizes = [(127, 35, 32), (93, 35, 24), (94, 35, 24), (75, 23, 16),
-                 (60, 16, 16), (180, 50, 32), (127, 35, 32)]
+        sizes = [(127, 35, 32), (93, 35, 24), (94, 35, 24), (75, 23, 24),
+                 (60, 16, 24), (40, 20, 24), (180, 50, 32), (127, 35, 32)]
         for index, (width, height, expected) in enumerate(sizes):
             if index:
                 termios.tcsetwinsize(tty, (height, width))
@@ -106,7 +108,7 @@ def check_graphics_resize(root, binary):
 
 
 def exercise(root, action, binary, manual):
-    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root),
+    env = dict(ENV, HOME=str(root), XDG_CONFIG_HOME=str(root), XDG_RUNTIME_DIR=str(root),
                XDG_STATE_HOME=str(root / "state"), BROWSER="CANARY", NO_COLOR="1")
     # Keep test redirects off the real desktop, including on graphical hosts.
     for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
@@ -145,16 +147,19 @@ def exercise(root, action, binary, manual):
         assert b"F4 select" in notice and b"Agree & sign in" in notice
         assert b"owned playlists" in notice and b"stay local" in notice
         assert b"preloads up to 50" in notice and b"7 days" in notice
-        assert b"YouTube Terms" in notice and b"privacy notice" in notice
+        assert b"vibes" in screen[0] and b"YouTube Terms & Vibes privacy notice" in notice
         assert first.isascii(), "plain login should use ASCII decorations"
         if manual:
             assert b"displays a track link" in notice and b"local media sessions" not in notice
         else:
             assert b"shares a track link" in notice and b"local media sessions" in notice
-        assert (b"editing and deleting videos" in notice) == comments
+        assert (b"Google grants more access than Vibes uses." in notice) == comments
         assert b"127.0.0.1" not in first
         assert b"[ ] Remember me" in notice
         if action == "cancel":
+            update_screen(screen, frame(b"\x1b[6~"))
+            assert b"Our promise is forever. We never collect telemetry." in b"\n".join(screen)
+            update_screen(screen, frame(b"\x1b[5~"))
             y = next(i for i, line in enumerate(screen) if b"Remember me" in line)
             x = screen[y].index(b"Remember me") + 1
             update_screen(screen, frame(mouse(0, x, y + 1) + mouse(0, x, y + 1, release=True)))
@@ -170,7 +175,16 @@ def exercise(root, action, binary, manual):
             assert not frame(mouse(35, col + 1, row + 1) * 50), "redrew the same target"
             assert frame(mouse(0, col, row + 1)), "missing press"
             assert b"http:" not in frame(mouse(0, 1, 1, release=True))
-            for number, detail in [(b"01", b"www.youtube.com/t/terms"),
+            y = next(i for i, line in enumerate(screen) if b"privacy notice" in line)
+            x = screen[y].index(b"privacy notice") + 1
+            update_screen(screen, frame(mouse(0, x, y + 1) + mouse(0, x, y + 1, release=True)))
+            notice = b"\n".join(screen)
+            for label in (b"04 / Security and Privacy", b"www.youtube.com/t/terms",
+                          b"myaccount.google.com/connections", b"Our promise is forever.",
+                          b"Vibes never sends", b"vibes logout"):
+                assert label in notice, notice
+            update_screen(screen, frame(b"\x1b"))
+            for number, detail in [(b"01", b"YouTube API Services"),
                                    (b"02", b"browser uses its own account"),
                                    (b"03", b"youtube.force-ssl")]:
                 y = next(i for i, line in enumerate(screen) if line.lstrip(b" |").startswith(number))
@@ -178,19 +192,64 @@ def exercise(root, action, binary, manual):
                 # PTY coordinates start at 1. Press the left padding, release on the description.
                 update_screen(screen, frame(mouse(0, x, y + 1) + mouse(0, x + 7, y + 2, release=True)))
                 assert detail in b"\n".join(screen)
+                if number == b"02":
+                    assert b"open source tools" in b"\n".join(screen)
+                if number == b"03":
+                    assert b"editing and deleting other content" in b"\n".join(screen)
+                    assert b"video" not in b"\n".join(screen).lower()
                 if number == b"01":
-                    assert b"myaccount.google.com/connections" in b"\n".join(screen)
                     assert b"Browse > Account" not in b"\n".join(screen)
                 update_screen(screen, frame(b"\x1b"))
                 assert b"Agree & sign in" in b"\n".join(screen)
             for keys, expected in [(b"\t", b">|  Decline & exit"),
                                    (b"\t", b">01"),
-                                   (b"\x1bOS", b"www.youtube.com/t/terms"),
+                                   (b"\x1bOS", b"YouTube API Services"),
                                    (b"s", b"browser uses its own account"),
                                    (b"s", b"youtube.force-ssl"),
+                                   (b"s", b"04 / Security and Privacy"),
+                                   (b"s", b"01 / Your library"),
+                                   (b"w", b"04 / Security and Privacy"),
                                    (b"\x1b", b"Agree & sign in")]:
                 update_screen(screen, frame(keys))
                 assert expected in b"\n".join(screen)
+            # Reflow the existing consent screen. No decision while reading details.
+            termios.tcsetwinsize(tty, (20, 40))
+            process.send_signal(signal.SIGWINCH)
+            screen = [bytearray(b" " * 40) for _ in range(20)]
+            update_screen(screen, frame())
+            notice = b"\n".join(screen)
+            for label in (b"Remember me", b"YouTube Terms", b"F4 select",
+                          b"Agree & sign in", b"Decline", b"01  Your library"):
+                assert label in notice, notice
+            border = b"+" + b"-" * 38 + b"+"
+            assert screen.count(border) == 4 and b"-" * 36 in screen[3], notice
+            assert screen[-10] == border
+            fixed = b"\n".join(screen[-10:])
+            for keys, expected in [(mouse(65, 17, 7), False), (b"\x1b[A", True),
+                                   (b"s", False), (mouse(64, 17, 7), True)]:
+                update_screen(screen, frame(keys))
+                assert (b"01  Your library" in b"\n".join(screen)) == expected, screen
+                assert fixed == b"\n".join(screen[-10:])
+            update_screen(screen, frame(b"\x1b[6~"))
+            row = next(i for i, line in enumerate(screen) if b"02  YouTube Music" in line)
+            update_screen(screen, frame(mouse(0, 9, row + 1) + mouse(0, 9, row + 1, release=True)))
+            assert b"02 / YouTube Music" in screen[1] and screen[0] == border, screen
+            update_screen(screen, frame(b"\x1b"))
+            assert b"02  YouTube Music" in screen[row], screen
+            while b"04  Security and Privacy" not in b"\n".join(screen):
+                before = b"\n".join(screen)
+                update_screen(screen, frame(b"\x1b[6~"))
+                assert before != b"\n".join(screen), screen
+                assert fixed == b"\n".join(screen[-10:])
+            row = next(i for i, line in enumerate(screen) if b"04  Security and Privacy" in line)
+            update_screen(screen, frame(mouse(0, 9, row + 1) + mouse(0, 9, row + 1, release=True)))
+            assert b"04 / Security and Privacy" in screen[1], screen
+            update_screen(screen, frame(b"\x1b"))
+            for keys, expected in [(b"?", b"1/2"), (mouse(65, 17, 7), b"2/2"),
+                                   (b"w", b"1/2"), (b"s", b"2/2"),
+                                   (b"\x1b", b"Agree & sign in")]:
+                update_screen(screen, frame(keys))
+                assert expected in b"\n".join(screen), screen
             os.write(master, b"\x1b")
             code = 0
         else:
@@ -217,6 +276,7 @@ def exercise(root, action, binary, manual):
             url = urlsplit(target)
             assert (url.scheme, url.netloc) == ("https", "accounts.google.com")
             query = parse_qs(url.query)
+            assert query["hl"] == ["en"]
             assert query["redirect_uri"] == [f"http://127.0.0.1:{port}/"]
             assert query["scope"] == ["https://www.googleapis.com/auth/" + scope.decode()]
             assert query["code_challenge_method"] == ["S256"]
@@ -245,7 +305,7 @@ def exercise(root, action, binary, manual):
                     os.write(master, b"\x1b")
                     code = 4
             else:
-                assert b"Quit vibes?" in frame(b"\x03")
+                assert b"Quit Vibes?" in frame(b"\x03")
                 os.write(master, b"\x1bOS")
                 code = 0
         assert process.wait(timeout=4) == code

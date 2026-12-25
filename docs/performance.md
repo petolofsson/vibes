@@ -6,11 +6,14 @@
 |---|---|---|
 | Stripped core | <10 MiB | Exact bytes of release executable after stripping. Report archive and installed dependency delta separately |
 | Core RSS | <20 MiB idle, <40 MiB active | Sample settled no-playback state and workloads separately, include peaks and allocator retention |
+| Whole player during normal streaming | Aim for 100 MB (95.4 MiB) or less | On Linux, sum simultaneous proportional memory (PSS) for Vibes, mpv, the resolver and any other child processes. Report median, p95 and peak separately. |
 | Core CPU | <0.1% idle, <1% steady playback | 100 × process CPU seconds / wall seconds on a one-core scale |
 | First interactive frame | <100 ms warm, <250 ms cold | Spawn to first flushed local frame accepting input. Exclude network. Report p50 and p95, propose p95 as decision metric |
 | Input response | p95 <16 ms | Monotonic PTY injection to observed final frame bytes for that input. Also time reducer and render separately |
 | Idle | No unnecessary redraw, poll or AI wakeup | Trace events, frame counts, timers, tasks, child launches and requests |
 | Cache caps | 50 MiB metadata, 100 MiB art, 10 MiB lyrics | Check eviction including partial files. Report database, journal and state overhead separately. No persistent AI responses or audio by default |
+
+The whole-player goal covers steady playback with normal preloading. Use p95 as a proposed comparison point and report startup and switch peaks separately. PSS apportions shared pages across processes. Count a sample only when every observed process reports PSS. Keep summed RSS visible for comparison. The [offline checks](#automated-playback-checks) measure the resolver separately, so a live session is needed to evaluate this goal.
 
 ## Experimental design
 
@@ -27,7 +30,7 @@
 
 ### YouTube Data API quota
 
-**Phase 6.1 · 2026-12-24 · Offline estimate.** One listener starts vibes with Remember me, opens one 250-song playlist and plays 15 different four-minute songs. Assume at most 50 owned playlists, full pages, no other browsing, no changes or errors, a fresh one-hour access token and successful renewal. Comments stays closed. A warm cache holds the complete, unchanged collection and playlist checked within the last day.
+**Phase 6.1 · 2026-12-24 · Offline estimate.** One listener starts Vibes with Remember me, opens one 250-song playlist and plays 15 different four-minute songs. Assume at most 50 owned playlists, full pages, no other browsing, no changes or errors, a fresh one-hour access token and successful renewal. Comments stays closed. A warm cache holds the complete, unchanged collection and playlist checked within the last day.
 
 | First hour | Cold cache | Warm cache |
 |---|---:|---:|
@@ -46,7 +49,7 @@ The [Google quota table](https://developers.google.com/youtube/data/determine_qu
 **What changes the total**
 
 - [Comment preloading](../src/youtube/session/comments.rs) starts after two seconds of playback and a 350 ms delay. Up to eight tracks stay in memory for five minutes. Replaying a cached song can save a read. Long songs may trigger another read after expiry. Opening replies can add up to five pages. Preparing and publishing a comment or reply costs one channel check plus 50 units before any refresh.
-- [Adding to a playlist](../src/youtube/session/playlist.rs) checks the owned lists, reads the destination for duplicates and checks the channel before confirmation. In this example that costs seven reads even if cancelled at confirmation. Each confirmed song adds 50 units. A five-song batch costs 257 units including checks. Removing one entry uses the same ownership, playlist and channel checks plus 50 units for the confirmed [removal](https://developers.google.com/youtube/v3/docs/playlistItems/delete).
+- [Adding to a playlist](../src/youtube/session/playlist.rs) starts a channel check in the picker and reuses the verified name during the session. Cancelling at confirmation avoids the ownership and destination reads. After Save, those checks run in the background. The first confirmed addition in this example costs seven reads including the channel check. Each confirmed song adds 50 units. A five-song batch costs 257 units including checks. Removing one entry uses the same ownership, playlist and channel checks plus 50 units for the confirmed [removal](https://developers.google.com/youtube/v3/docs/playlistItems/delete).
 - [Highlighting an uncached playlist](../src/youtube/session/preload.rs) can cost a page after 450 ms. Opening it can reuse that page. Changes and older cached entries can trigger [extra checks](../src/youtube/session/sync.rs). The sync budget covers only background reconciliation.
 
 Loading comments only when opened would save 15 units here while keeping playlist edits available. This is a proposed change. The existing `--read-only` option also disables edits.
@@ -177,6 +180,30 @@ The accelerated run after the handoff change took 17 seconds of queue time. Base
 
 A normal-speed run started before the handoff change. Four tracks completed in 7,199 seconds with 12 descriptors at each boundary. The test process received SIGTERM (exit 143) during track five. The cause is unknown. This is partial evidence only. The run did not reach its final cleanup checks. With a 42,832 KiB baseline, peak core growth per completed track was 39,920, 38,552, 38,116 and 37,084 KiB. After-track growth was 0, 1,308, 0 and 0 KiB, with values below baseline reported as zero. mpv peaked at 76,260 KiB. Neither queue measurement exercises next-song preloading or represents a full eight-hour player session.
 
+### Intro promotion and recovery
+
+**Phase 6.1 · Linux · 2026-12-25** — Modified `44efa91`, default release test harness, loopback and silent mpv. [Transfer](../src/youtube/direct/transfer.rs) now moves the intro into the playback buffer. The allocation test verifies that a complete 512 KiB prefix keeps its allocation. A growing buffer can still move. The existing 8 MiB intro budget and full-track buffering policy remain in effect.
+
+The [session fixture](#session-memory-and-recovery) ran for 65 seconds with 20-second tracks and preloading enabled. It resumed at byte 102,030, reached four starts, held 7,958,366 intro bytes at each transition and shut down cleanly. The sampler took 60 readings at one-second intervals from 5 to 65 seconds.
+
+| Process | Median PSS, KiB | p95 PSS, KiB | Peak PSS, KiB | Peak RSS, KiB |
+|---|---:|---:|---:|---:|
+| Test process | 15,037 | 17,842 | 17,842 | 20,852 |
+| mpv | 40,148 | 52,840 | 52,840 | 62,800 |
+| Simultaneous total | 55,088 | 70,682 | 70,682 | 83,652 |
+
+Total p95 was 72.4 MB. Other tests ran concurrently and can affect shared-page accounting. This fixture excludes the live resolver. Evaluate the 100 MB goal during authorized live playback.
+
+The [slow handoff](#slow-next-song-handoff) check recorded median end-to-Playing times of 803.64 ms for a new request and 446.08 ms for a partial preload over five pairs. This measures the two opening strategies within the same build. The accelerated eight-track test peaked at 40,404 KiB of core RSS above the fixture baseline. It held 13 descriptors at each boundary and passed cleanup checks.
+
+The [scheduler check](../src/youtube/direct/streams.rs) measured 50,000 calls each to quality maintenance and queue scheduling per case with a fixed queue and paused Tokio time. One release run averaged 71 ns per pair with no intros, 336 ns with 16 full 512 KiB intros and 3,599 ns with 64 one-byte intros. This excludes network, resolver and decoder work. The measurements support keeping the existing scan. Reproduce with `cargo test --locked --offline --release --bin vibes steady_preload_updates -- --ignored --nocapture`.
+
+### Redrawing a large selection
+
+**Phase 6.1 · Linux · 2026-12-25** — The [render check](../src/ui.rs) marks 10,000 local songs, filters to 5,000 and paints 21 frames at 120×35. Median render time fell from 38.17 ms to 36.29 µs in the release test harness. Previously each mark triggered a list scan and several controls repeated the count. The renderer now counts hidden marks once per frame using 8 KiB of temporary storage for visible track IDs. This measures rendering into a buffer. Terminal writes and input handling are outside the timed interval.
+
+Run `cargo test --locked --offline --release --lib redraw_large_selection -- --ignored --nocapture` to repeat the measurement.
+
 ### Session memory and recovery
 
 **Phase 6.1 · Linux · 2026-12-20** — Modified `c42a982`, same host, toolchain, default release profile and lockfile as [private audio transitions](#private-audio-transitions). The [session test](../src/youtube/session/tests/soak.rs) runs the signed-in player loop with a fake account, 40 distinct queue IDs, repeat all and an 80×24 Ratatui test terminal. It sends Help, filter and Queue keys during startup. The session, scheduler, range reader and silent mpv run at normal speed. The core includes the test harness and loopback server. FFmpeg writes a generated 160 kbit/s Opus tone to an anonymous file before playback so the server keeps no second recording in the heap. No Google traffic, credentials, real resolver, TLS, physical terminal or audible output.
@@ -219,6 +246,17 @@ A separate control ran without the external sampler. With 40 distinct ten-second
 The three 330-second runs had 5,815,729 bytes ready at the first natural end, enough for 19 intros. After [scheduling](../src/youtube/session/player.rs) was decoupled from redraws, three 65-second runs with the same 20-second fixture reached 7,958,366 bytes or 26 intros at the first transition (19,645, 19,677 and 19,672 ms from session start). All three stayed at that level for starts three and four, resumed at byte 102,030 and closed cleanly. The header delay on loopback is negligible. Live preparation still depends on resolver and media latency.
 
 **Queue wrap after the [immediate skip change](#automated-playback-checks).** The [905-second session](benchmarks/phase6-1-session/early-skip.txt) played the same 20-second fixture with normal preparation. It resumed at byte 102,030, made 46 starts in order with one decoder, wrapped the queue and closed cleanly. All 45 handoffs had 7,958,366 intro bytes and 14 descriptors. Across [874 samples](benchmarks/phase6-1-session/early-skip.jsonl.gz) from seconds 30–905, core RSS stayed at 20,224 KiB, peak mpv RSS was 63,080 KiB and peak combined PSS was 65,483 KiB. Core CPU averaged 0.063% of one CPU. Core anonymous RSS ended at 10,392 KiB with no reported swap. This test covers sustained natural playback. The paired manual skips run separately.
+
+#### Long recording recheck · 2026-12-24
+
+One new pair on modified `44efa91` used the same Linux release protocol and 36,652,436-byte recording above, Rust 1.96.0 and Cargo.lock SHA-256 `67ce46d778bbca14c67e9b129add682596984893c3474e93e31bb682b4fa0c17`. The silent transfer suite ran concurrently. Both runs resumed at byte 524,288, reached 65 seconds and closed cleanly. The sampler took 30 observations per run from seconds 35–65. RSS is in KiB. CPU is the change in process ticks over that window as a percentage of one core.
+
+| Queue intros | Core RSS p50 / peak | mpv RSS p50 / peak | Core CPU | mpv CPU |
+|---|---:|---:|---:|---:|
+| Enabled | 56080 / 56080 | 66212 / 66912 | 0.034% | 0.344% |
+| Disabled | 48584 / 48584 | 66204 / 66904 | <1 tick | 0.344% |
+
+Core RSS peaked at 54.8 MiB with intros and 47.4 MiB without them, including startup. The 7,496 KiB difference is consistent with the earlier trials. Both exceed 40 MiB. Neither process reported swap during the sampled window. The core CPU difference amounts to one tick, too small to establish a trend. The synthetic resolver runs separately from this fixture.
 
 #### Eight-hour playback check
 
@@ -284,6 +322,8 @@ A separate six-minute sample began after these actions. Across 1,432 observation
 The 35-second session made three starts, resumed at byte 61,308 and recorded 14 descriptors at the third start. Peak RSS was 20,220 KiB for the core, 62,396 KiB for mpv and 82,192 KiB for the sampled tree. This session bypasses the resolver. In a separate helper run, RSS went from 59,356 KiB warm to 59,360 KiB after 128 additional synthetic lookups. The [runner](../tools/check_streaming.py) now records those two helper samples separately in `resolver_rss_kib`. Live extraction could have a different memory cost. The numbers cover local processing and positioned playback. They cannot establish a live speedup, time to audible sound or recovery on a particular YouTube song.
 
 ### Automated playback checks
+
+**2026-12-24 · Linux recheck.** The modified `44efa91` release passed `python3 -B tools/check_streaming.py --seconds 35 --track 12` with 33 transfer and four decoder tests. With the 100 ms response delay described below, five immediate skips measured 2.270 ms median and 3.079 ms p95 with preparation, versus 105.604 and 105.894 ms without it. Five later prepared skips measured 4.370 and 4.664 ms. These intervals end at Playing. The short session resumed at byte 61,308, made four starts, held 15 descriptors at warm handoffs and recorded up to 8,092,689 intro bytes. Sampled core and mpv RSS peaked at 20,576 and 62,524 KiB respectively. The separate synthetic resolver measured 59,136 KiB warm and 59,140 KiB after 128 lookups.
 
 **Phase 6.1 · Linux · 2026-12-20** — Run [check_streaming.py](../tools/check_streaming.py) from the repository root on the same host as the [session runs](#session-memory-and-recovery). It builds the default release with locked, cached dependencies, uses the [PTY demo](../tools/baseline.py), checks the local resolver version with empty input, verifies selection and start times against synthetic metadata and exercises the player on loopback with generated audio and silent mpv. It needs no login, external requests or manual inputs. The desktop account, cache and normal settings stay untouched.
 

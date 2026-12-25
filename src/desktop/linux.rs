@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 use tokio::{sync::watch, time::timeout};
-use vibes::playback::{Player, Status, Volume};
+use vibes::playback::{Player, Status};
 
 #[cfg(test)]
 mod tests;
@@ -203,7 +203,7 @@ struct State {
     track: Option<u64>,
     seek: u64,
     duration: u32,
-    volume_step: u8,
+    volume_percent: u8,
     next: bool,
     previous: bool,
 }
@@ -225,10 +225,10 @@ impl From<&Player> for State {
             track: (!p.queue().is_empty()).then_some(intent.generation),
             seek: intent.seek,
             duration: p.duration(),
-            volume_step: if intent.muted {
+            volume_percent: if intent.muted {
                 0
             } else {
-                intent.volume.step()
+                intent.volume.percent()
             },
             next: can_skip(p, 1),
             previous: can_skip(p, -1),
@@ -265,7 +265,7 @@ impl State {
             ("Metadata".into(), value(self.metadata())),
             (
                 "Volume".into(),
-                value(f64::from(self.volume_step) / f64::from(Volume::STEPS)),
+                value(f64::from(self.volume_percent) / 100.0),
             ),
             ("CanGoNext".into(), value(self.next)),
             ("CanGoPrevious".into(), value(self.previous)),
@@ -280,7 +280,7 @@ impl State {
 fn properties(interface: &str, p: &Player) -> Result<PropMap, MethodErr> {
     match interface {
         ROOT => Ok(PropMap::from([
-            ("Identity".into(), value("vibes".to_owned())),
+            ("Identity".into(), value("Vibes".to_owned())),
             ("CanQuit".into(), value(true)),
             ("CanRaise".into(), value(false)),
             ("HasTrackList".into(), value(false)),

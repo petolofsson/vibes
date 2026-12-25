@@ -1,6 +1,6 @@
 # Product requirements
 
-[BRIEF.md](../BRIEF.md) is authoritative. The app is **vibes**. The requirements below describe planned behavior.
+[BRIEF.md](../BRIEF.md) is authoritative. The app is **Vibes**. The requirements below describe planned behavior.
 
 ## Who should find it useful
 
@@ -8,7 +8,7 @@ A keyboard user on a modest laptop can find music, queue individual tracks and r
 
 ## Release requirements
 
-Playback in vibes is audio-only. For the Phase 3 preview, keep signed-in playlist browsing in vibes and let the listener explicitly open a selected track in the official YouTube Music player. That external player manages its own account, playback and queue. Keep direct audio authorization separate. Initially, search only the YouTube Music catalog, including live recordings. Keep liked songs in scope. Defer general YouTube search and Liked videos until the music app is complete.
+Playback in Vibes is audio-only. For the Phase 3 preview, keep signed-in playlist browsing in Vibes and let the listener explicitly open a selected track in the official YouTube Music player. That external player manages its own account, playback and queue. Keep direct audio authorization separate. Initially, search only the YouTube Music catalog, including live recordings. Keep liked songs in scope. Defer general YouTube search and Liked videos until the music app is complete.
 
 | ID | Outcome | Evidence required in [acceptance](acceptance.md) |
 |---|---|---|
@@ -32,7 +32,7 @@ YouTube Music is the only streaming service through 1.0. [After 1.0](../ROADMAP.
 
 ## Product name and command
 
-The owner chose **vibes** on 2026-12-12. Its first two letters nod to vi-style navigation, and the name is short to type. Use lowercase in the interface and `vibes` in command examples, such as `vibes --demo` and `vibes doctor`. These commands work in the current preview. See the [player guide](../README.md) for the supported modes.
+The owner chose **Vibes** on 2026-12-12. Its first two letters nod to vi-style navigation, and the name is short to type. On 2026-12-25 the owner clarified the spelling. Write **Vibes** in sentences, headings and interface text. Keep the logo and the command lowercase, as in `vibes --demo` and `vibes doctor`. These commands work in the current preview. See the [player guide](../README.md) for the supported modes.
 
 Neither spelling resolved on the review host. [Mistral Vibe](https://github.com/mistralai/mistral-vibe) uses `vibe` and [vibes.dev](https://cli.vibes.dev/cli) advertises a `vibes` command. Leave `vibe` as a possible user-defined alias. Check for executable and data-directory conflicts before installation. Never overwrite another tool. Package identifiers, trademark clearance and distribution are still open.
 
@@ -44,4 +44,4 @@ Neither spelling resolved on the review host. [Mistral Vibe](https://github.com/
 | Needle Ferry | `needleferry` | Refers to moving between records and queues |
 | Amber Refrain | `amber-refrain` | A musical phrase with a possible visual theme |
 
-These original suggestions are retained for the research record. The owner selected vibes instead.
+These original suggestions are retained for the research record. The owner selected Vibes instead.

@@ -78,27 +78,79 @@ impl Address {
     }
 }
 
-pub struct Listener {
-    listener: UnixListener,
-    address: Address,
+/// Reserve the player before opening a terminal or starting sign-in. Older
+/// players take this same lock when they start accepting CLI requests.
+pub struct Instance {
+    address: Option<Address>,
+    #[cfg(target_os = "linux")]
+    _fallback: Option<std::os::unix::net::UnixDatagram>,
 }
 
-impl Listener {
-    fn bind(root: &Path) -> io::Result<Self> {
+impl Drop for Instance {
+    fn drop(&mut self) {
+        // A concurrent fork can briefly inherit the descriptor before exec.
+        // Release ownership immediately on normal shutdown.
+        if let Some(address) = &self.address {
+            let _ = rustix::fs::flock(&address.dir, rustix::fs::FlockOperation::Unlock);
+        }
+    }
+}
+
+impl Instance {
+    pub fn acquire() -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::{
+                linux::net::SocketAddrExt,
+                unix::net::{SocketAddr, UnixDatagram},
+            };
+            if let Some(root) = std::env::var_os("XDG_RUNTIME_DIR") {
+                return Self::lock(Path::new(&root));
+            }
+            // Headless Linux sessions can lack a private runtime directory.
+            // Reserve a name only, without exposing a command listener.
+            let name = format!("vibes-player-{}", rustix::process::geteuid().as_raw());
+            let addr = SocketAddr::from_abstract_name(name.as_bytes())?;
+            Ok(Self {
+                address: None,
+                _fallback: Some(UnixDatagram::bind_addr(&addr)?),
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        Ok(Self { address: None })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lock(root: &Path) -> io::Result<Self> {
         let address = Address::new(root, true)?;
         rustix::fs::flock(
             &address.dir,
             rustix::fs::FlockOperation::NonBlockingLockExclusive,
         )?;
+        Ok(Self {
+            address: Some(address),
+            _fallback: None,
+        })
+    }
+
+    pub fn listen(&self) -> io::Result<Option<Listener<'_>>> {
+        let Some(address) = &self.address else {
+            return Ok(None);
+        };
         address.remove_socket()?;
         let listener = UnixListener::bind(&address.path)?;
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&address.path, fs::Permissions::from_mode(0o600))?;
-        Ok(Self { listener, address })
+        Ok(Some(Listener { listener, address }))
     }
 }
 
-impl Drop for Listener {
+pub struct Listener<'a> {
+    listener: UnixListener,
+    address: &'a Address,
+}
+
+impl Drop for Listener<'_> {
     fn drop(&mut self) {
         let _ = self.address.remove_socket();
     }
@@ -109,10 +161,6 @@ fn check_peer(stream: &UnixStream) -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(())
-}
-
-pub fn listen() -> Option<Listener> {
-    Listener::bind(&runtime().ok()?).ok()
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -238,7 +286,7 @@ async fn handshake(mut stream: UnixStream) -> io::Result<(Caller, Request)> {
 // Keep this future pinned across player events. At most one reply is in
 // flight, and a slow reader never blocks audio, rendering or keyboard input.
 pub async fn receive(
-    listener: &Option<Listener>,
+    listener: &Option<Listener<'_>>,
     previous: Option<(Caller, Reply)>,
 ) -> (Caller, Request) {
     if let Some((caller, reply)) = previous {
@@ -303,8 +351,13 @@ async fn private_socket_handles_both_protocols_and_preserves_unrelated_files() {
     let client = Address::new(dir, true).unwrap();
     let name = client.path;
     drop(UnixListener::bind(&name).unwrap());
-    let listener = Some(Listener::bind(dir).unwrap());
-    assert!(Listener::bind(dir).is_err());
+    let player = Instance::lock(dir).unwrap();
+    assert_eq!(
+        Instance::lock(dir).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let listener = player.listen().unwrap();
+    assert!(Instance::lock(dir).is_err());
     drop(UnixStream::connect(&name).await.unwrap());
     for (req, reply) in [
         (Request::Add, Reply::Unavailable),
@@ -326,10 +379,12 @@ async fn private_socket_handles_both_protocols_and_preserves_unrelated_files() {
         ));
     }
     drop(listener);
+    assert!(Instance::lock(dir).is_err());
+    drop(player);
     assert!(!name.exists());
     assert!(ask(&name, &Request::Now).await.is_err());
     fs::write(&name, "unrelated").unwrap();
-    assert!(Listener::bind(dir).is_err());
+    assert!(Instance::lock(dir).unwrap().listen().is_err());
     assert_eq!(fs::read_to_string(&name).unwrap(), "unrelated");
     fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     assert!(Address::new(dir, false).is_err());

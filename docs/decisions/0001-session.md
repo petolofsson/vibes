@@ -25,3 +25,9 @@ Allow `vibes add` to open the picker in the first eligible Linux in-app YouTube 
 The owner selected [eight commands](../../plan.md#cli-controls-for-a-running-player). Extend the existing listener in the first Linux in-app YouTube Music session, including read-only playback. Keep the original one-byte picker request for compatibility. Use bounded, typed messages for the other commands. The foreground session applies changes and reports accepted requests. Only the player can confirm a playlist save.
 
 Keep local paths and playback flags local. Search a single bare title with the existing catalog permission. Play the first available song in provider order and preserve the remaining queue. Reject delayed results when the caller disconnects, playback changes or a dialog opens. See the [control boundaries](../threat-model.md#youtube-music-player-controls).
+
+## Phase 6.1 · Duplicate launches · 2026-12-25
+
+Two builds could play at once while CLI commands reached only one. Take the existing private directory lock before opening the Linux player and keep it through shutdown. This includes source selection, interactive sign-in, external browser mode and audible local playback. A competing launch exits with status 5. Only an in-app Music session accepts commands. Keep explicit demo, silent decoding, offline checks and client commands available.
+
+The lock works across builds using the same directory, including older players that already hold the listener lock. It cannot detect an older player that started without the lock. Without `XDG_RUNTIME_DIR`, reserve a per-user abstract socket name for the lifetime of the process. This separate fallback provides no CLI endpoint. Refuse an explicitly configured unsafe directory.

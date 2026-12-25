@@ -1,5 +1,5 @@
 mod remote;
-use crate::{audio, local, setup, terminal, youtube};
+use crate::{audio, control::Instance, local, setup, terminal, youtube};
 use clap::{Parser, Subcommand, error::ErrorKind};
 use serde_json::{Value, json};
 use std::{
@@ -19,7 +19,7 @@ use vibes::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "vibes · terminal music player (choose a source or reopen the last one)",
+    about = "Vibes · terminal music player (choose a source or reopen the last one)",
     after_help = "Control a running YouTube Music player on Linux from another terminal:\n  vibes now       vibes play       vibes pause       vibes next       vibes prev\n  vibes queue     vibes volume 70  vibes play \"Teardrop\"  vibes add"
 )]
 struct Cli {
@@ -118,10 +118,10 @@ enum Command {
         /// Use in-app playback (default). With --check, also verify audio helpers
         #[arg(long)]
         authorized_audio: bool,
-        /// Open songs in YouTube Music in a browser instead of playing in vibes
+        /// Open songs in YouTube Music in a browser instead of playing in Vibes
         #[arg(long, conflicts_with = "authorized_audio")]
         browser_player: bool,
-        /// Offer signed-in Browse using a private ytmusicapi session file. Requires provider permission
+        /// Personalize Browse, Related and automatic radio with a private ytmusicapi session file. Requires provider permission and risks account suspension
         #[arg(long, value_name = "FILE")]
         music_home: Option<PathBuf>,
         /// Use private session notes and request only read access
@@ -136,7 +136,7 @@ enum Command {
         /// Skip all on-disk YouTube caches including saved audio for this session
         #[arg(long)]
         no_cache: bool,
-        /// Private Google Desktop app JSON file (defaults to the vibes config directory)
+        /// Private Google Desktop app JSON file (defaults to the Vibes config directory)
         #[arg(long)]
         client_file: Option<PathBuf>,
     },
@@ -287,12 +287,55 @@ pub(crate) fn run() -> ExitCode {
                 json,
                 3,
                 "cache_unavailable",
-                "Close other vibes sessions and check private cache permissions",
+                "Close other Vibes sessions and check private cache permissions",
             )
         };
     }
     let version = env!("CARGO_PKG_VERSION");
     let tty = io::stdin().is_terminal() && io::stdout().is_terminal();
+    // Transport commands have already returned. Reserve the full session,
+    // including the source picker, sign-in and background local playback.
+    let starts_player = !cli.demo
+        && !json
+        && match cli.cmd {
+            None | Some(Command::Login { check: false, .. } | Command::Setup { check: false }) => {
+                tty
+            }
+            Some(Command::Play {
+                silent: false,
+                background,
+                ..
+            }) => tty || background,
+            _ => false,
+        };
+    let instance = if starts_player {
+        match Instance::acquire() {
+            Ok(instance) => Some(instance),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::AddrInUse
+                ) =>
+            {
+                return fail(
+                    false,
+                    5,
+                    "already_running",
+                    "A player is already running. Return to it or quit it before starting another.",
+                );
+            }
+            Err(_) => {
+                return fail(
+                    false,
+                    3,
+                    "runtime_unavailable",
+                    "Cannot reserve the player. Check that XDG_RUNTIME_DIR is private and owned by you.",
+                );
+            }
+        }
+    } else {
+        None
+    };
     let input = InputOptions {
         keymap: cli.keymap,
         no_mouse: cli.no_mouse,
@@ -401,6 +444,7 @@ pub(crate) fn run() -> ExitCode {
                 json,
                 &config,
                 youtube::LoginOptions {
+                    instance: instance.as_ref(),
                     authorized_audio: !browser_player,
                     music_home,
                     comments: !read_only,
@@ -431,7 +475,7 @@ pub(crate) fn run() -> ExitCode {
         Some(Command::Setup { check }) => {
             let status = setup::report(json, tty, &config, check);
             if interactive_setup && status == ExitCode::SUCCESS {
-                choose(config, source, input, true)
+                choose(config, source, input, true, instance.as_ref())
             } else {
                 status
             }
@@ -447,7 +491,7 @@ pub(crate) fn run() -> ExitCode {
                     "youtube_music":setup::YOUTUBE_MUSIC
                 }),
                 &format!(
-                    "vibes {version} · offline demo\nTerminal attached: {tty}\nSimulated playback · AI disabled · network skipped\nLocal playback via mpv ({mpv})\nAudio device not probed. yt-dlp path {}. JavaScript, database and keyring unused\nYouTube sign-in preview available. Run vibes login --check. In-app playback requires permission. For browser audio use vibes --youtube --browser-player.",
+                    "Vibes {version} · offline demo\nTerminal attached: {tty}\nSimulated playback · AI disabled · network skipped\nLocal playback via mpv ({mpv})\nAudio device not probed. yt-dlp path {}. JavaScript, database and keyring unused\nYouTube sign-in preview available. Run vibes login --check. In-app playback requires permission. For browser audio use vibes --youtube --browser-player.",
                     if youtube::direct::resolver_available() {
                         "found"
                     } else {
@@ -502,7 +546,7 @@ pub(crate) fn run() -> ExitCode {
             "terminal_required",
             "Open an interactive terminal to run vibes",
         ),
-        None if !cli.demo => choose(config, source, input, false),
+        None if !cli.demo => choose(config, source, input, false, instance.as_ref()),
         None | Some(Command::Play { .. }) => launch(cli.cmd, config, source, input),
     }
 }
@@ -512,6 +556,7 @@ fn choose(
     source: Source,
     input: InputOptions,
     setup: bool,
+    instance: Option<&Instance>,
 ) -> ExitCode {
     use setup::chooser::{Start, choose};
     match choose(&config, setup, source.path().is_some()) {
@@ -524,6 +569,7 @@ fn choose(
             false,
             &config,
             youtube::LoginOptions {
+                instance,
                 authorized_audio: true,
                 music_home: None,
                 comments: true,

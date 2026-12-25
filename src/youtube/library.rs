@@ -4,6 +4,7 @@ use super::{
     api::{Page, Read, Row, Source},
     cache::Cache,
     catalog::browse::{BrowseSession, Card, Shelf, Target},
+    external::TrackId,
 };
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
@@ -89,6 +90,11 @@ impl Library {
     pub fn track(&self, id: u16) -> Option<&Row> {
         let &(key, index) = self.tracks.get(usize::from(id.checked_sub(1)?))?;
         self.lists.get(key)?.0.rows.get(index)
+    }
+
+    /// Equal recordings can share read-only lookups across playlist occurrences.
+    pub fn recording(&self, id: u16) -> Option<&TrackId> {
+        self.track(id)?.track.as_ref()
     }
 
     pub fn entries(&self, key: usize, index: u16) -> Option<Read<'static>> {

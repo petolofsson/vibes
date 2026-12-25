@@ -1,9 +1,9 @@
 const groups = {
   Queue: "queue play_next append jump move_up move_down remove undo shuffle repeat",
-  Playback: "pause previous next rewind seek quieter louder mute",
+  Playback: "pause previous next rewind seek quieter louder mute meter vibes_mode",
   Navigation: "up down first last page_up page_down prev_focus focus browse context open cancel",
   "Search & browse": "music_search filter previous_category next_category home library playlists refresh recommendations radio discovery",
-  "Tracks & playlists": "add_to_playlist add_selection range mark_scope artist sort",
+  "Tracks & playlists": "add_to_playlist add_selection share range mark_scope artist sort",
   "Lyrics & info": "lyrics follow transliteration local_lyrics related comments write_comment",
   Application: "help menu theme reload erase revoke quit",
 };
@@ -116,7 +116,7 @@ const panes = {
     title: "Playbar",
     sample: "Window Seat  /  North Ferry",
     note: "These playback controls are available while browsing. The external player controls depend on browser support.",
-    ids: "pause previous next rewind seek quieter louder mute add_to_playlist jump",
+    ids: "pause previous next rewind seek quieter louder mute add_to_playlist share jump",
   },
   General: {
     title: "General",
